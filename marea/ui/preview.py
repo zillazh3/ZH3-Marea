@@ -1,4 +1,4 @@
-"""Preview 9:16 en vivo: mismo Scene y mismo motor que el export, a paso fijo de 1/60 s y resolución reducida."""
+"""Preview en vivo (9:16, 16:9 o 1:1): mismo Scene y mismo motor que el export, a paso fijo de 1/60 s y resolución reducida."""
 from dataclasses import replace
 from time import perf_counter
 
@@ -21,6 +21,16 @@ SETTLE_MS = 1500  # tras un cambio estando en pausa se sigue dibujando hasta que
 SCRUB_PREROLL_MS = 500  # while dragging a seek bar: short warmup (the full 3 s one cost ~60 ms per step); release does the full one
 TICK_MS = 8  # el paso real lo marca el reloj; con 16 ms y DT=16.67 ms el temporizador se salta pasos y el scroll avanza a tirones
 SLOW_MS = 20  # a UI-thread block longer than one ~21 ms audio buffer can starve the Python audio callback (GIL)
+
+
+PROXY_PIXELS = {True: 540 * 960, False: 270 * 480}  # GPU / CPU (the CPU path gets less so it stays fluid)
+
+
+def proxy_size(canvas: tuple[int, int], gpu: bool) -> tuple[int, int]:
+    """Reduced preview resolution with the proportion of `canvas`: 540x960, 960x540 or 720x720 on GPU."""
+    w, h = canvas
+    s = (PROXY_PIXELS[gpu] / (w * h)) ** 0.5
+    return round(w * s), round(h * s)
 
 
 _CHECKER: QPixmap | None = None
@@ -47,6 +57,7 @@ class PreviewWidget(QWidget):
                  audio_player: PreviewAudioPlayer | None = None):
         super().__init__(parent)
         self.setMinimumSize(180, 320)
+        self._canvas = (1080, 1920)  # export canvas whose proportion the preview shows (see set_canvas)
         self._prefer_gpu, self._async_video = prefer_gpu, async_video
         self._audio = audio_player or PreviewAudioPlayer()
         self._audio_offset_ms = 0.0
@@ -76,6 +87,14 @@ class PreviewWidget(QWidget):
         self._video_frame_ready.connect(self._on_video_frame_ready, Qt.QueuedConnection)
 
     # ---- configuración ----
+    def set_canvas(self, size: tuple[int, int]):
+        """Show the export canvas `size` (e.g. 1920x1080) through a reduced-resolution proxy of the same proportion."""
+        size = (int(size[0]), int(size[1]))
+        if size != self._canvas:
+            self._canvas = size
+            self.rebuild()
+            self.update()
+
     def set_project(self, project, style: Style, params: Params, range_ms: tuple[float, float]):
         self._project, self._style, self._params = project, style, params
         self._range = range_ms
@@ -217,7 +236,7 @@ class PreviewWidget(QWidget):
             self.scene.close()
         if self.ctx is None:
             self.ctx = make_context(self._prefer_gpu)
-        size = (540, 960) if self.ctx.gpu else (270, 480)  # en CPU, menos resolución para que siga fluida
+        size = proxy_size(self._canvas, self.ctx.gpu)
         self.scene = Scene(
             self._project.lyrics,
             self._project.cover,
@@ -493,8 +512,10 @@ class PreviewWidget(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         w, h = self.width(), self.height()
-        pw = min(w, h * 9 / 16)
-        box = QRectF((w - pw) / 2, (h - pw * 16 / 9) / 2, pw, pw * 16 / 9)
+        cw, ch = self._canvas
+        bw = min(w, h * cw / ch)
+        bh = bw * ch / cw
+        box = QRectF((w - bw) / 2, (h - bh) / 2, bw, bh)
         clip = QPainterPath()
         clip.addRoundedRect(box, theme.RADIUS["card"], theme.RADIUS["card"])
         p.setClipPath(clip)

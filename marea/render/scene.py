@@ -19,6 +19,7 @@ from marea.model.background import BackgroundConfig
 from marea.model.cinematic import CinematicConfig
 from marea.render.background import Background
 from marea.render.cinematic import CinematicBackground, VideoBackground
+from marea.render.profile import profile_for
 from marea.render.text import (BG_PAD_TOP, CREDIT_GAP_TOP, LINE_H, PAD_L, PAD_R, PAD_V, Fonts, ItemLayout, layout_credit)
 
 if TYPE_CHECKING:
@@ -27,7 +28,6 @@ if TYPE_CHECKING:
 DESIGN_PX = 42.0
 FW = 0.5  # borde del wipe (em)
 PROBE_HZ = 10
-PROBE_W, PROBE_H = 32, 56  # miniatura del fondo que se promedia bajo cada palabra con efecto (mismo aspecto 9:16)
 FW_SOFT = 1.3  # borde del wipe en letra por línea (em): degradado ancho, como Spicy Lyrics sin sílabas
 ORIGIN_SYL, ORIGIN_CH = 0.81, 0.75  # transform-origin vertical (em desde el borde superior de la línea)
 BLOOM = ((0.28, 0.16), (0.06, 0.22))  # (radius em, alpha) of the two independent halos (outer soft, inner tight); x TUNING.bloom_gain
@@ -68,8 +68,6 @@ class Style:
 
 WM_SIZE = 0.022  # alto de la letra / alto del lienzo
 WM_FADE_MS = 600
-WM_BASELINE = 0.835  # por encima del 15 % inferior que tapa la interfaz de TikTok
-WM_RIGHT_MARGIN = 0.17  # fracción de `ref` que se deja libre a la derecha (columna de botones de TikTok)
 WM_DODGE = 0.7  # cuánto baja la opacidad al cruzarse con la línea activa
 
 
@@ -108,12 +106,13 @@ class Scene:
         self.set_background(background)
         if cinematic is not None:
             self.set_cinematic(cinematic)
-        # medidas relativas a `ref` (el ancho en 9:16): sirven igual para 1080x1080 y 1920x1080
-        self.ref = min(self.w, 0.8 * self.h)
+        # la disposición (letra, portada, marca de agua, zonas seguras) depende de la proporción: ver marea.render.profile
+        self.profile = prof = profile_for(self.w, self.h)
+        self.ref = prof.ref
         self.size = self.style.font_frac * self.ref
         self.k = self.size / DESIGN_PX
-        stage_w = min(0.94 * self.w, 1.2 * self.h)  # en horizontal, la letra queda en una columna centrada
-        self.stage = skia.Rect.MakeXYWH((self.w - stage_w) / 2, 0.16 * self.h, stage_w, 0.72 * self.h)
+        self.stage = skia.Rect.MakeXYWH(*prof.stage)
+        stage_w = self.stage.width()
         fade = skia.GradientShader.MakeLinear([(0, self.stage.top()), (0, self.stage.bottom())],  # máscara de bordes del prototipo
                                               [_argb(0), _argb(1), _argb(1), _argb(0)], [0, 0.06, 0.90, 1])
         self._stage_fade_paint = skia.Paint(Shader=fade, BlendMode=skia.BlendMode.kDstIn)
@@ -133,11 +132,15 @@ class Scene:
             StrokeJoin=skia.Paint.kRound_Join,
         )
         self._scratch_rect = skia.Rect.MakeEmpty()
-        cs = 0.14 * self.ref
-        hx, hy = self.stage.left() + 0.04 * self.ref, 0.06 * self.h
+        hx, hy, cs = prof.cover
         self._hdr_box = skia.Rect.MakeXYWH(hx, hy, cs, cs)
         self._hdr_rrect = skia.RRect.MakeRectXY(self._hdr_box, cs * 0.14, cs * 0.14)
-        self._hdr_geom = (cs, hx + cs + 0.035 * self.ref, hy, self.stage.right() - 0.04 * self.ref - (hx + cs + 0.035 * self.ref))
+        if prof.header == "row":  # (x, available width, then per text: size, baseline, alpha, bold)
+            tx = hx + cs + 0.035 * self.ref
+            self._hdr_geom = (tx, self.stage.right() - 0.04 * self.ref - tx,
+                              ((0.04 * self.ref, hy + cs * 0.45, 1.0, True), (0.032 * self.ref, hy + cs * 0.80, 0.62, False)))
+        else:
+            self._hdr_geom = (hx, cs, ((0.085 * cs, hy + cs + 0.14 * cs, 1.0, True), (0.062 * cs, hy + cs + 0.27 * cs, 0.62, False)))
         self._hdr_cache: tuple | None = None
         self._wm_wave_cache: tuple | None = None
         self._bloom_cache: dict[tuple[float, int], object] = {}
@@ -154,6 +157,7 @@ class Scene:
         else:
             from marea.engine.loop import LoopEngine
             self.engine = LoopEngine(lyrics, loop, self._measure, self.stage.height(), self.size, params)
+        self.engine.align = prof.align
         self._by_line = {id(L.src): L for L in self.engine.items if not (L.is_gap or L.is_credit)}
         if wordfx is not None:
             self.attach_wordfx(lyrics, wordfx)
@@ -178,6 +182,7 @@ class Scene:
             from marea.engine.loop import LoopEngine
             lyrics = self.engine.lyrics
             self.engine = LoopEngine(lyrics, self.loop, self._measure, self.stage.height(), self.size, self.engine.p)
+            self.engine.align = self.profile.align
             self._by_line = {id(item.src): item for item in self.engine.items if not item.is_gap}
             self._layouts.clear()
             if self.wordfx is not None:
@@ -369,6 +374,7 @@ class Scene:
         t = round(self.engine.t * PROBE_HZ) / PROBE_HZ  # el fondo cambia despacio: se muestrea a 10 Hz (sigue siendo función pura de t)
         if self.loop is not None:
             t = self._loop_phase_ms / 1000
+        PROBE_W, PROBE_H = self.profile.probe  # miniatura con la proporción del lienzo
         if self._probe is None:
             self._probe = (skia.Surface(PROBE_W, PROBE_H), Background(self.cover, PROBE_W, PROBE_H, lowres=1, **self._bg_args), [None, None, None])
         surf, small, cache = self._probe
@@ -448,8 +454,8 @@ class Scene:
             return None
         gw = 1.5 * sz if st.wm_glyph else 0.0
         w = gw + (0.5 * sz if gw else 0.0) + self.fonts.text(st.wm_text, sz)[1]
-        x = self.w - WM_RIGHT_MARGIN * self.ref - w if st.wm_side == "right" else self.stage.left() + 0.04 * self.ref
-        base = WM_BASELINE * self.h
+        x = self.profile.wm_right - w if st.wm_side == "right" else self.profile.wm_left
+        base = self.profile.wm_base
         return skia.Rect.MakeXYWH(x, base - sz, w, 1.25 * sz)
 
     def _wm_dodge(self, box: skia.Rect, sz: float) -> float:
@@ -531,15 +537,14 @@ class Scene:
         key = (st.title, st.artist)
         cached = self._hdr_cache
         if cached is None or cached[0] != key:
-            cs, tx, y, avail = self._hdr_geom
-            R = self.ref
+            tx, avail, rows = self._hdr_geom
             entries = []
-            for text, size, base, alpha, bold in ((st.title, 0.04 * R, 0.45, 1.0, True), (st.artist, 0.032 * R, 0.80, 0.62, False)):
+            for text, (size, base, alpha, bold) in zip((st.title, st.artist), rows):
                 if text:
                     font = self.fonts.font(size, bold)
                     while font.measureText(text) > avail and len(text) > 1:
                         text = text[:-2] + "…"
-                    entries.append((text, tx, y + cs * base, font, skia.Paint(AntiAlias=True, Color=WHITE, Alphaf=alpha)))
+                    entries.append((text, tx, base, font, skia.Paint(AntiAlias=True, Color=WHITE, Alphaf=alpha)))
             cached = (key, tuple(entries))
             self._hdr_cache = cached
         for text, tx, ty, font, paint in cached[1]:

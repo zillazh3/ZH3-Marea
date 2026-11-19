@@ -248,6 +248,7 @@ class EditorPage(QWidget):
 
         left = QVBoxLayout()
         self.preview = PreviewWidget(prefer_gpu=prefer_gpu)
+        self.preview.set_canvas(self._export_bar.canvas_size())
         self.preview.position.connect(self._on_position)
         self.preview.playing_changed.connect(self._on_playing)
         left.addWidget(self.preview, 1)
@@ -300,6 +301,7 @@ class EditorPage(QWidget):
         ctrl.addWidget(self.btn_mute)
         ctrl.addWidget(self.sl_volume)
         left.addLayout(ctrl)
+        left.addLayout(self._export_bar.build_aspect_switch())
         left.addWidget(self._loops.build_preview_switch(), alignment=Qt.AlignLeft)
         lay.addLayout(left, 1)
 

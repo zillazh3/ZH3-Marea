@@ -1,0 +1,46 @@
+# Album module + 16:9 / 1:1 aspect ratios - task list
+
+Plan: `C:\Users\thezi\.claude\plans\pasted-content-id-b185-i-want-groovy-seal.md` (approved).
+Test command: `.venv/Scripts/python -m pytest tests/test_render.py tests/test_engine_golden.py tests/test_watermark.py tests/test_ui.py tests/test_i18n.py tests/test_i18n_ui.py`
+Known baseline failures: ffmpeg export tests, `tests/test_vocal_ui.py`.
+
+## Phase 0 - Baseline and spikes
+- [x] `tools/bench_render.py` (demo song, normal + cinematic, render only and render + encode)
+- [x] Baseline, RTX 5060, NVENC, 10 s of demo song at 60 fps, serial render then encode (before any change):
+
+  | size | mode | render only | render + nvenc |
+  |------|------|-------------|----------------|
+  | 1080x1920 | normal | 116.4 fps (1.94x) | 68.4 fps (1.14x) |
+  | 1080x1920 | cinematic | 25.9 fps (0.43x) | 22.7 fps (0.38x) |
+  | 1920x1080 | normal | 120.1 fps (2.00x) | 69.2 fps (1.15x) |
+  | 1920x1080 | cinematic | 29.1 fps (0.49x) | 25.8 fps (0.43x) |
+
+  The bench encodes serially; `run_export` overlaps render and encode in threads, so real export is faster than "render + nvenc" here.
+  Cinematic is ~4.5x slower than normal: this is why parallel chunk workers matter for albums.
+- [x] Spike 1, chunk seam: a chunk started with `warmup(t, dt, 3000)` equals the continuous run bit for bit in 8 of 10 probes
+  (frames 60..1800); in the other 2, <= 0.04 % of pixels differ (mean < 0.02). Decision: keep the 3 s preroll and a fixed chunk grid.
+- [x] Spike 2, OKLab mix as an SkSL runtime shader: works on CPU raster and GPU with identical output; red->blue midpoint
+  (135,80,144) vs sRGB lerp (125,45,130). 2.9 ms per 1080x1920 mix including readback. skia-python quirk: children must be
+  `SpanRuntimeEffectChildPtr(VectorRuntimeEffectChildPtr([...]))` and the vector must outlive the span.
+- [x] Spike 3, ffmpeg gapless decode of split sine (non frame aligned cut): m4a exact (edit list), opus +-1 sample (48 kHz rounding),
+  mp3 +32 samples on the second part (<1 ms). Lossy sources are not always sample exact, so the timing table must come from
+  the decoded sample counts, never from metadata durations. Lossy warning stays.
+
+## Phase 1 - Aspect ratios (whole app)
+- [x] `render/profile.py` + `Scene` uses it (stage, cover, header row/stack, watermark safe areas, probe size, `Engine.align` override). Portrait frames
+  verified bit-identical to before (sha1 of 3 frames); square and wide intentionally differ (watermark, probe, split layout)
+- [x] Preview proxy size (`proxy_size`) + paint box from the canvas; `PreviewWidget.set_canvas`. No explicit 30 fps mode: the preview already
+  advances up to `MAX_STEPS` sim steps per drawn frame, so it degrades by itself when a frame is slow
+- [x] Chips 9:16 / 16:9 / 1:1 under the preview, linked to the format menu's `export/preset` actions (preview and export always agree)
+- [x] Preset (Corriente) thumbnails left as is on purpose: they show the look on the demo song, not the export framing
+- [x] `tests/test_aspect.py` (17 tests); regression subset 180 passed (render, golden engine, watermark, ui, editor, i18n, cinematic, preview, loop, perf, presets)
+- [x] i18n: no new keys (chips reuse `exportBar.preset.*` tooltips); `tools/check_i18n.py` OK
+- [x] Benchmark after (same machine): 1080x1920 normal 131 / 77 fps, cinematic 29 / 25 fps; 1920x1080 normal 143 / 81, cinematic 32 / 27 (render only / + nvenc). Not slower than baseline
+- [ ] README / LEEME aspect-ratio docs: done together with the Album docs in Phase 6
+- [x] Checkpoint report
+
+## Phase 2 - Album model, gapless audio, audio exports
+## Phase 3 - Album page UI
+## Phase 4 - AlbumScene compositor + window preview
+## Phase 5 - Offline chunked parallel renderer
+## Phase 6 - Real album verification, benchmarks, docs

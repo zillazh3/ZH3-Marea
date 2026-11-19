@@ -13,6 +13,7 @@ MARKERS = {"none": "exportBar.marker.none", "flash": "exportBar.marker.flash", "
 MODES = {"lyrics": "exportBar.mode.lyrics", "song": "exportBar.mode.song", "full": "exportBar.mode.full"}
 OUTROS = {"500": "exportBar.outro.500", "2000": "exportBar.outro.2000", "4000": "exportBar.outro.4000", "8000": "exportBar.outro.8000"}
 PRESET_KEYS = {"tiktok": "exportBar.preset.tiktok", "square": "exportBar.preset.square", "wide": "exportBar.preset.wide"}
+ASPECT_CHIPS = {"tiktok": "9:16", "wide": "16:9", "square": "1:1"}  # ratios are not translated
 TARGET_KEYS = {"mp4": "exportBar.target.mp4", "webm": "exportBar.target.webm", "prores": "exportBar.target.prores",
                "png": "exportBar.target.png"}
 
@@ -47,6 +48,9 @@ class ExportBarController:
             ed.mode_chips[key] = chip
         ed.preset_menu = QMenu(ed)
         ed.preset_actions = self._radio_actions(ed.preset_menu, {k: PRESET_KEYS[k] for k in PRESETS}, "export/preset", "tiktok")
+        for key, action in ed.preset_actions.items():
+            action.triggered.connect(lambda _=False, k=key: self.preset_picked(k))
+        self._link_aspect_chips()
         ed.btn_format = make_button("", "Ghost")
         lang.bind(ed.btn_format, "exportBar.formatTip", "setToolTip")
         ed.btn_format.setMenu(ed.preset_menu)
@@ -67,6 +71,44 @@ class ExportBarController:
             w.setEnabled(False)
         lang.bind_fn(ed.summary, "summary", self.update_summary)  # also relabels btn_format from the (bound) action texts
         return bar
+
+    def build_aspect_switch(self) -> QHBoxLayout:
+        """Chips under the preview (9:16 / 16:9 / 1:1): the same `export/preset` choice as the format menu, so preview and export agree."""
+        ed = self.editor
+        row = QHBoxLayout()
+        row.setSpacing(theme.SPACE[1])
+        group = QButtonGroup(ed)
+        current = self.canvas_preset()
+        self.aspect_chips = {}
+        for key, label in ASPECT_CHIPS.items():
+            chip = QPushButton(label)
+            lang.bind(chip, PRESET_KEYS[key], "setToolTip")
+            chip.setObjectName("Chip")
+            chip.setCheckable(True)
+            chip.setChecked(key == current)
+            chip.setCursor(Qt.PointingHandCursor)
+            group.addButton(chip)
+            row.addWidget(chip)
+            self.aspect_chips[key] = chip
+        row.addStretch()
+        return row
+
+    def _link_aspect_chips(self):
+        """The chips drive the format menu's actions (built later, in `build_bar`) and follow them."""
+        for key, chip in self.aspect_chips.items():
+            action = self.editor.preset_actions[key]
+            chip.clicked.connect(lambda _=False, a=action: a.trigger())
+            action.toggled.connect(chip.setChecked)
+
+    def canvas_preset(self) -> str:
+        preset = self.editor.settings.value("export/preset", "tiktok")
+        return preset if preset in PRESETS else "tiktok"
+
+    def canvas_size(self) -> tuple[int, int]:
+        return PRESETS[self.canvas_preset()][1:]
+
+    def preset_picked(self, preset: str):
+        self.editor.preview.set_canvas(PRESETS[preset][1:])
 
     def build_menu(self) -> QMenu:
         ed = self.editor

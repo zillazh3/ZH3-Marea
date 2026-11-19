@@ -192,6 +192,8 @@ def _prog(t, b, e):
 
 
 class Engine:
+    align: float | None = None  # layout override of Params.align (e.g. the 16:9 split centres the active line)
+
     def __init__(self, lyrics: Lyrics, measure: Callable[[Line, bool], float], stage_h: float,
                  font_px: float = 42.0, params: Params | None = None, now: float = 0.0, credit_h: float = 0.0):
         """measure(line, activa) -> alto en px de la línea (la activa crece si tiene voz de fondo).
@@ -315,7 +317,7 @@ class Engine:
         for L in items:
             tops.append(cum)
             cum += L.h
-        offset = self.stage_h * P.align - a.h / 2 - tops[active]
+        offset = self.stage_h * (P.align if self.align is None else self.align) - a.h / 2 - tops[active]
 
         interval = None
         if active > 0 and not a.is_gap:
