@@ -12,7 +12,7 @@ from pathlib import Path
 
 from marea.album.audio import TrackInfo
 from marea.album.timing import AlbumTiming
-from marea.project import ProjectError
+from marea.project import ClipProject, ProjectError, project_from_dict, project_to_dict
 from marea.i18n import t
 from marea.sysutil import is_local_path
 
@@ -25,13 +25,34 @@ class AlbumTrack:
     info: TrackInfo  # what the file says (tags, format); title/artist below are the editable copies
     title: str
     artist: str
-    cinematic: bool = False  # use the cinematic background for this track
     lyrics_link: str = ""  # Spotify / Apple Music link that fixes a wrong automatic lyrics match
-    offset_ms: float = 0.0  # audio offset against the lyrics, same convention as ClipProject.audio_offset_ms
+    clip: ClipProject | None = None  # lyrics, cover, cinematic and background of this track; None until lyrics were found
+    ambiguous: bool = False  # the automatic match had close rivals: worth a look
 
     @classmethod
     def from_info(cls, info: TrackInfo) -> "AlbumTrack":
         return cls(info, info.title or info.path.stem, info.artist)
+
+    @property
+    def lyrics_status(self) -> str:
+        """"missing" | "line" (synced by line) | "word" (synced by word)."""
+        if self.clip is None:
+            return "missing"
+        return "line" if self.clip.lyrics.kind == "line" else "word"
+
+    @property
+    def cinematic(self) -> bool:
+        return bool(self.clip and self.clip.cinematic.enabled)
+
+    @cinematic.setter
+    def cinematic(self, on: bool):
+        if self.clip is not None:
+            self.clip.cinematic.enabled = bool(on)
+
+    @property
+    def offset_ms(self) -> float:
+        """Audio offset against the lyrics, same convention as ClipProject.audio_offset_ms."""
+        return self.clip.audio_offset_ms if self.clip else 0.0
 
 
 @dataclass
@@ -46,6 +67,14 @@ class AlbumProject:
         """Drag-to-reorder: the only way the order changes (it is never re-sorted automatically)."""
         self.tracks.insert(dst, self.tracks.pop(src))
         self.timing = None  # the joined audio no longer matches
+
+    def insert(self, index: int, track: AlbumTrack):
+        self.tracks.insert(index, track)
+        self.timing = None
+
+    def remove(self, index: int) -> AlbumTrack:
+        self.timing = None
+        return self.tracks.pop(index)
 
     def lyric_shift_ms(self, i: int) -> float:
         """Add this to a track's lyric times to place them on the album clock (needs `timing`)."""
@@ -73,8 +102,8 @@ def _info_from_dict(d: dict) -> TrackInfo:
 def album_to_dict(album: AlbumProject) -> dict:
     return {"schema": ALBUM_SCHEMA, "version": ALBUM_VERSION, "title": album.title, "artist": album.artist,
             "timing": album.timing.to_dict() if album.timing else None,
-            "tracks": [{"info": _info_to_dict(t.info), "title": t.title, "artist": t.artist, "cinematic": t.cinematic,
-                        "lyrics_link": t.lyrics_link, "offset_ms": t.offset_ms} for t in album.tracks]}
+            "tracks": [{"info": _info_to_dict(t.info), "title": t.title, "artist": t.artist, "lyrics_link": t.lyrics_link,
+                        "ambiguous": t.ambiguous, "clip": project_to_dict(t.clip) if t.clip else None} for t in album.tracks]}
 
 
 def album_from_dict(raw: dict) -> AlbumProject:
@@ -89,8 +118,12 @@ def album_from_dict(raw: dict) -> AlbumProject:
     for d in tracks:
         if not isinstance(d, dict) or not isinstance(d.get("info"), dict):
             raise ProjectError(t("errors.album.badTrack", detail="track"))
-        out.append(AlbumTrack(_info_from_dict(d["info"]), str(d.get("title", "")), str(d.get("artist", "")), bool(d.get("cinematic")),
-                              str(d.get("lyrics_link", "")), float(d.get("offset_ms", 0.0))))
+        info = _info_from_dict(d["info"])
+        clip = project_from_dict(d["clip"])[0] if isinstance(d.get("clip"), dict) else None
+        if clip is not None:
+            clip.audio_file = info.path  # the clip's audio is always the album track's own file
+        out.append(AlbumTrack(info, str(d.get("title", "")), str(d.get("artist", "")), str(d.get("lyrics_link", "")), clip,
+                              bool(d.get("ambiguous"))))
     timing = None
     if raw.get("timing") is not None:
         try:

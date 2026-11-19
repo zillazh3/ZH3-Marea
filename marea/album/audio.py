@@ -84,7 +84,7 @@ class AlbumWarning:
 
 @dataclass(frozen=True)
 class AlbumAudio:
-    path: Path
+    path: Path | None  # None when only measured
     timing: AlbumTiming
     format: AlbumFormat
     warnings: tuple[AlbumWarning, ...]
@@ -236,10 +236,11 @@ def _stderr_text(f) -> str:
     return f.read().decode("utf-8", "replace").strip()[-400:]
 
 
-def build_album_audio(infos: list[TrackInfo], out: str | Path, container: str = "wav", *,
+def build_album_audio(infos: list[TrackInfo], out: str | Path | None, container: str = "wav", *,
                       progress: Callable[[int, int, float], None] | None = None,
                       cancel: Callable[[], bool] | None = None) -> AlbumAudio:
     """Join `infos`, in the given order, into `out` (wav or flac). `progress(track, n_tracks, fraction_of_track)`; `cancel()` aborts.
+    With `out=None` nothing is written: the tracks are only decoded and counted, which gives the same timing table (chapters, markers).
 
     The result's timing table counts the samples each decoder actually produced, which is the only length that stays in sync
     with the audio (a lossy file's metadata duration can be a few samples off)."""
@@ -249,14 +250,16 @@ def build_album_audio(infos: list[TrackInfo], out: str | Path, container: str = 
         raise ValueError(container)
     fmt = plan_format(infos)
     warnings = plan_warnings(infos, fmt)
-    out = Path(out)
-    part = out.with_name(out.name + ".part")
+    out = Path(out) if out is not None else None
+    part = out.with_name(out.name + ".part") if out is not None else None
     lengths: list[int] = []
     procs: list[subprocess.Popen] = []
     with tempfile.TemporaryFile() as werr, tempfile.TemporaryFile() as derr:
         try:
-            writer = subprocess.Popen(_writer_cmd(fmt, container, part), stdin=subprocess.PIPE, stderr=werr, creationflags=NO_WINDOW)
-            procs.append(writer)
+            writer = None
+            if part is not None:
+                writer = subprocess.Popen(_writer_cmd(fmt, container, part), stdin=subprocess.PIPE, stderr=werr, creationflags=NO_WINDOW)
+                procs.append(writer)
             for index, info in enumerate(infos):
                 derr.seek(0)
                 derr.truncate()
@@ -273,10 +276,11 @@ def build_album_audio(infos: list[TrackInfo], out: str | Path, container: str = 
                     data = tail + chunk
                     cut = len(data) // fmt.frame_bytes * fmt.frame_bytes  # a decoder never splits a frame, but never trust that
                     tail = data[cut:]
-                    try:
-                        writer.stdin.write(data[:cut])
-                    except (BrokenPipeError, OSError) as e:
-                        raise AlbumError(t("errors.album.writeFailed", detail=_stderr_text(werr))) from e
+                    if writer is not None:
+                        try:
+                            writer.stdin.write(data[:cut])
+                        except (BrokenPipeError, OSError) as e:
+                            raise AlbumError(t("errors.album.writeFailed", detail=_stderr_text(werr))) from e
                     samples += cut // fmt.frame_bytes
                     done += len(chunk)
                     if progress:
@@ -284,16 +288,18 @@ def build_album_audio(infos: list[TrackInfo], out: str | Path, container: str = 
                 if dec.wait() != 0 or samples == 0:
                     raise AlbumError(t("errors.album.decodeFailed", name=info.path.name, detail=_stderr_text(derr)))
                 lengths.append(samples)
-            writer.stdin.close()
-            if writer.wait() != 0:
-                raise AlbumError(t("errors.album.writeFailed", detail=_stderr_text(werr)))
-            os.replace(part, out)
+            if writer is not None:
+                writer.stdin.close()
+                if writer.wait() != 0:
+                    raise AlbumError(t("errors.album.writeFailed", detail=_stderr_text(werr)))
+                os.replace(part, out)
         except BaseException:
             for p in procs:
                 if p.poll() is None:
                     kill_tree(p.pid)
                     p.wait()
-            part.unlink(missing_ok=True)
+            if part is not None:
+                part.unlink(missing_ok=True)
             raise
     if progress:
         progress(len(infos), len(infos), 1.0)

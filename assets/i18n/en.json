@@ -3,6 +3,66 @@
     "name": "English"
   },
   "album": {
+    "add": "Add songs…",
+    "addTitle": "Choose the songs, in album order",
+    "albumArtist": "Artist",
+    "albumTitle": "Album title",
+    "audioFilter": "Audio files (*.flac *.wav *.m4a *.mp3 *.aac *.opus *.ogg *.alac);;All files (*)",
+    "audioOutFilter": "{ext} audio (*.{ext})",
+    "badLink": "That doesn't look like a Spotify or Apple Music link.",
+    "cancel": "Cancel",
+    "chapters": {
+      "tooFew": "YouTube only shows chapters when there are at least 3.",
+      "tooShort": "YouTube ignores chapter lists with a chapter under 10 seconds: “{name}” is shorter."
+    },
+    "col": {
+      "artist": "Artist",
+      "cinematic": "Cinematic",
+      "format": "Format",
+      "length": "Length",
+      "lyrics": "Lyrics",
+      "num": "#",
+      "title": "Title"
+    },
+    "down": "Move down",
+    "edit": "Edit in the Editor",
+    "edlFilter": "EDL markers (*.edl)",
+    "emptyBody": "Add the songs in album order. Marea joins them without gaps and keeps exactly the order you give.",
+    "emptyTitle": "Build an album video",
+    "export": "Export",
+    "exportChapters": "Chapters for YouTube (.txt)…",
+    "exportEdl": "Markers for DaVinci Resolve (.edl)…",
+    "exportFlac": "Album audio (FLAC)…",
+    "exportWav": "Album audio (WAV)…",
+    "fixMatch": "Fix lyrics match…",
+    "format": {
+      "lossy": "{codec} · lossy"
+    },
+    "joining": "Joining the album audio…",
+    "joiningTrack": "Song {done} of {total}",
+    "linkPrompt": "Paste a Spotify or Apple Music link for this song. Leave it empty to search automatically.",
+    "linkTitle": "Fix lyrics match",
+    "lyrics": {
+      "checkTip": "Close matches exist: check that this is the right song.",
+      "error": "Lookup failed",
+      "line": "Synced by line",
+      "missing": "Missing",
+      "searching": "Searching…",
+      "word": "Synced by word"
+    },
+    "noLyricsToEdit": "This song has no lyrics yet. Fix the match first.",
+    "open": "Open album…",
+    "projectFilter": "Marea album (*.marea-album.json)",
+    "reading": "Reading {count} file(s)…",
+    "remove": "Remove",
+    "retry": "Search lyrics again",
+    "save": "Save album…",
+    "saveAudioTitle": "Save the album audio",
+    "saved": "Saved {name}",
+    "saveTextTitle": "Save",
+    "textFilter": "Text (*.txt)",
+    "title": "Album",
+    "up": "Move up",
     "warn": {
       "channels": "“{name}” has {channels} channel(s): it was converted to the album's {album_channels}.",
       "depth": "“{name}” ({codec}) has a sample type the album can't hold exactly: it was converted to 24-bit.",
@@ -792,6 +852,7 @@
     }
   },
   "nav": {
+    "album": "Album",
     "commandButton": "Search…    Ctrl K",
     "commandTooltip": "Search or jump to… (Ctrl+K)",
     "connectSpotify": "Connect Spotify",

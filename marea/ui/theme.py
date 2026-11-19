@@ -245,6 +245,11 @@ QListWidget#Intervals {{ background: {t.surface}; border: {BORDER_PX}px solid {t
 QListWidget#Intervals::item {{ padding: {SPACE[1]}px {SPACE[2]}px; border-radius: 6px; color: {t.text_muted}; }}
 QListWidget#Intervals::item:hover {{ background: {t.hover}; color: {t.text}; }}
 QListWidget#Intervals::item:selected {{ background: {t.pill}; color: {t.text}; }}
+QTableView#AlbumTable {{ background: {t.surface}; border: {BORDER_PX}px solid {t.border}; border-radius: {r['control']}px; color: {t.text};
+    outline: none; selection-background-color: transparent; selection-color: {t.text}; }}
+QHeaderView#AlbumHeader {{ background: transparent; border: none; }}
+QHeaderView#AlbumHeader::section {{ background: transparent; color: {t.text_muted}; border: none;
+    border-bottom: {BORDER_PX}px solid {t.border}; padding: {SPACE[2]}px {SPACE[2]}px; text-align: left; }}
 QDialog, QMessageBox {{ background: {t.bg}; }}
 QDialog#Palette {{ background: {t.bg}; border: {BORDER_PX}px solid {t.border}; }}
 QFrame#Toast {{ background: {t.bg}; border: {BORDER_PX}px solid {t.border}; border-radius: {r['card']}px; }}

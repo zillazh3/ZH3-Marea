@@ -115,7 +115,7 @@ def settings_win(make_window, qapp, tmp_path):
     services = Services(QSettings(str(tmp_path / "k.ini"), QSettings.IniFormat), secrets=secrets, spicy=FakeSpicy())
     win = make_window(services=services)
     win.show()
-    return win, win.pages.widget(5).findChild(SettingsBody), secrets
+    return win, win.page_settings.findChild(SettingsBody), secrets
 
 
 def test_api_key_is_saved_to_secrets_never_to_settings_and_can_be_cleared(settings_win):

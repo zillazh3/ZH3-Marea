@@ -7,10 +7,10 @@ from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QFrame, QHBoxLayou
 from marea.ui import lang, theme
 from marea.ui.widgets import ElidedLabel
 
-# mismo orden que la web: crear (Inicio, Buscar, Editor) | guardado (Biblioteca, Exportaciones) | Ajustes al fondo
-ITEMS = [("house", "nav.home"), ("search", "nav.search"), ("sliders-horizontal", "nav.editor"), ("library", "nav.library"),
-         ("download", "nav.exports"), ("settings", "nav.settings")]  # (ícono, clave i18n)
-SEPARATOR_BEFORE = 3  # índice de ITEMS tras el cual se dibuja la línea divisoria
+# mismo orden que la web: crear (Inicio, Buscar, Editor, Álbum) | guardado (Biblioteca, Exportaciones) | Ajustes al fondo
+ITEMS = [("house", "nav.home"), ("search", "nav.search"), ("sliders-horizontal", "nav.editor"), ("disc-3", "nav.album"),
+         ("library", "nav.library"), ("download", "nav.exports"), ("settings", "nav.settings")]  # (ícono, clave i18n)
+SEPARATOR_BEFORE = 4  # índice de ITEMS tras el cual se dibuja la línea divisoria
 ICON = 20
 LABEL_X = 64  # las etiquetas empiezan donde acaba la columna de íconos colapsada
 

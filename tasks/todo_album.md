@@ -57,6 +57,25 @@ Known baseline failures: ffmpeg export tests, `tests/test_vocal_ui.py`.
 - [x] Checkpoint
 
 ## Phase 3 - Album page UI
+- [x] `AlbumTrack` now carries its `ClipProject` (lyrics, cover, cinematic, background, audio offset): `cinematic` / `offset_ms` / `lyrics_status`
+  are derived from it, so there is one source of truth. "Edit in the Editor" hands the very same object to the Editor: edits are seen
+  by the Album with no copy back. Persisted through `project_to_dict`.
+- [x] `build_album_audio(infos, None)` measures without writing (timing for chapters / EDL without a WAV)
+- [x] `marea/album/metadata.py`: tags first (title, artist, embedded cover), catalog (Spotify/Deezer via `Services.resolve_metadata`) for the
+  rest, pasted link via `search_tracks`, lyrics via `fetch_lyrics_for_track` (Spicy with a Spotify id, else LRCLIB). Re-resolving keeps the
+  user's cinematic / background / offset.
+- [x] `marea/ui/album/`: `AlbumTableModel` (drag a row to move it, files dropped from the Explorer are added at the drop row, `removeRows`
+  is a no-op so the view never deletes the source row after a drag, never re-sorted), `AlbumDelegate` (selection, hover and the cinematic
+  check box with theme tokens), `AlbumPage` (add / open / save, album title + artist, Move up/down, Fix lyrics match, Edit in the Editor,
+  Search again, Remove, warnings banner as plain text, export menu: WAV, FLAC, YouTube chapters, Resolve EDL, with progress + cancel)
+- [x] Sidebar: Album after the Editor (`disc-3`), separator before Library; window pages, palette ("Álbum"); tests that used page indices now use
+  `win.page_*`
+- [x] Theme: `QTableView#AlbumTable` / `QHeaderView#AlbumHeader` (QSS `::item` rules do not apply to this view; the view's own selection colour had to be made
+  transparent)
+- [x] i18n: `nav.album`, `album.*` (en + es), `check_i18n` OK (937 keys)
+- [x] `tests/test_album_ui.py` (19) + `tests/test_album_audio.py` (20): 39 pass
+- [ ] Deferred to where they are consumed: transition seconds, workers, encoder and audio container options (Phases 4-5); aspect uses the shared `export/preset`
+- [ ] Known pre-existing failure at HEAD: `tests/test_model_download_ui.py::test_model_settings_navigation_preserves_draft_and_session` (button outside the viewport)
 ## Phase 4 - AlbumScene compositor + window preview
 ## Phase 5 - Offline chunked parallel renderer
 ## Phase 6 - Real album verification, benchmarks, docs

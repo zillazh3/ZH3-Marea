@@ -86,7 +86,7 @@ def test_model_settings_navigation_preserves_draft_and_session(review, qapp):
     win.settings_body.cb_align.setChecked(True)
     rw.btn_layer_models.click()
     qapp.processEvents()
-    assert win.pages.currentIndex() == 5
+    assert win.pages.currentWidget() is win.page_settings
     assert rw.ed_text.toPlainText() == "Keep my corrected lyric draft" and rw.session is session
     assert rw.isVisible() and not rw.cb_layers.isChecked()
     panel = win.settings_body._lab_panel

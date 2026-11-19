@@ -11,7 +11,7 @@ from marea.album.markers import chapters_problems, chapters_txt, resolve_edl
 from marea.album.model import AlbumProject, AlbumTrack, load_album, save_album
 from marea.album.timing import AlbumTiming, local_ms_at_frame, shift_lyrics
 from marea.model.lyrics import BgVocal, Line, Lyrics, Syllable
-from marea.project import ProjectError
+from marea.project import ProjectError, demo_project
 from marea.sysutil import run_ffmpeg
 
 RNG = np.random.default_rng(2026)
@@ -250,11 +250,15 @@ def test_resolve_edl_has_one_frame_markers_on_a_one_hour_timeline():
 def test_album_project_roundtrip_reorder_and_safety(tmp_path):
     infos = [A.probe_track(write_source(tmp_path / f"{n}.flac", noise(20000), tags={"title": n, "track": str(k)})) for k, n in enumerate("abc", 1)]
     album = AlbumProject("Re", "Café", [AlbumTrack.from_info(i) for i in infos], AlbumTiming(44100, (20000,) * 3))
-    album.tracks[1].cinematic, album.tracks[1].lyrics_link, album.tracks[1].offset_ms = True, "https://open.spotify.com/track/x", 12.5
+    album.tracks[1].clip = demo_project()  # only a track with lyrics (a clip) can be cinematic or have an audio offset
+    album.tracks[1].cinematic, album.tracks[1].lyrics_link, album.tracks[1].clip.audio_offset_ms = True, "https://open.spotify.com/track/x", 12.5
+    album.tracks[0].cinematic = True  # no clip: ignored
+    assert not album.tracks[0].cinematic and album.tracks[0].lyrics_status == "missing" and album.tracks[1].lyrics_status == "word"
     path = save_album(album, tmp_path / "re.marea-album.json")
     back = load_album(path)
     assert [t.title for t in back.tracks] == ["a", "b", "c"] and back.timing == album.timing and back.tracks[1].cinematic
     assert back.tracks[1].info == infos[1] and (back.tracks[1].lyrics_link, back.tracks[1].offset_ms) == ("https://open.spotify.com/track/x", 12.5)
+    assert back.tracks[0].clip is None and back.tracks[1].clip.audio_file == infos[1].path and back.tracks[1].clip.title == "Marea de luz"
     assert back.lyric_shift_ms(1) == 20000 * 1000 / 44100 + 12.5
     back.move(0, 2)
     assert [t.title for t in back.tracks] == ["b", "c", "a"] and back.timing is None  # reordered by hand only; the table is stale

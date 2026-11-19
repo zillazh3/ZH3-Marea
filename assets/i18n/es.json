@@ -3,6 +3,66 @@
     "name": "Español"
   },
   "album": {
+    "add": "Agregar canciones…",
+    "addTitle": "Elige las canciones, en el orden del álbum",
+    "albumArtist": "Artista",
+    "albumTitle": "Título del álbum",
+    "audioFilter": "Archivos de audio (*.flac *.wav *.m4a *.mp3 *.aac *.opus *.ogg *.alac);;Todos los archivos (*)",
+    "audioOutFilter": "Audio {ext} (*.{ext})",
+    "badLink": "Eso no parece un enlace de Spotify ni de Apple Music.",
+    "cancel": "Cancelar",
+    "chapters": {
+      "tooFew": "YouTube solo muestra capítulos cuando hay al menos 3.",
+      "tooShort": "YouTube ignora las listas de capítulos con un capítulo de menos de 10 segundos: “{name}” es más corta."
+    },
+    "col": {
+      "artist": "Artista",
+      "cinematic": "Cinemático",
+      "format": "Formato",
+      "length": "Duración",
+      "lyrics": "Letra",
+      "num": "#",
+      "title": "Título"
+    },
+    "down": "Bajar",
+    "edit": "Editar en el Editor",
+    "edlFilter": "Marcadores EDL (*.edl)",
+    "emptyBody": "Agrega las canciones en el orden del álbum. Marea las une sin pausas y respeta exactamente el orden que le des.",
+    "emptyTitle": "Arma un video de álbum",
+    "export": "Exportar",
+    "exportChapters": "Capítulos para YouTube (.txt)…",
+    "exportEdl": "Marcadores para DaVinci Resolve (.edl)…",
+    "exportFlac": "Audio del álbum (FLAC)…",
+    "exportWav": "Audio del álbum (WAV)…",
+    "fixMatch": "Corregir letra…",
+    "format": {
+      "lossy": "{codec} · con pérdida"
+    },
+    "joining": "Uniendo el audio del álbum…",
+    "joiningTrack": "Canción {done} de {total}",
+    "linkPrompt": "Pega un enlace de Spotify o Apple Music de esta canción. Déjalo vacío para buscar automáticamente.",
+    "linkTitle": "Corregir la letra",
+    "lyrics": {
+      "checkTip": "Hay coincidencias parecidas: revisa que sea la canción correcta.",
+      "error": "Falló la búsqueda",
+      "line": "Sincronizada por línea",
+      "missing": "Falta",
+      "searching": "Buscando…",
+      "word": "Sincronizada por palabra"
+    },
+    "noLyricsToEdit": "Esta canción todavía no tiene letra. Primero corrige la coincidencia.",
+    "open": "Abrir álbum…",
+    "projectFilter": "Álbum de Marea (*.marea-album.json)",
+    "reading": "Leyendo {count} archivo(s)…",
+    "remove": "Quitar",
+    "retry": "Buscar letra otra vez",
+    "save": "Guardar álbum…",
+    "saveAudioTitle": "Guardar el audio del álbum",
+    "saved": "Se guardó {name}",
+    "saveTextTitle": "Guardar",
+    "textFilter": "Texto (*.txt)",
+    "title": "Álbum",
+    "up": "Subir",
     "warn": {
       "channels": "“{name}” tiene {channels} canal(es): se convirtió a los {album_channels} del álbum.",
       "depth": "“{name}” ({codec}) tiene un tipo de muestra que el álbum no puede guardar exacto: se convirtió a 24 bits.",
@@ -792,6 +852,7 @@
     }
   },
   "nav": {
+    "album": "Álbum",
     "commandButton": "Buscar o ir a…    Ctrl K",
     "commandTooltip": "Buscar o ir a… (Ctrl+K)",
     "connectSpotify": "Conecta Spotify",

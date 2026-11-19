@@ -220,7 +220,7 @@ def test_not_connected_guides_to_settings(make_window, qapp, tmp_path):
     assert page.stack.currentWidget() is page.hint  # search stays available via Deezer without Spotify
     assert home.now.isVisibleTo(home) and home.connect_hint.isVisibleTo(home) and not home.card.isVisibleTo(home)
     page.btn_settings.click()
-    assert win.pages.currentIndex() == 5 and win.sidebar.current() == 5
+    assert win.pages.currentWidget() is win.page_settings and win.sidebar.current() == 6
     type_query(win, "hola")
     assert until(lambda: page.list.count() == 1 and page.list.item(0).data(TRACK_ROLE).provider == "deezer")
 
@@ -329,7 +329,7 @@ def test_settings_connect_flow_and_errors(make_window, qapp, tmp_path):
     services = Services(QSettings(str(tmp_path / "c.ini"), QSettings.IniFormat), spotify=sp)
     win = make_window(services=services)
     win.show()
-    body = win.pages.widget(5).findChild(SettingsBody)
+    body = win.page_settings.findChild(SettingsBody)
     assert body.status.text() == "Sin conectar" and not body.btn_disconnect.isEnabled()
     body.btn_connect.click()  # sin Client ID
     assert win.toasts.count() == 1 and not body._waiting

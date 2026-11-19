@@ -404,7 +404,7 @@ def make_item(tmp_path, name="a.mp4"):
 
 
 def test_exports_page_lists_rows_progress_and_actions(win, monkeypatch, tmp_path):
-    q, page = win.queue, win.pages.widget(4)
+    q, page = win.queue, win.page_exports
     monkeypatch.setattr(q, "_pump", lambda: None)  # no arrancar renders reales
     assert isinstance(page, ExportsPage) and page.stack.currentWidget() is page.empty and not page.btn_clear.isEnabled()
     a, b = make_item(tmp_path, "a.mp4"), make_item(tmp_path, "b.mp4")
@@ -433,7 +433,7 @@ def test_exports_page_lists_rows_progress_and_actions(win, monkeypatch, tmp_path
 
 
 def test_cancelling_a_running_export_asks_first_but_a_queued_one_does_not(win, monkeypatch, tmp_path):
-    q, page = win.queue, win.pages.widget(4)
+    q, page = win.queue, win.page_exports
     monkeypatch.setattr(q, "_pump", lambda: None)
     running, waiting = make_item(tmp_path, "r.mp4"), make_item(tmp_path, "w.mp4")
     q.add(running)
@@ -480,7 +480,7 @@ def test_saving_a_project_registers_it_in_the_library(make_window, qapp, monkeyp
     out = tmp_path / "guardado.marea.json"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(out), ""))
     w.editor.save_project_dialog()
-    lib = w.pages.widget(3)
+    lib = w.page_library
     assert out.is_file() and any(e["path"] == str(out.resolve()) for e in library.load())
     lib.reload()
     assert lib.list.count() >= 1
@@ -491,7 +491,7 @@ def test_saving_a_project_registers_it_in_the_library(make_window, qapp, monkeyp
 def test_audio_settings_persist_and_probe_reports_clearly(win, monkeypatch):
     from marea.ui import screens
     from marea.ui.screens import SettingsBody
-    body = win.pages.widget(5).findChild(SettingsBody)
+    body = win.page_settings.findChild(SettingsBody)
     assert body.device.itemData(0) == "" and "automático" in body.device.itemText(0)
     body.offset.setValue(80)
     assert float(win.settings.value("audio/loopback_offset_ms")) == 80
@@ -662,10 +662,10 @@ def test_auto_offset_result_applies_when_the_input_did_not_change(win, monkeypat
 
 def test_settings_loopback_offset_follows_the_editor_when_reopened(win):
     from marea.ui.screens import SettingsBody
-    body = win.pages.widget(5).findChild(SettingsBody)
+    body = win.page_settings.findChild(SettingsBody)
     win.settings.setValue("audio/loopback_offset_ms", 135)
     win.pages.set_page(0)
-    win.pages.set_page(5)
+    win.pages.set_page(win.pages.indexOf(win.page_settings))
     assert body.offset.value() == 135
 
 
@@ -677,7 +677,7 @@ def audio_body(win, monkeypatch, devices=DEVICES):
     from marea.ui import screens
     from marea.ui.screens import SettingsBody
     monkeypatch.setattr(screens, "list_capture_devices", lambda: devices)
-    body = win.pages.widget(5).findChild(SettingsBody)
+    body = win.page_settings.findChild(SettingsBody)
     body._fill_devices(win.settings.value("audio/device", ""))
     return screens, body
 
@@ -698,7 +698,7 @@ def test_reopening_settings_picks_up_devices_that_appeared_meanwhile(win, monkey
     assert body.device.findData("USB nuevo") < 0
     monkeypatch.setattr("marea.ui.screens.list_capture_devices", lambda: DEVICES + [{"name": "USB nuevo", "loopback": True}])
     win.pages.set_page(0)
-    win.pages.set_page(5)  # volver a Ajustes
+    win.pages.set_page(win.pages.indexOf(win.page_settings))  # volver a Ajustes
     assert until(lambda: body.device.findData("USB nuevo") >= 0)
     assert body.device.currentData() == "Altavoces" and win.settings.value("audio/device") == "Altavoces"
 

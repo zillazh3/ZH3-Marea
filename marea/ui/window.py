@@ -15,6 +15,7 @@ from marea.project import ClipProject, ProjectError, demo_project, load_project_
 from marea.providers.errors import ProviderError
 from marea.providers.spotify import Track
 from marea.ui import lang, theme
+from marea.ui.album import AlbumPage
 from marea.ui.editor import EditorPage, project_filter
 from marea.ui.exports import ExportsPage
 from marea.ui.home import HomePage
@@ -185,10 +186,11 @@ class MainWindow(QWidget):
         self.queue.item_done.connect(lambda _: self.page_library.reload())
         self.page_editor = self.editor
         self.page_exports = ExportsPage(self.queue)
+        self.page_album = AlbumPage(self.services, self.settings, self.toast, self.edit_album_track)
         self.page_settings = Page("", self.settings_scroll, framed=False)
         lang.bind(self.page_settings.h1, "nav.settings")
         # mismo orden que ITEMS del sidebar: el índice del botón es el de la página
-        for p in (self.page_home, self.page_search, self.page_editor, self.page_library, self.page_exports, self.page_settings):
+        for p in (self.page_home, self.page_search, self.page_editor, self.page_album, self.page_library, self.page_exports, self.page_settings):
             self.pages.addWidget(p)
         body.addWidget(self.sidebar)
         body.addWidget(self.pages, 1)
@@ -303,6 +305,10 @@ class MainWindow(QWidget):
         self.editor.set_project(project, editor_state=editor_state)
         self._goto_page(self.page_editor)
 
+    def edit_album_track(self, track):
+        """An album track's clip in the Editor: it edits the very same ClipProject, so the Album sees the changes when you come back."""
+        self.load_project(track.clip)
+
     def set_cover(self, cover: QImage):
         """Velo muy sutil con los colores de la portada actual (tapa ya borrosa: 8 px escalados suavemente)."""
         self._veil = cover.scaled(8, 8, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
@@ -318,7 +324,8 @@ class MainWindow(QWidget):
     def palette_commands(self) -> list[tuple[str, str, object]]:
         go = lambda page: (lambda: self._goto_page(page))  # noqa: E731
         screens = [(lang.t("nav.home"), self.page_home), (lang.t("nav.search"), self.page_search),
-                   (lang.t("nav.editor"), self.page_editor), (lang.t("nav.library"), self.page_library),
+                   (lang.t("nav.editor"), self.page_editor), (lang.t("nav.album"), self.page_album),
+                   (lang.t("nav.library"), self.page_library),
                    (lang.t("nav.exports"), self.page_exports), (lang.t("nav.settings"), self.page_settings)]
         combo = self.settings_body.combo
         action = lang.t("palette.groupAction")

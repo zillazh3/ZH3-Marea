@@ -1,0 +1,452 @@
+"""Album page: add songs in album order, see what Marea knows about each, fix lyrics matches, reorder by hand, export the
+gapless audio and the markers. The video render itself comes later; everything here is built on the album's timing table."""
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+from PySide6.QtCore import QSettings, Qt, Signal
+from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
+                               QLineEdit, QMenu, QProgressBar, QStackedWidget, QTableView, QVBoxLayout, QWidget)
+
+from marea.album import audio as album_audio
+from marea.album.markers import chapters_problems, chapters_txt, resolve_edl
+from marea.album.metadata import apply_resolution, resolve_track
+from marea.album.model import AlbumProject, AlbumTrack, load_album, save_album
+from marea.async_util import run_async
+from marea.project import ProjectError
+from marea.providers.links import parse_music_link
+from marea.sysutil import is_local_path, safe_filename
+from marea.ui import lang, theme
+from marea.ui.album.table import CINEMATIC, FORMAT, LENGTH, LYRICS, NUM, AlbumDelegate, AlbumTableModel, audio_paths
+from marea.ui.widgets import EmptyState, make_button
+
+EDL_FPS = 60  # the video's frame rate: markers land on its frames
+
+
+class AlbumPage(QWidget):
+    progress = Signal(int, int, float)  # worker thread -> UI: track, tracks, fraction of the track
+
+    def __init__(self, services, settings: QSettings, toast, edit_track, parent=None):
+        """`edit_track(AlbumTrack)` opens that track's clip in the Editor (which edits it in place)."""
+        super().__init__(parent)
+        self.setObjectName("Page")
+        self.services, self.settings, self.toast, self._edit_track = services, settings, toast, edit_track
+        self.album = AlbumProject()
+        self.model = AlbumTableModel(self.album, self)
+        self._queue: list[AlbumTrack] = []  # lyrics lookups waiting, one at a time (the providers are rate limited)
+        self._looking_up = False
+        self._cancel: threading.Event | None = None
+        self.setAcceptDrops(True)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(theme.SPACE[6], theme.SPACE[5], theme.SPACE[6], theme.SPACE[6])
+        lay.setSpacing(theme.SPACE[4])
+        lay.addLayout(self._build_head())
+        lay.addLayout(self._build_meta())
+        self.stack = QStackedWidget()
+        self.empty = EmptyState("disc-3", "", "", [("", self.choose_files, True)])
+        lang.bind(self.empty.head, "album.emptyTitle")
+        lang.bind(self.empty.body, "album.emptyBody")
+        lang.bind(self.empty.buttons[0], "album.add")
+        self.stack.addWidget(self.empty)
+        self.stack.addWidget(self._build_body())
+        lay.addWidget(self.stack, 1)
+        self.progress.connect(self._on_progress)
+        self.model.edited.connect(self._on_edited)
+        self.model.files_dropped.connect(lambda paths, row: self.add_files(paths, row))
+        self.table.selectionModel().selectionChanged.connect(lambda *_: self._sync_buttons())
+        lang.signals.changed.connect(self._refresh_warnings)
+        self._on_edited()
+
+    # ---- layout ----
+    def _build_head(self) -> QHBoxLayout:
+        head = QHBoxLayout()
+        h1 = QLabel()
+        h1.setObjectName("H1")
+        lang.bind(h1, "album.title")
+        self.btn_add = make_button("", "Primary", self.choose_files)
+        lang.bind(self.btn_add, "album.add")
+        self.btn_open = make_button("", "Ghost", self.open_album)
+        lang.bind(self.btn_open, "album.open")
+        self.btn_save = make_button("", "Ghost", self.save_album)
+        lang.bind(self.btn_save, "album.save")
+        self.btn_export = make_button("", "Ghost")
+        lang.bind(self.btn_export, "album.export")
+        self.export_menu = QMenu(self)
+        self.export_actions = {}
+        for key, i18n_key, call in (("wav", "album.exportWav", lambda: self.export_audio("wav")),
+                                    ("flac", "album.exportFlac", lambda: self.export_audio("flac")),
+                                    ("chapters", "album.exportChapters", lambda: self.export_text("chapters")),
+                                    ("edl", "album.exportEdl", lambda: self.export_text("edl"))):
+            action = self.export_menu.addAction("", call)
+            lang.bind(action, i18n_key)
+            self.export_actions[key] = action
+        self.btn_export.setMenu(self.export_menu)
+        head.addWidget(h1)
+        head.addStretch()
+        for b in (self.btn_open, self.btn_save, self.btn_export, self.btn_add):
+            head.addWidget(b)
+        return head
+
+    def _build_meta(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(theme.SPACE[3])
+        self.ed_title, self.ed_artist = QLineEdit(), QLineEdit()
+        lang.bind(self.ed_title, "album.albumTitle", "setPlaceholderText")
+        lang.bind(self.ed_artist, "album.albumArtist", "setPlaceholderText")
+        self.ed_title.textEdited.connect(lambda t: setattr(self.album, "title", t))
+        self.ed_artist.textEdited.connect(lambda t: setattr(self.album, "artist", t))
+        row.addWidget(self.ed_title, 3)
+        row.addWidget(self.ed_artist, 2)
+        return row
+
+    def _build_body(self) -> QWidget:
+        body = QWidget()
+        col = QVBoxLayout(body)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(theme.SPACE[3])
+        t = self.table = QTableView()
+        t.setObjectName("AlbumTable")
+        t.setItemDelegate(AlbumDelegate(t))
+        t.setMouseTracking(True)
+        t.setModel(self.model)
+        t.setSelectionBehavior(QAbstractItemView.SelectRows)
+        t.setSelectionMode(QAbstractItemView.SingleSelection)
+        t.setDragDropMode(QAbstractItemView.DragDrop)  # DragDrop, not InternalMove: files dragged in from the Explorer are accepted too
+        t.setDefaultDropAction(Qt.MoveAction)
+        t.setDragDropOverwriteMode(False)
+        t.setDropIndicatorShown(True)
+        t.setDragEnabled(True)
+        t.setAcceptDrops(True)
+        t.setShowGrid(False)
+        t.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
+        t.verticalHeader().hide()
+        t.verticalHeader().setDefaultSectionSize(40)
+        head = t.horizontalHeader()
+        head.setObjectName("AlbumHeader")
+        head.setHighlightSections(False)
+        head.setStretchLastSection(False)
+        head.setSectionResizeMode(QHeaderView.Stretch)
+        for c in (NUM, FORMAT, LENGTH, LYRICS, CINEMATIC):
+            head.setSectionResizeMode(c, QHeaderView.ResizeToContents)
+        col.addWidget(t, 1)
+        tools = QHBoxLayout()
+        tools.setSpacing(theme.SPACE[2])
+        self.tool_buttons = {}
+        for key, i18n_key, call in (("up", "album.up", lambda: self._move(-1)), ("down", "album.down", lambda: self._move(1)),
+                                    ("fix", "album.fixMatch", self.fix_match), ("edit", "album.edit", self.edit_selected),
+                                    ("retry", "album.retry", self.retry_selected), ("remove", "album.remove", self.remove_selected)):
+            b = self.tool_buttons[key] = make_button("", "Ghost", call)
+            lang.bind(b, i18n_key)
+            tools.addWidget(b)
+        tools.addStretch()
+        col.addLayout(tools)
+        self.warnings = QLabel()
+        self.warnings.setObjectName("Muted")
+        self.warnings.setWordWrap(True)
+        self.warnings.setTextFormat(Qt.PlainText)  # texts carry track titles from file tags
+        col.addWidget(self.warnings)
+        status = QHBoxLayout()
+        self.status = QLabel()
+        self.status.setObjectName("Caption")
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setTextVisible(False)
+        self.btn_cancel = make_button("", "Ghost", self.cancel_work)
+        lang.bind(self.btn_cancel, "album.cancel")
+        for w in (self.status, self.bar, self.btn_cancel):
+            status.addWidget(w, 1 if w is self.bar else 0)
+        self.status_row = QWidget()
+        self.status_row.setLayout(status)
+        status.setContentsMargins(0, 0, 0, 0)
+        self.status_row.hide()
+        col.addWidget(self.status_row)
+        return body
+
+    # ---- state ----
+    def set_album(self, album: AlbumProject):
+        self.album = album
+        self.model.set_album(album)
+        self.ed_title.setText(album.title)
+        self.ed_artist.setText(album.artist)
+        self._on_edited()
+
+    def current_track(self) -> AlbumTrack | None:
+        rows = self.table.selectionModel().selectedRows()
+        return self.album.tracks[rows[0].row()] if rows else None
+
+    def _on_edited(self):
+        self.stack.setCurrentIndex(1 if self.album.tracks else 0)
+        self._refresh_warnings()
+        self._sync_buttons()
+
+    def _sync_buttons(self):
+        at, working = self.current_track(), self._cancel is not None
+        row = self.model.row_of(at) if at else -1
+        n = len(self.album.tracks)
+        self.tool_buttons["up"].setEnabled(row > 0)
+        self.tool_buttons["down"].setEnabled(0 <= row < n - 1)
+        for key in ("fix", "retry", "remove"):
+            self.tool_buttons[key].setEnabled(at is not None)
+        self.tool_buttons["edit"].setEnabled(at is not None and at.clip is not None)
+        self.btn_export.setEnabled(n > 0 and not working)
+        self.btn_save.setEnabled(n > 0)
+
+    def _infos(self) -> list[album_audio.TrackInfo]:
+        return [t.info for t in self.album.tracks]
+
+    def _refresh_warnings(self):
+        infos = self._infos()
+        warnings = album_audio.plan_warnings(infos, album_audio.plan_format(infos)) if infos else []
+        self.warnings.setText("\n".join(w.text for w in warnings))
+        self.warnings.setVisible(bool(warnings))
+
+    def _base_name(self) -> str:
+        a, t = self.album.artist.strip(), self.album.title.strip()
+        return f"{a} - {t}" if a and t else t or a or lang.t("album.title")
+
+    def _dir(self) -> str:
+        return str(self.settings.value("album/dir", "") or "")
+
+    def _remember_dir(self, path: str):
+        self.settings.setValue("album/dir", str(Path(path).parent))
+
+    # ---- adding songs and looking up lyrics ----
+    def choose_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(self, lang.t("album.addTitle"), self._dir(), lang.t("album.audioFilter"))
+        if paths:
+            self._remember_dir(paths[0])
+            self.add_files(paths)
+
+    def add_files(self, paths, row: int | None = None):
+        paths = [p for p in audio_paths(paths) if is_local_path(p)]  # a network path would make Windows authenticate to that host
+        if not paths:
+            return
+        self._show_status(lang.t("album.reading", count=len(paths)))
+
+        def work():
+            infos, errors = [], []
+            for p in paths:
+                try:
+                    infos.append(album_audio.probe_track(p))
+                except album_audio.AlbumError as e:
+                    errors.append(str(e))
+            return infos, errors
+
+        run_async(work, lambda r: self._probed(r, row), self._failed)
+
+    def _probed(self, result, row):
+        infos, errors = result
+        self._hide_status()
+        for e in errors:
+            self.toast(e, "error")
+        tracks = [AlbumTrack.from_info(i) for i in infos]
+        if not tracks:
+            return
+        self.model.add_tracks(tracks, row)
+        if not self.album.title and len({i.album for i in self._infos()}) == 1 and self._infos()[0].album:
+            self.album.title = self._infos()[0].album
+            self.ed_title.setText(self.album.title)
+        if not self.album.artist and len({i.artist for i in self._infos()}) == 1 and self._infos()[0].artist:
+            self.album.artist = self._infos()[0].artist
+            self.ed_artist.setText(self.album.artist)
+        for t in tracks:
+            self._enqueue_lookup(t)
+
+    def _enqueue_lookup(self, at: AlbumTrack):
+        if not any(q is at for q in self._queue):
+            self._queue.append(at)
+            self.model.set_state(at, "searching")
+        self._pump()
+
+    def _pump(self):
+        if self._looking_up or not self._queue:
+            return
+        at = self._queue.pop(0)
+        if self.model.row_of(at) < 0:  # removed while waiting
+            return self._pump()
+        self._looking_up = True
+        run_async(lambda: resolve_track(self.services, at), lambda res: self._looked_up(at, res), lambda e: self._looked_up(at, None, e))
+
+    def _looked_up(self, at: AlbumTrack, res, error: Exception | None = None):
+        self._looking_up = False
+        if self.model.row_of(at) >= 0:
+            if res is None or res.error:
+                self.model.set_state(at, "error")
+                self.toast(str(error) if error else res.error, "error")
+            else:
+                apply_resolution(at, res)
+                self.model.set_state(at, None)
+            self._sync_buttons()
+        self._pump()
+
+    def retry_selected(self):
+        if at := self.current_track():
+            self._enqueue_lookup(at)
+
+    def fix_match(self):
+        at = self.current_track()
+        if at is None:
+            return
+        link, ok = QInputDialog.getText(self, lang.t("album.linkTitle"), lang.t("album.linkPrompt"), QLineEdit.Normal, at.lyrics_link)
+        if not ok:
+            return
+        link = link.strip()
+        if link and parse_music_link(link) is None:
+            self.toast(lang.t("album.badLink"), "error")
+            return
+        at.lyrics_link = link
+        self._enqueue_lookup(at)
+
+    def edit_selected(self):
+        at = self.current_track()
+        if at is None:
+            return
+        if at.clip is None:
+            self.toast(lang.t("album.noLyricsToEdit"), "info")
+            return
+        self._edit_track(at)
+
+    def remove_selected(self):
+        if (at := self.current_track()) is not None:
+            self.model.remove_track(self.model.row_of(at))
+
+    def _move(self, delta: int):
+        if (at := self.current_track()) is not None:
+            self.model.move_by(self.model.row_of(at), delta)
+            self.table.selectRow(self.model.row_of(at))
+
+    # ---- project file ----
+    def save_album(self):
+        default = Path(self._dir()) / (safe_filename(self._base_name(), "Album") + ".marea-album.json")
+        path, _ = QFileDialog.getSaveFileName(self, lang.t("album.save"), str(default), lang.t("album.projectFilter"))
+        if not path:
+            return
+        try:
+            save_album(self.album, path)
+        except (OSError, ProjectError) as e:
+            self.toast(str(e), "error")
+            return
+        self._remember_dir(path)
+        self.toast(lang.t("album.saved", name=Path(path).name), "ok")
+
+    def open_album(self):
+        path, _ = QFileDialog.getOpenFileName(self, lang.t("album.open"), self._dir(), lang.t("album.projectFilter"))
+        if not path:
+            return
+        try:
+            self.set_album(load_album(path))
+        except (OSError, ProjectError) as e:
+            self.toast(str(e), "error")
+            return
+        self._remember_dir(path)
+
+    # ---- exports ----
+    def export_audio(self, container: str):
+        infos = self._infos()
+        if not infos or self._cancel is not None:
+            return
+        default = Path(self._dir()) / f"{safe_filename(self._base_name(), 'Album')}.{container}"
+        path, _ = QFileDialog.getSaveFileName(self, lang.t("album.saveAudioTitle"), str(default), lang.t("album.audioOutFilter", ext=container))
+        if not path:
+            return
+        self._remember_dir(path)
+        self._run(lambda cancel: album_audio.build_album_audio(infos, path, container, progress=self.progress.emit, cancel=cancel.is_set),
+                  lambda res: (self._store_timing(infos, res), self.toast(lang.t("album.saved", name=Path(path).name), "ok")))
+
+    def export_text(self, kind: str):
+        if not self.album.tracks or self._cancel is not None:
+            return
+        name, flt = ("chapters.txt", "album.textFilter") if kind == "chapters" else (f"{safe_filename(self._base_name(), 'Album')}.edl", "album.edlFilter")
+        path, _ = QFileDialog.getSaveFileName(self, lang.t("album.saveTextTitle"), str(Path(self._dir()) / name), lang.t(flt))
+        if not path:
+            return
+        self._remember_dir(path)
+        if self.album.timing is not None:
+            self._write_text(kind, path)
+            return
+        infos = self._infos()  # the table needs every track's decoded length: measure them without writing any audio
+        self._run(lambda cancel: album_audio.build_album_audio(infos, None, progress=self.progress.emit, cancel=cancel.is_set),
+                  lambda res: (self._store_timing(infos, res), self._write_text(kind, path)))
+
+    def _store_timing(self, infos, res):
+        if infos == self._infos():  # the album may have been edited while this ran
+            self.album.timing = res.timing
+
+    def _write_text(self, kind: str, path: str):
+        timing, tracks = self.album.timing, self.album.tracks
+        if timing is None or len(timing.lengths) != len(tracks):
+            return
+        names = [t.title for t in tracks]
+        if kind == "chapters":
+            text = chapters_txt(names, [timing.start_ms(i) for i in range(len(tracks))])
+            for code, i in chapters_problems([timing.start_ms(i) for i in range(len(tracks))], timing.total_ms):
+                self.toast(lang.t("album.chapters.tooFew") if code == "tooFew" else lang.t("album.chapters.tooShort", name=names[i]), "info")
+        else:
+            text = resolve_edl(self.album.title or self._base_name(), names, list(timing.starts), timing.rate, EDL_FPS)
+        try:
+            Path(path).write_text(text, encoding="utf-8")
+        except OSError as e:
+            self.toast(str(e), "error")
+            return
+        self.toast(lang.t("album.saved", name=Path(path).name), "ok")
+
+    # ---- background work with progress ----
+    def _run(self, fn, ok):
+        self._cancel = cancel = threading.Event()
+        self._show_status(lang.t("album.joining"), 0.0)
+        self._sync_buttons()
+
+        def done(res):
+            self._finish_work()
+            ok(res)
+
+        run_async(lambda: fn(cancel), done, self._work_failed)
+
+    def _finish_work(self):
+        self._cancel = None
+        self._hide_status()
+        self._sync_buttons()
+
+    def _work_failed(self, e: Exception):
+        self._finish_work()
+        if not isinstance(e, album_audio.AlbumCancelled):
+            self.toast(str(e), "error")
+
+    def _failed(self, e: Exception):
+        self._hide_status()
+        self.toast(str(e), "error")
+
+    def cancel_work(self):
+        if self._cancel is not None:
+            self._cancel.set()
+
+    def _on_progress(self, track: int, total: int, fraction: float):
+        self.status.setText(lang.t("album.joiningTrack", done=min(track + 1, total), total=total))
+        self.bar.setValue(round((track + fraction) / max(1, total) * 1000))
+
+    def _show_status(self, text: str, value: float | None = None):
+        self.status.setText(text)
+        self.bar.setVisible(value is not None)
+        self.btn_cancel.setVisible(value is not None)
+        self.bar.setValue(round((value or 0.0) * 1000))
+        self.status_row.show()
+
+    def _hide_status(self):
+        self.status_row.hide()
+
+    # ---- files dropped anywhere on the page (including the empty state) ----
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+        if paths:
+            e.acceptProposedAction()
+            self.add_files(paths)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.model.refresh()  # the Editor may have changed lyrics, cinematic or titles of a track
+        self._sync_buttons()
