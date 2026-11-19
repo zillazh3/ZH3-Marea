@@ -20,6 +20,7 @@ MAX_STEPS = 4  # si la ventana se congela, no intentar «recuperar» segundos de
 SETTLE_MS = 1500  # tras un cambio estando en pausa se sigue dibujando hasta que los springs se asientan
 SCRUB_PREROLL_MS = 500  # while dragging a seek bar: short warmup (the full 3 s one cost ~60 ms per step); release does the full one
 TICK_MS = 8  # el paso real lo marca el reloj; con 16 ms y DT=16.67 ms el temporizador se salta pasos y el scroll avanza a tirones
+SLOW_MS = 20  # a UI-thread block longer than one ~21 ms audio buffer can starve the Python audio callback (GIL)
 
 
 _CHECKER: QPixmap | None = None
@@ -65,6 +66,10 @@ class PreviewWidget(QWidget):
         self._clock = QElapsedTimer()
         self._debug, self._frame_ms, self._frame_avg = False, 0.0, 0.0  # overlay F3 (solo preview, nunca en el export)
         self._lag0: tuple[float, float] | None = None  # (reloj de pared, tiempo de la simulación) al empezar a reproducir
+        # F3 diagnostics: worst UI-thread cost per kind over the last full second, and blocks > SLOW_MS since play started
+        self._ui_win = {"tick": 0.0, "warmup": 0.0, "paint": 0.0}
+        self._ui_last, self._audio_last = dict(self._ui_win), self._audio.stats()
+        self._ui_slow, self._win_t0 = 0, perf_counter()
         QShortcut(QKeySequence("F3"), self, activated=self.toggle_debug)
         self._timer = QTimer(self, interval=TICK_MS, timerType=Qt.PreciseTimer)
         self._timer.timeout.connect(self._tick)
@@ -301,10 +306,12 @@ class PreviewWidget(QWidget):
         song_ms = self._range[0] + offset_ms
         self._lag0 = None
         self._audio.seek(song_ms)
+        t0 = perf_counter()
         if fast:
             self.scene.engine.warmup(song_ms, preroll_ms=SCRUB_PREROLL_MS)
         else:
             self.scene.engine.warmup(song_ms)
+        self._note("warmup", t0)
         self._render()
         self.position.emit(offset_ms, self.duration)
         self._wake()
@@ -316,6 +323,7 @@ class PreviewWidget(QWidget):
         self._lag0 = None
         self._clock.restart()
         if on:
+            self._ui_slow = 0
             song_ms = (self._loop_song_ms(self._loop_cursor) if self._loop is not None
                        else min(max(self._range[0], self.scene.engine.t * 1000), self._range[1]))
             self._audio.play(song_ms, self._playback_range(), self._audio_offset_ms)
@@ -339,7 +347,24 @@ class PreviewWidget(QWidget):
             self._acc = 0.0
             self._timer.start()
 
+    def _note(self, kind: str, t0: float):
+        """Record one UI-thread cost for the F3 overlay; rolls the 1 s window and samples the audio callback stats."""
+        now = perf_counter()
+        ms = (now - t0) * 1000
+        self._ui_win[kind] = max(self._ui_win[kind], ms)
+        if ms > SLOW_MS and self.playing:
+            self._ui_slow += 1
+        if now - self._win_t0 >= 1.0:
+            self._ui_last, self._win_t0 = dict(self._ui_win), now
+            self._ui_win = dict.fromkeys(self._ui_win, 0.0)
+            self._audio_last = self._audio.stats(reset=True)
+
     def _tick(self):
+        t0 = perf_counter()
+        self._tick_inner()
+        self._note("tick", t0)
+
+    def _tick_inner(self):
         if self._loop is not None:
             self._tick_loop()
             return
@@ -353,7 +378,9 @@ class PreviewWidget(QWidget):
             steps = 0
             if audio_ms < sim_ms - 120.0 or audio_ms - sim_ms > 150.0:
                 # Re-anchor smoothly if audio looped inside callback or UI stalled.
+                t0 = perf_counter()
                 e.warmup(audio_ms)
+                self._note("warmup", t0)
                 steps = 1
             else:
                 while (e.t + DT) * 1000.0 <= audio_ms and steps < MAX_STEPS:
@@ -457,6 +484,11 @@ class PreviewWidget(QWidget):
 
     # ---- pintura ----
     def paintEvent(self, e):
+        t0 = perf_counter()
+        self._paint(e)
+        self._note("paint", t0)
+
+    def _paint(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
@@ -478,7 +510,7 @@ class PreviewWidget(QWidget):
     def _debug_lines(self) -> list[str]:
         """Text of the F3 overlay. Lag = wall-clock minus simulated time since play began: the preview has no audio clock to drift
         from, so this is the only way the picture can fall behind (ticks dropped by MAX_STEPS)."""
-        e = self.scene.engine
+        e, u, a = self.scene.engine, self._ui_last, self._audio_last
         item, word = e.items[e.active], -1
         for i, w in enumerate(item.words):
             if w.b <= e.t:
@@ -487,7 +519,9 @@ class PreviewWidget(QWidget):
         return [f"t {e.t:8.3f} s   clip +{e.t * 1000 - self._range[0]:.0f} ms",
                 f"item {e.active}/{len(e.items) - 1} ({item.kind})   word {word}",
                 f"lag {lag}",
-                f"frame {self._frame_ms:5.1f} ms   avg {self._frame_avg:5.1f} ms"]
+                f"frame {self._frame_ms:5.1f} ms   avg {self._frame_avg:5.1f} ms",
+                f"ui max/s tick {u['tick']:4.1f}  warm {u['warmup']:4.1f}  paint {u['paint']:4.1f} ms   >{SLOW_MS}ms: {self._ui_slow}",
+                f"audio/s underrun {a['underruns']}  gap {a['max_gap_ms']:4.1f}  cb {a['max_cb_ms']:4.2f} ms"]
 
     def _paint_debug(self, p: QPainter, box: QRectF):
         font = QFontDatabase.systemFont(QFontDatabase.FixedFont)

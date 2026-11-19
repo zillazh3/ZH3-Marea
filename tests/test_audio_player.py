@@ -98,6 +98,20 @@ def test_player_shared_clock_seek_live_offset_and_loop(monkeypatch):
     assert pa.terminated and pa.streams[0].closed
 
 
+def test_callback_stats_count_underflows_and_reset():
+    import pyaudiowpatch as pyaudio
+    pa = _FakePA()
+    player = PreviewAudioPlayer(pa_factory=lambda: pa)
+    player.set_samples(np.zeros((RATE, 2), np.float32))
+    assert player.play(0.0, (0.0, 900.0), offset_ms=0.0)
+    pa.streams[0].cb(None, 64, None, 0)
+    pa.streams[0].cb(None, 64, None, pyaudio.paOutputUnderflow)
+    st = player.stats(reset=True)
+    assert st["underruns"] == 1 and st["max_gap_ms"] >= 0.0 and st["max_cb_ms"] > 0.0
+    assert player.stats() == {"underruns": 0, "max_gap_ms": 0.0, "max_cb_ms": 0.0}
+    player.close()
+
+
 def test_periodic_preview_spans_the_export_seam_and_restarts_the_inspection_window():
     pa = _FakePA()
     player = PreviewAudioPlayer(pa_factory=lambda: pa)

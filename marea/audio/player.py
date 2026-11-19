@@ -104,6 +104,24 @@ class PreviewAudioPlayer:
         self._stream = None
         self._rate = RATE
         self._device_error = ""
+        self._stats = {"underruns": 0, "max_gap_ms": 0.0, "max_cb_ms": 0.0}  # diagnostics for the F3 overlay
+        self._last_cb: float | None = None
+
+    def stats(self, reset: bool = False) -> dict:
+        """Callback health since the last reset: underflow flags, worst gap between callbacks, worst time inside one."""
+        out = dict(self._stats)
+        if reset:
+            self._stats.update(underruns=0, max_gap_ms=0.0, max_cb_ms=0.0)
+        return out
+
+    def _note_callback(self, t0: float, underflow: bool):
+        t1 = time.perf_counter()
+        st = self._stats
+        if self._last_cb is not None:
+            st["max_gap_ms"] = max(st["max_gap_ms"], (t0 - self._last_cb) * 1000)
+        self._last_cb = t0
+        st["max_cb_ms"] = max(st["max_cb_ms"], (t1 - t0) * 1000)
+        st["underruns"] += bool(underflow)
 
     @property
     def has_audio(self) -> bool:
@@ -286,8 +304,10 @@ class PreviewAudioPlayer:
             self._rate = rate
             pa_mod = pyaudio
 
-            def _callback(_in_data, frame_count, time_info, _status):
+            def _callback(_in_data, frame_count, time_info, status):
+                t0 = time.perf_counter()
                 data, keep_going = self._render_callback_frames(frame_count, time_info)
+                self._note_callback(t0, bool(status & pa_mod.paOutputUnderflow))
                 return data, pa_mod.paContinue if keep_going else pa_mod.paComplete
 
             self._stream = self._pa.open(
@@ -307,6 +327,7 @@ class PreviewAudioPlayer:
             return False
 
     def _close_stream(self):
+        self._last_cb = None  # a pause is not a starved callback
         stream, self._stream = self._stream, None
         if stream is not None:
             try:

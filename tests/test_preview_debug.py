@@ -29,6 +29,7 @@ def test_f3_toggles_the_overlay_and_it_paints(pv):
     assert pv._debug
     lines = pv._debug_lines()
     assert lines[0].startswith("t ") and "item" in lines[1] and lines[2] == "lag n/a" and lines[3].startswith("frame")
+    assert lines[4].startswith("ui max/s") and lines[5].startswith("audio/s underrun")
     assert pv.grab().toImage() != base  # something was drawn over the preview
     pv.toggle_debug()
     assert not pv._debug
