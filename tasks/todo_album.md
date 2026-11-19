@@ -39,7 +39,23 @@ Known baseline failures: ffmpeg export tests, `tests/test_vocal_ui.py`.
 - [ ] README / LEEME aspect-ratio docs: done together with the Album docs in Phase 6
 - [x] Checkpoint report
 
-## Phase 2 - Album model, gapless audio, audio exports
+## Phase 2 - Album model, gapless audio, audio exports (headless)
+- [x] `marea/album/timing.py`: `AlbumTiming` (integer samples from the decoded lengths), `local_ms_at_frame` (one integer division per
+  frame, no drift), `shift_lyrics` (deep copy, all times incl. backing vocals)
+- [x] `marea/album/audio.py`: `probe_track` (parses `ffmpeg -i` + `-f ffmetadata`: the app must not use ffprobe, `test_cinematic` enforces it),
+  `extract_cover`, `plan_format` (majority rate/channels, 24-bit if any lossless source needs it), `plan_warnings`
+  (lossy / resampled / channels / depth / order), `build_album_audio` (each track decoded natively, streamed through one writer to
+  wav or flac; soxr only for mismatched tracks; progress + cancel; `.part` file renamed on success)
+- [x] `marea/album/markers.py`: YouTube chapters (+ problems list) and Resolve CMX3600 marker EDL
+- [x] `marea/album/model.py`: `AlbumProject` / `AlbumTrack`, `.marea-album.json` save/load (atomic, local paths only, order only changes via `move`)
+- [x] i18n: `album.warn.*`, `errors.album.*` (en + es)
+- [x] `tests/test_album_audio.py` (20): bit identity against the original arrays for flac/wav/alac sources with `Ñandú [Live] á` paths, 16/24-bit mix,
+  flac album, silence kept, soxr + warning, mono -> stereo, lossy warning, tag order warning (never reordered), tags + cover, cancel leaves
+  nothing behind, broken track, timing exactness over a ~60 min table, shift, chapters, EDL, project file round-trip + UNC rejection
+- [x] Perf: 40 min album (10 x 4 min flac) built in 2.1 s, streamed (1 MiB chunks), memory bounded
+- [ ] Not done on purpose: nothing writes chapters.txt / the EDL to disk yet (the album page does, Phase 3)
+- [x] Checkpoint
+
 ## Phase 3 - Album page UI
 ## Phase 4 - AlbumScene compositor + window preview
 ## Phase 5 - Offline chunked parallel renderer

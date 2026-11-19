@@ -2,6 +2,15 @@
   "_meta": {
     "name": "English"
   },
+  "album": {
+    "warn": {
+      "channels": "“{name}” has {channels} channel(s): it was converted to the album's {album_channels}.",
+      "depth": "“{name}” ({codec}) has a sample type the album can't hold exactly: it was converted to 24-bit.",
+      "lossy": "“{name}” is lossy ({codec}): its gapless edges depend on the encoder's metadata, so a few samples of difference are possible.",
+      "order": "The tags of “{name}” (track {track}) disagree with the order you set. I kept your order.",
+      "resampled": "“{name}” is {rate} Hz: it was resampled to the album's {album_rate} Hz with the high-quality SoX resampler."
+    }
+  },
   "app": {
     "unexpectedError": "Something went wrong internally. You can keep going; the details are in data/marea.log."
   },
@@ -213,6 +222,16 @@
     }
   },
   "errors": {
+    "album": {
+      "badTrack": "The album file has an invalid track: {detail}",
+      "badVersion": "This album was saved by a newer version of Marea (format {version}).",
+      "cantRead": "Couldn't read the album file: {error}",
+      "decodeFailed": "Couldn't decode “{name}”. {detail}",
+      "notAlbum": "This file isn't a Marea album.",
+      "noTracks": "Add at least one track to the album.",
+      "probeFailed": "Couldn't read “{name}” as an audio file.",
+      "writeFailed": "Couldn't write the album audio. {detail}"
+    },
     "audio": {
       "defaultDevice": "the audio device",
       "deviceNotFound": "Couldn't find the device “{device}”. Pick another in Settings > Audio.",

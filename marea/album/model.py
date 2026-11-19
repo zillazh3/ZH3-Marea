@@ -1,0 +1,129 @@
+"""Album project: the ordered tracks the user added, what Marea knows about each, and the album's timing table.
+
+Saved as `.marea-album.json` next to nothing else: it references the source audio by path and never copies or edits it.
+"""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from marea.album.audio import TrackInfo
+from marea.album.timing import AlbumTiming
+from marea.project import ProjectError
+from marea.i18n import t
+from marea.sysutil import is_local_path
+
+ALBUM_SCHEMA = "marea.album"
+ALBUM_VERSION = 1
+
+
+@dataclass
+class AlbumTrack:
+    info: TrackInfo  # what the file says (tags, format); title/artist below are the editable copies
+    title: str
+    artist: str
+    cinematic: bool = False  # use the cinematic background for this track
+    lyrics_link: str = ""  # Spotify / Apple Music link that fixes a wrong automatic lyrics match
+    offset_ms: float = 0.0  # audio offset against the lyrics, same convention as ClipProject.audio_offset_ms
+
+    @classmethod
+    def from_info(cls, info: TrackInfo) -> "AlbumTrack":
+        return cls(info, info.title or info.path.stem, info.artist)
+
+
+@dataclass
+class AlbumProject:
+    title: str = ""
+    artist: str = ""
+    tracks: list[AlbumTrack] = field(default_factory=list)
+    timing: AlbumTiming | None = None  # set once the album audio has been built
+    path: Path | None = None  # where it was saved
+
+    def move(self, src: int, dst: int):
+        """Drag-to-reorder: the only way the order changes (it is never re-sorted automatically)."""
+        self.tracks.insert(dst, self.tracks.pop(src))
+        self.timing = None  # the joined audio no longer matches
+
+    def lyric_shift_ms(self, i: int) -> float:
+        """Add this to a track's lyric times to place them on the album clock (needs `timing`)."""
+        return self.timing.start_ms(i) + self.tracks[i].offset_ms
+
+
+def _info_to_dict(i: TrackInfo) -> dict:
+    return {"path": str(i.path), "codec": i.codec, "rate": i.rate, "channels": i.channels, "bits": i.bits, "float": i.float_samples,
+            "lossless": i.lossless, "duration_ms": i.duration_ms, "title": i.title, "artist": i.artist, "album": i.album,
+            "track_no": i.track_no, "disc_no": i.disc_no, "has_cover": i.has_cover}
+
+
+def _info_from_dict(d: dict) -> TrackInfo:
+    path = d.get("path")
+    if not isinstance(path, str) or not path or not is_local_path(path):  # a UNC path would leak credentials on open
+        raise ProjectError(t("errors.album.badTrack", detail=str(path)))
+    try:
+        return TrackInfo(Path(path), str(d["codec"]), int(d["rate"]), int(d["channels"]), int(d["bits"]), bool(d["float"]),
+                         bool(d["lossless"]), d.get("duration_ms"), str(d.get("title", "")), str(d.get("artist", "")),
+                         str(d.get("album", "")), d.get("track_no"), d.get("disc_no"), bool(d.get("has_cover")))
+    except (KeyError, TypeError, ValueError) as e:
+        raise ProjectError(t("errors.album.badTrack", detail=str(e))) from e
+
+
+def album_to_dict(album: AlbumProject) -> dict:
+    return {"schema": ALBUM_SCHEMA, "version": ALBUM_VERSION, "title": album.title, "artist": album.artist,
+            "timing": album.timing.to_dict() if album.timing else None,
+            "tracks": [{"info": _info_to_dict(t.info), "title": t.title, "artist": t.artist, "cinematic": t.cinematic,
+                        "lyrics_link": t.lyrics_link, "offset_ms": t.offset_ms} for t in album.tracks]}
+
+
+def album_from_dict(raw: dict) -> AlbumProject:
+    if not isinstance(raw, dict) or raw.get("schema") != ALBUM_SCHEMA:
+        raise ProjectError(t("errors.album.notAlbum"))
+    if raw.get("version") != ALBUM_VERSION:
+        raise ProjectError(t("errors.album.badVersion", version=raw.get("version")))
+    tracks = raw.get("tracks")
+    if not isinstance(tracks, list):
+        raise ProjectError(t("errors.album.badTrack", detail="tracks"))
+    out = []
+    for d in tracks:
+        if not isinstance(d, dict) or not isinstance(d.get("info"), dict):
+            raise ProjectError(t("errors.album.badTrack", detail="track"))
+        out.append(AlbumTrack(_info_from_dict(d["info"]), str(d.get("title", "")), str(d.get("artist", "")), bool(d.get("cinematic")),
+                              str(d.get("lyrics_link", "")), float(d.get("offset_ms", 0.0))))
+    timing = None
+    if raw.get("timing") is not None:
+        try:
+            timing = AlbumTiming.from_dict(raw["timing"])
+        except ValueError as e:
+            raise ProjectError(t("errors.album.badTrack", detail="timing")) from e
+        if len(timing.lengths) != len(out):
+            timing = None  # stale table: the audio gets rebuilt
+    return AlbumProject(str(raw.get("title", "")), str(raw.get("artist", "")), out, timing)
+
+
+def save_album(album: AlbumProject, path: str | Path) -> Path:
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    data = json.dumps(album_to_dict(album), ensure_ascii=False, indent=2)
+    fd, tmp_name = tempfile.mkstemp(dir=out.parent, prefix=f".{out.stem}_", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(data)
+        os.replace(tmp_name, out)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+    album.path = out
+    return out
+
+
+def load_album(path: str | Path) -> AlbumProject:
+    p = Path(path)
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise ProjectError(t("errors.album.cantRead", error=str(e))) from e
+    album = album_from_dict(raw)
+    album.path = p
+    return album
