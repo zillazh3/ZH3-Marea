@@ -80,6 +80,7 @@ def test_optional_package_installation_precedes_model_request(panel, monkeypatch
 
 def test_model_settings_navigation_preserves_draft_and_session(review, qapp):
     rw, runner, _, win, _ = review
+    win.show()  # a hidden window never lays out its pages, so the scroll area could not reveal the row
     aligned(rw, runner)
     session = rw.session
     rw.ed_text.setPlainText("Keep my corrected lyric draft")
