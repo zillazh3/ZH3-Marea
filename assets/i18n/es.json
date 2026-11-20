@@ -1099,6 +1099,8 @@
       "alignNote": "Alinea una letra con el audio (palabra, sílaba y vocal aproximada) y te deja revisarla antes de exportar un TTML NUEVO: tu archivo original nunca se modifica. Usa la GPU y, al instalarla, descarga varios GB. Aparece como «Sincronizar con audio» en el menú del Editor.",
       "wordfx": "Efectos semánticos por palabra",
       "wordfxNote": "Palabras sueltas de la letra reaccionan a su significado y emoción (tiempo, pérdida, amor…), solo dentro de la palabra. Se ve en el preview y en el export. La biblioteca de categorías es editable: docs/wordfx.md.",
+      "kinetic": "Tipografía cinética",
+      "kineticNote": "Las palabras se mueven letra por letra al ritmo de la letra: se dispersan, caen, se estiran o flotan. Requiere los efectos semánticos de arriba. Se ve en el preview y en el export.",
       "loopNote": "Agrega al Editor un interruptor de loop para las exportaciones de versos seleccionados."
     },
     "export": {

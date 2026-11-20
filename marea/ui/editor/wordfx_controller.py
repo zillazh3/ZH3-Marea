@@ -118,6 +118,16 @@ class WordFXController:
                 out.append(None)
         return tuple(out)
 
+    def _kinetic_key(self) -> tuple:
+        """Kinetic switch + modification time of the presets file: either one changing rebuilds the plan."""
+        if not self.editor.settings.value("experimental/kinetic", False, type=bool):
+            return (False, None)
+        from marea.kinetic.presets import user_path
+        try:
+            return (True, user_path().stat().st_mtime_ns)
+        except OSError:
+            return (True, None)
+
     def _audio_stats(self):
         p = self.editor.project
         if p.audio_samples is None:
@@ -168,6 +178,7 @@ class WordFXController:
             self._rev("stats", stats),
             self._files_key() if on and p else None,
             float(p.audio_offset_ms) if p else 0.0,
+            self._kinetic_key() if on else (False, None),
         )
         if p is None or (rebuild and state == self.state):
             return
@@ -180,6 +191,7 @@ class WordFXController:
             and self.plan is not None
             and prev_state[0] == state[0]
             and prev_state[2:10] == state[2:10]
+            and prev_state[11] == state[11]
         ):
             if prev_state[10] != state[10]:
                 from dataclasses import replace
@@ -188,6 +200,7 @@ class WordFXController:
             self.state = state
         else:
             from marea.model.cinematic import cached_audio_analysis
+            from marea.kinetic.presets import PresetError, load_store
             from marea.wordfx import library, rules, songs
             from marea.wordfx.matcher import match_lyrics
             from marea.wordfx.palette import dominant_colors
@@ -210,6 +223,7 @@ class WordFXController:
                     profile = songs.load_profile(key) or classify(p.lyrics, lib, stats, track_id=key)
                     self._cached_base = (base_key, lib, rls, raw_matches, profile)
                 palette = self._palette[1]
+                kinetic_store = load_store() if state[11][0] else None
                 self._plan_builder = lambda intensity, adapt_bg: build_plan(
                     p.lyrics,
                     lib,
@@ -223,11 +237,12 @@ class WordFXController:
                     rules=rls,
                     matches=raw_matches,
                     audio_offset_ms=float(p.audio_offset_ms),
+                    kinetic_store=kinetic_store,
                 )
                 self.plan = self._plan_builder(ed.sl_fx.value() / 100, ed.cb_fxbg.isChecked())
                 self.profile = profile
                 self.state = state
-            except (library.LibraryError, rules.RulesError, songs.SongError, ProfileError) as err:
+            except (library.LibraryError, rules.RulesError, songs.SongError, ProfileError, PresetError) as err:
                 self._cached_base = None
                 ed.notify(lang.t("wordfxUi.syncError", error=err), "error")
         ed.preview.set_wordfx(self.plan, state[1], rebuild=rebuild)
