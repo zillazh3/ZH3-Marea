@@ -55,6 +55,7 @@ class ExportJob:
     background: BackgroundConfig = field(default_factory=BackgroundConfig)
     target: str = "mp4"  # "mp4" | "webm" | "prores" | "png" (los tres últimos con alfa: requieren fondo transparente)
     loop: LoopSpec | None = None
+    moments: object | None = None  # marea.model.moments.MomentPlan already built: the same plan the preview showed
 
     def __post_init__(self):
         if self.loop is not None:
@@ -104,7 +105,7 @@ def render_frames(job: ExportJob, ctx=None, *, include_loop_endpoint: bool = Fal
         cover = skia.Image.MakeFromEncoded(skia.Data.MakeWithCopy(job.cover_png))
         options = {"loop": job.loop} if job.loop is not None else {}
         scene = Scene(job.lyrics, cover, job.size, job.params, Style(**vars(job.style)), gpu=ctx.gpu,
-                      cinematic=job.cinematic, wordfx=job.wordfx, background=job.background, **options)
+                      cinematic=job.cinematic, wordfx=job.wordfx, background=job.background, moments=job.moments, **options)
         scene.clip_start_ms = job.start_ms
         surface = ctx.make_surface(*job.size)
         canvas = surface.getCanvas()

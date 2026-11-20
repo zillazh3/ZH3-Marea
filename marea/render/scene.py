@@ -13,12 +13,15 @@ from functools import lru_cache
 import numpy as np
 import skia
 
+from marea.engine.curves import smoothstep
 from marea.engine.engine import Engine, Params
 from marea.engine.tuning import TUNING
 from marea.model.background import BackgroundConfig
 from marea.model.cinematic import CinematicConfig
+from marea.model.moments import TUNING as MOMENT_TUNING, MomentPlan, MomentState
 from marea.render.background import Background
 from marea.render.cinematic import CinematicBackground, VideoBackground
+from marea.render.moments import MomentLayer
 from marea.render.profile import profile_for
 from marea.render.text import (BG_PAD_TOP, CREDIT_GAP_TOP, LINE_H, PAD_L, PAD_R, PAD_V, Fonts, ItemLayout, layout_credit)
 
@@ -90,11 +93,20 @@ class Scene:
     def __init__(self, lyrics, cover: skia.Image, size=(1080, 1920), params: Params | None = None,
                  style: Style | None = None, gpu: bool = False, cinematic: CinematicConfig | None = None,
                  async_video: bool = False, on_video_frame=None, wordfx=None, wordfx_debug: bool = False,
-                 background: BackgroundConfig | None = None, loop: "LoopSpec | None" = None):
+                 background: BackgroundConfig | None = None, loop: "LoopSpec | None" = None,
+                 moments: MomentPlan | None = None):
         """gpu=True si el canvas es de una superficie GPU (`marea.render.gpu`); la portada debe estar en ese contexto.
-        wordfx: `marea.wordfx.plan.FxPlan` (experimental) o None; wordfx_debug dibuja la superposición de depuración (solo preview)."""
+        wordfx: `marea.wordfx.plan.FxPlan` (experimental) o None; wordfx_debug dibuja la superposición de depuración (solo preview).
+        moments: `marea.model.moments.MomentPlan` (momentos cinemáticos de la letra) o None; se ignora en escenas de loop."""
         self.w, self.h = size
         self.loop = loop
+        self.moments: MomentPlan | None = None
+        self._mom_state = MomentState()
+        self._mom_t: float | None = None  # song time `_mom_state` was sampled at (render_background and render_foreground share it)
+        self._fg_mom: MomentState | None = None  # moment state of the frame being drawn, only while a moment is active
+        self._gg_mult = 1.0  # moment glow gain of the frame being drawn
+        self._mom_layer: MomentLayer | None = None
+        self._zoom_cap = self._lb_cap = 0.0
         self.loop_watermark = True
         self.bg_phase_s = 0.0  # added to the song clock for the cover background only (albums); 0 keeps single songs exactly as before
         self._loop_phase_ms = 0.0
@@ -155,7 +167,7 @@ class Scene:
             self._hdr_geom = (hx, cs, ((0.085 * cs, hy + cs + 0.14 * cs, 1.0, True), (0.062 * cs, hy + cs + 0.27 * cs, 0.62, False)))
         self._hdr_cache: tuple | None = None
         self._wm_wave_cache: tuple | None = None
-        self._bloom_cache: dict[tuple[float, int], object] = {}
+        self._bloom_cache: dict[tuple[float, int, int], object] = {}
         self._glow_tint: tuple[int, int, int] | None = None
         self._mask_blur_cache: dict[int, object] = {}
         self._blur_filter_cache: dict[int, object] = {}
@@ -176,6 +188,8 @@ class Scene:
         self._loop_snaps = {}  # fresh engine with its effects attached: snapshots of this run are exact
         self._layouts = {}
         self.clip_start_ms: float | None = None  # inicio del clip: la marca de agua entra con fundido desde ahí
+        self._moment_geometry()
+        self.set_moments(moments)
         if loop is not None:
             self.seek_loop(0)
 
@@ -210,6 +224,7 @@ class Scene:
     def reconfigure(self):
         """Engine params changed: re-layout on the next frame; loop snapshots no longer match a fresh run."""
         self._loop_snaps = None
+        self._mom_t = None  # Reduced motion may have changed: sample the moment again
         self.engine.reconfigure()
 
     def set_cinematic(self, cinematic: CinematicConfig | None):
@@ -224,6 +239,52 @@ class Scene:
                                                     on_frame_ready=self._on_video_frame)
         else:
             self.cinematic_bg.set_config(cinematic)
+
+    def _moment_geometry(self):
+        """Safe limits of a moment, from the layout: how far the lyric stage may zoom and how tall the letterbox bars may be without
+        touching the header, the lyrics or the watermark (9:16, 16:9 and 1:1 all differ)."""
+        st, w, h = self.stage, self.w, self.h
+        m, hw, hh = 0.012 * w, st.width() / 2, st.height() / 2
+        zx = min((st.centerX() - m) / hw, (w - m - st.centerX()) / hw) - 1.0
+        zy = min((st.centerY() - m) / hh, (h - m - st.centerY()) / hh) - 1.0
+        self._zoom_cap = max(0.0, min(zx, zy))
+        box = self._watermark_box(WM_SIZE * h)
+        bottom = h - max(st.bottom(), box.bottom() if box is not None else 0.0)
+        self._lb_cap = max(0.0, min(st.top(), self._hdr_box.top(), bottom) - 0.01 * h)
+
+    def set_moments(self, plan: MomentPlan | None):
+        """Cinematic moments; None or an empty plan turns them off. In a loop scene the plan must lie inside the loop range (every envelope is 0 at
+        both ends, so the wrap stays seamless) and the background's slow motion is left out: its accumulated delay is not periodic."""
+        self.moments = plan if plan else None
+        self._mom_t, self._fg_mom = None, None
+        self.invalidate_probe()
+
+    def _moments_now(self) -> MomentState | None:
+        """Moment state at the engine's song time (sampled once per time), or None while no moment is active."""
+        plan = self.moments
+        if plan is None:
+            return None
+        loop = self.loop
+        t = self.engine.t if loop is None else loop.start_ms / 1000.0 + self._loop_phase_ms / 1000.0  # a loop frame is its source song time
+        if self._mom_t != t:
+            rms = plan.rms_at(t)  # the plan's own audio first (also in albums), then the word-effects plan, else neutral
+            if rms is None:
+                rms = self.wordfx.rms_at(t) if self.wordfx is not None else 0.5
+            plan.sample(t, self._mom_state, rms)
+            st = self._mom_state
+            if loop is not None:
+                st.lost_s = 0.0
+            if self.engine.p.reduce and st.env > 0.0:
+                # reduced motion: colour, vignette, light, focus and bars stay; everything that moves goes (camera pushes, slow motion, spacing, embers, leaks)
+                st.bg_zoom = st.lyric_zoom = st.line_scale = st.spacing = st.particles = st.leak = st.lost_s = 0.0
+            self._mom_t = t
+        return self._mom_state if self._mom_state.env > 0.0 else None
+
+    def _bg_phase(self, t_s: float) -> float:
+        """Seconds the cover background runs ahead of the song clock: the album's continuity shift, minus the time a moment slowed down."""
+        if self.moments is None or self.loop is not None or self.engine.p.reduce:
+            return self.bg_phase_s
+        return self.bg_phase_s - self.moments.lost_at(t_s)
 
     def set_background(self, cfg: BackgroundConfig | None):
         """Fondo del clip: portada, video propio o transparente (solo cambia el dibujo; no reinicia el motor)."""
@@ -249,6 +310,7 @@ class Scene:
     def attach_wordfx(self, lyrics, plan):
         """Marca cada palabra del motor con su efecto: la clave (verso, palabra) coincide con el orden de `Item.words`."""
         self.wordfx = plan
+        self._mom_t = None  # the moment's glow breathes with the plan's audio energy
         self._loop_snaps = None
         self._wfx_lyrics_ref = weakref.ref(lyrics)
         by_src = {id(l): i for i, l in enumerate(lyrics.lines)}
@@ -313,10 +375,11 @@ class Scene:
         the alpha of the line is remapped so unsung text (alpha `da`) contributes nothing and sung text (`ba`) everything. The whole
         bloom scales with `act`, so it fades in and out with the line instead of popping."""
         lvl = round(min(1.0, max(0.0, act)) * BLOOM_STEPS)
-        bloom_gain = TUNING.bloom_gain * self.style.bloom_gain
+        gq = round(self._gg_mult * 20)  # a cinematic moment swells the bloom too (quantised so the cache stays small; 20 = no moment)
+        bloom_gain = TUNING.bloom_gain * self.style.bloom_gain * gq / 20
         if lvl == 0 or bloom_gain <= 0.0:
             return None
-        key = (size, lvl)
+        key = (size, lvl, gq)
         f = self._bloom_cache.get(key)
         if f is None:
             if len(self._bloom_cache) >= 256:
@@ -360,8 +423,9 @@ class Scene:
         if self.bgvideo is not None:
             self.bgvideo.clip_start_ms = self.clip_start_ms or 0.0
             base = self.bgvideo
-        if self.bg_phase_s and self.loop is None and isinstance(base, Background):
-            base = _PhasedBackground(base, self.bg_phase_s)
+        phase = self._bg_phase(t_s)
+        if phase and self.loop is None and isinstance(base, Background):
+            base = _PhasedBackground(base, phase)
         if self.loop is not None:
             if self.cinematic_bg is not None:
                 self.cinematic_bg.draw_loop(canvas, base, t_s * 1000, self.loop,
@@ -399,7 +463,7 @@ class Scene:
                 c.scale(PROBE_W / self.w, PROBE_H / self.h)  # el cinemático dibuja en px del lienzo real
                 self._draw_bg_at(c, self.bg, t)
             else:
-                small.draw(c, t + self.bg_phase_s)
+                small.draw(c, t + self._bg_phase(t))
             c.restore()
             rgb = surf.makeImageSnapshot().toarray(colorType=skia.kRGBA_8888_ColorType)[..., :3]
             sat = np.zeros((PROBE_H + 1, PROBE_W + 1, 3), dtype=np.int32)
@@ -432,7 +496,28 @@ class Scene:
             canvas.clear(skia.ColorTRANSPARENT)  # la superficie GPU se reutiliza entre frames
         elif self.bgvideo is not None:
             canvas.clear(skia.ColorBLACK)  # un video con alfa propio no debe dejar rastro del frame anterior
-        self._draw_bg(canvas, self.bg)
+        mom = self._moments_now()
+        if mom is not None and self.background.transparent:
+            mom = None  # an alpha export has no picture to grade or bar: only the lyric effects apply
+        if mom is None:
+            self._draw_bg(canvas, self.bg)
+        else:
+            if self._mom_layer is None:
+                self._mom_layer = MomentLayer(self.w, self.h)
+            graded = self._mom_layer.begin_grade(canvas, mom)  # emotion saturation around the background only
+            if mom.bg_zoom > 1e-4:  # slow push-in about the centre
+                z, cx, cy = 1.0 + mom.bg_zoom, self.w / 2.0, self.h / 2.0
+                canvas.save()
+                canvas.translate(cx, cy)
+                canvas.scale(z, z)
+                canvas.translate(-cx, -cy)
+                self._draw_bg(canvas, self.bg)
+                canvas.restore()
+            else:
+                self._draw_bg(canvas, self.bg)
+            if graded:
+                canvas.restore()
+            self._mom_layer.draw(canvas, mom, self._lb_cap, self.engine.t)
         self._scrim(canvas)
 
     def render_foreground(self, canvas: skia.Canvas, alpha: float = 1.0):
@@ -441,7 +526,14 @@ class Scene:
             canvas.saveLayerAlpha(None, round(max(0.0, alpha) * 255))
         self._header(canvas)
         e, st = self.engine, self.stage
+        mom = self._fg_mom = self._moments_now()
+        self._gg_mult = mom.glow if mom is not None else 1.0
         canvas.save()
+        if mom is not None and mom.lyric_zoom > 1e-4:  # push-in of the whole lyric block (clip included), kept inside the canvas margins
+            z, cx, cy = 1.0 + min(mom.lyric_zoom, self._zoom_cap), st.centerX(), st.centerY()
+            canvas.translate(cx, cy)
+            canvas.scale(z, z)
+            canvas.translate(-cx, -cy)
         canvas.clipRect(st)
         canvas.saveLayer(st, None)
         canvas.save()
@@ -586,7 +678,14 @@ class Scene:
         st_w, k = self.stage.width(), self.k
         if L.is_gap and L.grp_op < 0.001:
             return
-        sigma = L.blur * k
+        blur, opacity, scale = L.blur, L.opacity, L.s.p
+        mom = self._fg_mom
+        if mom is not None and not (L.is_gap or L.is_credit):  # focus pull: the sung line is the one clear thing, the rest recedes
+            rest = mom.focus * (1.0 - L.act)
+            opacity *= 1.0 - (1.0 - MOMENT_TUNING.inactive_opacity) * rest
+            blur += MOMENT_TUNING.focus_blur * rest
+            scale *= 1.0 + mom.line_scale * L.act
+        sigma = blur * k
         m = 0.6 * self.size + 3 * sigma
         if L.y.p + L.h < -m or L.y.p > self.stage.height() + m:
             return
@@ -594,13 +693,13 @@ class Scene:
         canvas.translate(0, L.y.p)
         ox = st_w if L.duet and not L.is_gap else 0.0  # transform-origin: right/left center
         canvas.translate(ox, L.h / 2)
-        canvas.scale(L.s.p, L.s.p)
+        canvas.scale(scale, scale)
         canvas.translate(-ox, -L.h / 2)
-        layer = L.opacity < 0.999 or sigma > 0.01
+        layer = opacity < 0.999 or sigma > 0.01
         if layer:
             self._scratch_rect.setLTRB(-m, -m, st_w + m, L.h + m)
             lp = self._p_layer
-            lp.setAlphaf(L.opacity)
+            lp.setAlphaf(opacity)
             lp.setImageFilter(self._blur_filter(sigma) if sigma > 0.01 else None)
             canvas.saveLayer(self._scratch_rect, lp)
         if L.is_gap:
@@ -700,9 +799,15 @@ class Scene:
         fx_active = self.wordfx is not None and self.wordfx.intensity > 0.0
         t_now = self.engine.t
         strain_now = self.wordfx.strain_at(t_now) if fx_active else 0.0
+        mom = self._fg_mom
         for ri, (row, rw) in enumerate(zip(rows, widths)):
             x0 = lay.width - lay.pad_r - rw if L.duet else lay.pad_l  # dueto: alineado a la derecha
+            track = 0.0  # moment: the gaps of the sung line widen gently about the row centre, never past the row's free margin
+            if mom is not None and mom.spacing > 0.0 and L.act > 0.0 and rw > 0.0:
+                track = min(mom.spacing * L.act, MOMENT_TUNING.spacing_margin * 2.0 * max(0.0, min(x0, lay.width - x0 - rw)) / rw)
             for word, wx, ww in row:
+                if track:
+                    wx += track * (wx + ww / 2.0 - rw / 2.0)
                 lt = top + ri * LINE_H * size
                 fx_item = word.fx if word.fx is not None else getattr(word, "fx_layer", None)
                 if not fx_active or fx_item is None:
@@ -819,14 +924,28 @@ class Scene:
         x1 = x + p * (w + fw * size) - fw * size
         return skia.GradientShader.MakeLinear([(x1, 0), (x1 + fw * size, 0)], [_argb(a * ba, rgb), _argb(a * da, rgb)])
 
+    def _hold_extra(self, word) -> float:
+        """0..1 while a held word of the active moment keeps glowing after it ended: full for the first 30 % of the extension, then a slow ease out.
+        (The engine's own glow spring dies the instant the syllable ends; this runs on song time only, so preview and export agree.)"""
+        mom = self._fg_mom
+        if mom is None or not mom.holds:
+            return 0.0
+        h = mom.holds.get(round(word.b * 1000))
+        t = self.engine.t
+        if h is None or not h[0] <= t < h[1]:
+            return 0.0
+        return 1.0 - smoothstep(((t - h[0]) / (h[1] - h[0]) - 0.3) / 0.7)
+
     def _word(self, canvas, word, x, line_top, ww, size, ba, da):
         base = line_top + self.fonts.baseline(size)
         p_fill, p_wipe_fill = self._p_fill, self._p_wipe_fill
         p_glow, p_wipe_glow = self._p_glow, self._p_wipe_glow
         tint = self._glow_rgb()
-        rgb, gg = self._text_rgb, self.style.glow_gain
+        rgb, gg = self._text_rgb, self.style.glow_gain * self._gg_mult
+        hx = self._hold_extra(word) * MOMENT_TUNING.hold_glow  # held note: the glow it ended with, kept alive
         if not word.emph:
             fw = FW_SOFT if word.soft else FW
+            last_u = word.parts[-1]
             for u in word.parts:
                 blob, pw = self.fonts.text(u.text, size)
                 if u.p <= 0.0:
@@ -836,9 +955,14 @@ class Scene:
                 elif u.p >= 1.0:
                     p_fill.setColor(_argb(ba, rgb))
                     text = p_fill
-                    if u.glow_a > 0:
-                        p_glow.setColor(_argb(u.glow_a * gg * ba, tint))
-                        p_glow.setMaskFilter(self._mask_blur(u.glow_r * self.k / 2))
+                    ga, gr = u.glow_a, u.glow_r
+                    if hx > 0.0 and u is last_u:
+                        g_end = TUNING.glow_end_level * (1.0 + TUNING.sustain_glow * u.sus) * hx
+                        if TUNING.glow_alpha * g_end > ga:
+                            ga, gr = min(1.0, TUNING.glow_alpha * g_end), TUNING.glow_radius + TUNING.glow_radius_gain * g_end
+                    if ga > 0:
+                        p_glow.setColor(_argb(ga * gg * ba, tint))
+                        p_glow.setMaskFilter(self._mask_blur(gr * self.k / 2))
                         glow = p_glow
                     else:
                         glow = None
@@ -860,11 +984,17 @@ class Scene:
         bounds.setLTRB(x - pad, line_top - pad, x + ww + pad, line_top + LINE_H * size + pad)
         canvas.saveLayer(bounds, None)
         cx, filled = x, 0.0  # filled: px de la palabra ya rellenos; cada letra aporta su ancho real, no una fracción igual
-        for c in word.parts:
+        n_parts = len(word.parts)
+        for ci, c in enumerate(word.parts):
             blob, pw = self.fonts.text(c.text, size)
-            if c.glow_a > 0:
-                p_glow.setColor(_argb(c.glow_a * gg, tint))
-                p_glow.setMaskFilter(self._mask_blur(c.glow_r * self.k / 2))
+            ga, gr = c.glow_a, c.glow_r
+            if hx > 0.0 and c.p >= 1.0:  # the halo is centred on the last letter, like the engine's own at the end of the word
+                g_end = TUNING.glow_end_level * hx / (1.0 + (n_parts - 1 - ci) * 0.9)
+                if TUNING.emph_glow_alpha * g_end > ga:
+                    ga, gr = min(1.0, TUNING.emph_glow_alpha * g_end), TUNING.emph_glow_radius + TUNING.emph_glow_radius_gain * g_end
+            if ga > 0:
+                p_glow.setColor(_argb(ga * gg, tint))
+                p_glow.setMaskFilter(self._mask_blur(gr * self.k / 2))
                 glow = p_glow
             else:
                 glow = None

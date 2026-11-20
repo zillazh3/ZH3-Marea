@@ -13,6 +13,7 @@ from marea.audio import analysis as _audio_analysis_mod
 from marea.audio.analysis import _ANALYSIS_CACHE, AudioAnalysis, analyze_audio, cached_audio_analysis
 from marea.engine.curves import clamp, clamp01, smoothstep
 from marea.i18n import t
+from marea.model.moments import MomentSettings
 from marea.sysutil import is_local_path
 
 SCHEMA = "marea.cinematic"
@@ -163,6 +164,7 @@ class CinematicConfig:
     intervals: list[CinematicInterval] = field(default_factory=list)
     opening_trim_ms: float = 0.0
     auto_opening_trim: bool = True
+    moments: MomentSettings = field(default_factory=MomentSettings)  # lyric-driven emotional moments (see marea.model.moments)
 
     @property
     def primary_video(self) -> VideoResource | None:
@@ -300,6 +302,7 @@ def to_dict(config: CinematicConfig) -> dict:
         "primary_video_id": config.primary_video_id,
         "opening_trim_ms": round(max(0.0, float(config.opening_trim_ms)), 1),
         "auto_opening_trim": bool(config.auto_opening_trim),
+        "moments": config.moments.to_dict(),
         "default_treatment": asdict(config.default_treatment.clamped()),
         "resources": {k: asdict(r) for k, r in config.resources.items()},
         "intervals": [
@@ -372,6 +375,8 @@ def from_dict(raw: dict | None) -> CinematicConfig:
         intervals=intervals,
         opening_trim_ms=max(0.0, round(float(d.get("opening_trim_ms", 0.0) or 0.0), 1)),
         auto_opening_trim=bool(d.get("auto_opening_trim", True)),
+        # a project saved before the moments existed opens with them off: its re-export must look as it did (new projects default to on)
+        moments=MomentSettings.from_dict(d["moments"]) if "moments" in d else MomentSettings(enabled=False),
     )
     if cfg.primary_video_id not in cfg.resources and cfg.resources:
         cfg.primary_video_id = next(iter(cfg.resources))
