@@ -40,6 +40,11 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
   (Pleamar bolder, Niebla calmer, Abisal deeper) and a GPU parity test runs when the machine has OpenGL 3.3. **More musical:** two new scoring signals (a line that
   breaks a silence, a line before a build-up) and the glow now breathes with the song's loudness without the word-effects plan, also in Albums.
 
+- **Album · moments through track changes (option):** the video dialog has a new **Let moments flow through track changes** checkbox, off by default.
+  When on, a song's last emotional moment is no longer released before the transition: it keeps going through the crossfade and dissolves with the
+  song, so a strong last line is not shortened or dropped. Moments still never start before the transition into their song has finished. Preview and
+  export follow the same setting. While a moment shows over a shared cover the backgrounds are mixed instead of drawing only the outgoing song's.
+
 ### Changed
 
 - **Preview from the GPU texture:** on a machine with OpenGL the preview shows the render context's texture directly (a GL view that blits it, with the

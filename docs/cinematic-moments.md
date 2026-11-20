@@ -107,8 +107,8 @@ With a transparent background (alpha export) there are no bars, grade or leaks: 
 With the Style tab's **Reduced motion** (seeded from the system setting) a moment keeps colour, light and bars and drops everything that moves: the
 camera push-ins (background and lyrics), the focus line's growth, the word spacing, the light leaks, the particles and the background slow motion.
 The grade, vignette, focus pull (opacity and blur), glow (including the hush and the hit spike) and the letterbox fade stay. It follows the rule of the
-engine and the word effects (colour, opacity and steady glow stay; movement goes). Known gap: the Album does not read the editor's Reduced motion
-(its job carries default params), so album videos always animate.
+engine and the word effects (colour, opacity and steady glow stay; movement goes). The Album has its own Reduced motion option in the video dialog
+(seeded from the system setting), shared by the preview and the export.
 
 ## Editor shortcuts
 
@@ -162,8 +162,14 @@ render workers, so a chunk never re-analyses audio and preview and export agree.
 
 - Its audio is decoded and analysed once (about 1.6 s for a 4-minute track; cached by path, modification time and size, never persisted). A track that
   cannot be decoded falls back to lyrics and emotion only, with a warning in the log: it never fails the album.
-- Anticipation starts after the transition into the song has finished and the release ends before the transition out of it opens, so a track
-  change never cuts a moment. The transition length is the one of the video options (the preview uses the remembered value, like the export dialog).
+- Anticipation starts after the transition into the song has finished and, by default, the release ends before the transition out of it opens, so a
+  track change never cuts a moment. The transition length is the one of the video options (the preview uses the remembered value, like the export dialog).
+- **Let moments flow through track changes** (video dialog, off by default; `album/bridge_moments`): the end limit of each song moves to the end of
+  the transition window, so a strong last line is no longer shortened or dropped. Its grade, vignette, bars, glow and focus pull live in the song's own
+  picture, which the crossfade already fades out, so the moment dissolves with the song instead of ending before it. A moment still never *starts*
+  before the transition into its song has finished (the next song's clock is held at 0 until its own start), and while one is showing over a
+  shared cover the two backgrounds are mixed instead of drawing only the first. Preview, export and the resume stamp all follow the option
+  (`AlbumJob.bridge_moments` decides the plans; a different plan set restarts the chunks).
 - The shared cover background runs on one clock across the boundary: the slow motion of earlier songs is subtracted, so it never jumps.
 
 ## Determinism

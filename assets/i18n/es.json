@@ -84,6 +84,8 @@
       "queued": "Añadido a la cola de exportación: {name}",
       "reduceMotion": "Movimiento reducido",
       "reduceMotionTip": "Sin zoom de cámara, cámara lenta, brasas ni efectos de palabra que se muevan; el color y la luz se quedan.",
+      "bridgeMoments": "Dejar que los momentos crucen los cambios de canción",
+      "bridgeMomentsTip": "El último momento emocional de una canción sigue durante la transición y se desvanece con la canción, en vez de terminar antes.",
       "saveTitle": "Guardar el video del álbum",
       "title": "Exportar el video del álbum",
       "transition": "Transición entre canciones (segundos)",

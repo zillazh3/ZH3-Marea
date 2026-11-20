@@ -64,6 +64,7 @@ class AlbumJob:
     prefer_gpu: bool = True
     require_gpu: bool = False  # Settings «GPU»: no silent fallback to the CPU raster
     cache_root: Path | None = None  # default: app data / album_cache
+    bridge_moments: bool = False  # a song's last moment may run through the track change (see `album.moments.plan_for_track`); decides the plans only
     moments: dict = field(default_factory=dict)  # song index -> MomentPlan, built once in the parent (`render_album`); not part of the chunk identity
     # what the export queue expects of any job
     loop = None
@@ -164,7 +165,7 @@ def render_chunk_frames(project: AlbumProject, job: AlbumJob, c: int, ctx, cance
     first, end = chunk_range(c, frames, job)
     dt = 1 / job.fps
     scene = AlbumScene(project, job.size, ctx=ctx, params=Params(**vars(job.params)), style=Style(**vars(job.style)),
-                       transition_ms=job.transition_ms, moment_plans=job.moments)
+                       transition_ms=job.transition_ms, moment_plans=job.moments, bridge_moments=job.bridge_moments)
     try:
         surface = ctx.make_surface(*job.size)
         canvas = surface.getCanvas()
@@ -288,7 +289,7 @@ def render_album(job: AlbumJob, progress: Callable[[AlbumProgress], None] | None
 
     # 1b. the emotional moments of every song (the audio of each is analysed here, once, not in every chunk's worker)
     job = dataclasses.replace(job, moments=album_moment_plans(
-        project, job.transition_ms, lambda i, n, title: report(AlbumProgress("audio", track=i, tracks=n, title=title))))
+        project, job.transition_ms, lambda i, n, title: report(AlbumProgress("audio", track=i, tracks=n, title=title)), bridge=job.bridge_moments))
     _sync_moments_stamp(folder, moments_digest(job.moments))
     if cancelled():
         raise AlbumRenderCancelled()

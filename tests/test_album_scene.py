@@ -330,3 +330,51 @@ def test_reduced_motion_keeps_the_album_background_still_and_continuous():
     a.engine.warmup(mid)
     st = a._moments_now()
     assert st is not None and st.bg_zoom == 0.0 and st.lyric_zoom == 0.0 and st.particles == 0.0 and st.grade > 0.0
+
+
+# ---- phase 8: a song's last moment may run through the track change (option, off by default) ----
+def _bridge_album():
+    on = {i: CinematicConfig(enabled=True) for i in range(2)}
+    return make_album([55_500, 55_500], cinematic=on)  # the demo song's last moment ends ~55.8 s: past the default limit, inside the bridged one
+
+
+def test_bridging_lets_the_last_moment_run_into_the_window_but_never_start_in_it():
+    album = _bridge_album()
+    plain, bridged = AlbumScene(album, SIZE, transition_ms=2000), AlbumScene(album, SIZE, transition_ms=2000, bridge_moments=True)
+    half = plain.window_ms(1) / 2
+    for i in range(2):
+        before, after = plain._moment_plan(i), bridged._moment_plan(i)
+        assert after is not None and (before is None or after.moments[-1].fade_end_ms >= before.moments[-1].fade_end_ms)
+        half_in = plain.window_ms(i) / 2 if i >= 1 else 0.0
+        assert all(m.start_ms >= half_in for m in after.moments)  # never begins before the transition into its song has finished
+    last_a = bridged._moment_plan(0).moments[-1]
+    assert last_a.fade_end_ms > 55_500 - half  # it outlives the point where the default plan had to be released
+    assert last_a.fade_end_ms <= 55_500 + half + 1e-6  # and is gone by the time the song has left the picture
+    assert all(m.fade_end_ms <= 55_500 - half for m in plain._moment_plan(0).moments)  # the default is unchanged
+
+
+def test_a_moment_still_showing_in_the_window_fades_with_its_song_even_over_one_cover():
+    album = _bridge_album()
+    plain, bridged = AlbumScene(album, SIZE, transition_ms=2000), AlbumScene(album, SIZE, transition_ms=2000, bridge_moments=True)
+    t = bridged.start_ms(1) - 400.0  # inside the window, before the boundary: song A is still the stronger picture
+    for sc, expect_same in ((plain, True), (bridged, False)):
+        sc._seek(t, 1 / 60, 3000)
+        a, b = sc._scene(0), sc._scene(1)
+        assert sc._same_look(1, a, b) is expect_same  # same demo cover everywhere: only a visible moment forces the mix
+    assert not np.array_equal(bg_frame(plain, t), bg_frame(bridged, t))  # the moment's grade is in the frame instead of vanishing
+    quiet = AlbumScene(make_album([55_500, 55_500]), SIZE, transition_ms=2000, bridge_moments=True)  # cinematic off: nothing changes
+    quiet._seek(t, 1 / 60, 3000)
+    assert quiet._same_look(1, quiet._scene(0), quiet._scene(1)) is True
+
+
+def test_the_shared_background_clock_is_continuous_when_a_moment_is_bridged():
+    album = _bridge_album()
+    sc = AlbumScene(album, SIZE, transition_ms=2000, bridge_moments=True)
+    a, b = sc._scene(0), sc._scene(1)
+    window_end = sc.start_ms(1) + sc.window_ms(1) / 2
+    loc_a, loc_b = (window_end - sc.start_ms(0)) / 1000.0, (window_end - sc.start_ms(1)) / 1000.0
+    assert (loc_a + a._bg_phase(loc_a)) == pytest.approx(loc_b + b._bg_phase(loc_b), abs=1e-9)  # where song B takes over, nothing jumps
+    start = sc.start_ms(1) - sc.window_ms(1) / 2
+    loc_a0, loc_b0 = (start - sc.start_ms(0)) / 1000.0, (start - sc.start_ms(1)) / 1000.0
+    gap = abs((loc_a0 + a._bg_phase(loc_a0)) - (loc_b0 + b._bg_phase(loc_b0)))
+    assert gap <= sc._moment_plan(0).total_lost_s + 1e-9  # inside the window the two never differ by more than the slow-motion still to come

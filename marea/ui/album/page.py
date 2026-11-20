@@ -30,7 +30,7 @@ from marea.providers.links import parse_music_link
 from marea.sysutil import is_local_path, safe_filename
 from marea.ui import lang, theme
 from marea.ui.album.preview_window import AlbumPreviewDialog
-from marea.ui.album.video_dialog import reduce_motion_setting
+from marea.ui.album.video_dialog import bridge_moments_setting, reduce_motion_setting
 from marea.ui.album.video_dialog import AlbumVideoDialog
 from marea.ui.album.table import CINEMATIC, FORMAT, LENGTH, LYRICS, NUM, AlbumDelegate, AlbumTableModel, audio_paths
 from marea.ui.widgets import EmptyState, make_button
@@ -351,10 +351,11 @@ class AlbumPage(QWidget):
         transition_ms = float(self.settings.value("album/transition_s", 2.0)) * 1000.0  # what the export dialog offers: preview == export
         tracks = tuple(album.tracks)  # the worker reads this snapshot: reordering or removing songs meanwhile cannot misplace a plan
         snapshot = dataclasses.replace(album, tracks=list(tracks))
-        run_async(lambda: (window_audio(album, *window), album_moment_plans(snapshot, transition_ms)),
-                  lambda r: self._show_preview(album, window, r[0], name, transition_ms, r[1] if tuple(album.tracks) == tracks else {}), self._failed)
+        bridge = bridge_moments_setting(self.settings)
+        run_async(lambda: (window_audio(album, *window), album_moment_plans(snapshot, transition_ms, bridge=bridge)),
+                  lambda r: self._show_preview(album, window, r[0], name, transition_ms, r[1] if tuple(album.tracks) == tracks else {}, bridge), self._failed)
 
-    def _show_preview(self, album: AlbumProject, window, audio, name: str, transition_ms: float, plans: dict):
+    def _show_preview(self, album: AlbumProject, window, audio, name: str, transition_ms: float, plans: dict, bridge: bool = False):
         self._hide_status()
         if album is not self.album:
             return
@@ -364,7 +365,7 @@ class AlbumPage(QWidget):
         canvas = PRESETS[preset if preset in PRESETS else "tiktok"][1:]
         self.preview_dialog = d = AlbumPreviewDialog(album, window, audio, lang.t("album.previewTitle", name=name), canvas,
                                                      transition_ms=transition_ms, moment_plans=plans, prefer_gpu=self.prefer_gpu, parent=self,
-                                                     params=Params(reduce=reduce_motion_setting(self.settings)))
+                                                     params=Params(reduce=reduce_motion_setting(self.settings)), bridge_moments=bridge)
         d.setAttribute(Qt.WA_DeleteOnClose)
         d.destroyed.connect(lambda *_: setattr(self, "preview_dialog", None))
         d.show()
@@ -433,6 +434,7 @@ class AlbumPage(QWidget):
         accel.log.info("album export: mode=%s encoder=%s/%s", mode, backend, codec)
         job = AlbumJob(album_to_dict(album), path, size=self.canvas(), encoder=backend, codec=codec, container=opts.container,
                        transition_ms=opts.transition_ms, workers=opts.workers, params=Params(reduce=opts.reduce_motion),
+                       bridge_moments=opts.bridge_moments,
                        prefer_gpu=self.prefer_gpu and accel.prefer_gpu(mode), require_gpu=accel.require_gpu(mode))
         first = next((t.clip for t in album.tracks if t.clip is not None), None)
         cover = first.cover_png() if first is not None else bytes(demo_cover().encodeToData())

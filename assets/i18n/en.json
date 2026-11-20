@@ -84,6 +84,8 @@
       "queued": "Added to the export queue: {name}",
       "reduceMotion": "Reduced motion",
       "reduceMotionTip": "No camera pushes, slow motion, embers or word effects that move; colour and light stay.",
+      "bridgeMoments": "Let moments flow through track changes",
+      "bridgeMomentsTip": "A song's last emotional moment keeps going through the transition and fades out with the song, instead of ending before it.",
       "saveTitle": "Save the album video",
       "title": "Export the album video",
       "transition": "Transition between songs (seconds)",

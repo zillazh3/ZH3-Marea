@@ -20,7 +20,7 @@ SCRUB_MAX = 10000
 class AlbumPreviewDialog(QDialog):
     def __init__(self, album: AlbumProject, window_ms: tuple[float, float], audio, title: str, canvas: tuple[int, int],
                  transition_ms: float = 2000.0, prefer_gpu: bool = True, parent=None, moment_plans: dict | None = None,
-                 params: Params | None = None):
+                 params: Params | None = None, bridge_moments: bool = False):
         """`window_ms` is album time; `audio` the matching `window_audio` (48 kHz, starts at window_ms[0])."""
         super().__init__(parent)
         self.setWindowTitle(title)
@@ -32,7 +32,7 @@ class AlbumPreviewDialog(QDialog):
         stand_in = SimpleNamespace(audio_samples=audio, audio_offset_ms=-lo)  # file_ms = album_ms - lo
         self.preview.set_project(stand_in, Style(), Params(), window_ms, scene_factory=lambda ctx, size, asy, cb: AlbumScene(
             album, size, ctx=ctx, params=Params(**vars(params or Params())), style=Style(), transition_ms=transition_ms, async_video=asy, on_video_frame=cb,
-            moment_plans=moment_plans))
+            moment_plans=moment_plans, bridge_moments=bridge_moments))
         col.addWidget(self.preview, 1)
         row = QHBoxLayout()
         self.btn_play = QPushButton()

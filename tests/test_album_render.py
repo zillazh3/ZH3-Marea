@@ -239,3 +239,27 @@ def test_a_different_set_of_moment_plans_starts_the_chunks_afresh(tmp_path):
     from marea.model.moments import Moment, MomentPlan
     m = Moment(start_ms=0.0, end_ms=1000.0, pre_ms=100.0, attack_ms=100.0, release_ms=100.0, tier="peak", depth=1.0)
     assert R.moments_digest({0: MomentPlan([m]), 1: None}) == R.moments_digest({0: MomentPlan([m])}) != R.moments_digest({})
+
+
+def test_the_bridge_option_decides_the_plans_the_export_builds(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(R, "album_moment_plans", lambda album, transition_ms, progress=None, *, bridge=False: seen.append(bridge) or {})
+    job, _ = make_job(tmp_path)
+    R.render_album(job)
+    R.render_album(dataclasses.replace(job, bridge_moments=True, out_path=tmp_path / "bridged.mkv"))
+    assert seen == [False, True]
+
+
+def test_a_moment_that_crosses_the_boundary_renders_the_same_in_every_chunk(tmp_path):
+    from marea.model.moments import Moment, MomentPlan
+    job, _ = make_job(tmp_path)
+    project = album_from_dict(job.album)
+    project.timing = AlbumTiming(RATE, tuple(round(2.2 * RATE) for _ in project.tracks))
+    m = Moment(start_ms=1000.0, end_ms=2000.0, pre_ms=300.0, attack_ms=300.0, release_ms=600.0, tier="peak", depth=1.0, rgb=(150, 160, 210), saturation=0.9)
+    plan = {0: MomentPlan([m])}  # fade_end 2600 ms: song 1 ends at 2200, its window (1000 ms) at 2700
+    ctx = make_context(False)
+    h = lambda j, c: [hashlib.md5(f.tobytes()).hexdigest() for f in R.render_chunk_frames(project, j, c, ctx)]
+    with_moment, without = dataclasses.replace(job, moments=plan), job
+    for c in (1, 2):  # chunk 1 holds the moment's attack, chunk 2 the crossfade it dissolves in
+        assert h(with_moment, c) == h(with_moment, c)
+        assert h(with_moment, c) != h(without, c), c

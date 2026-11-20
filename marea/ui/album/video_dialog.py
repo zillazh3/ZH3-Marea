@@ -19,6 +19,12 @@ class VideoOptions:
     transition_ms: float
     workers: int
     reduce_motion: bool = False
+    bridge_moments: bool = False
+
+
+def bridge_moments_setting(settings: QSettings) -> bool:
+    """Whether a song's last emotional moment may run through the track change (off unless the user turned it on)."""
+    return settings.value("album/bridge_moments", False, type=bool)
 
 
 def reduce_motion_setting(settings: QSettings) -> bool:
@@ -62,6 +68,10 @@ class AlbumVideoDialog(QDialog):
         self.reduce_motion.setToolTip(lang.t("album.video.reduceMotionTip"))
         self.reduce_motion.setChecked(reduce_motion_setting(settings))
         form.addRow(self.reduce_motion)
+        self.bridge_moments = QCheckBox(lang.t("album.video.bridgeMoments"))
+        self.bridge_moments.setToolTip(lang.t("album.video.bridgeMomentsTip"))
+        self.bridge_moments.setChecked(bridge_moments_setting(settings))
+        form.addRow(self.bridge_moments)
         col.addLayout(form)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
@@ -69,7 +79,8 @@ class AlbumVideoDialog(QDialog):
         col.addWidget(buttons)
 
     def options(self) -> VideoOptions:
-        return VideoOptions(str(self.container.currentData()), self.transition.value() * 1000.0, self.workers.value(), self.reduce_motion.isChecked())
+        return VideoOptions(str(self.container.currentData()), self.transition.value() * 1000.0, self.workers.value(), self.reduce_motion.isChecked(),
+                            self.bridge_moments.isChecked())
 
     def accept(self):
         o = self.options()
@@ -77,4 +88,5 @@ class AlbumVideoDialog(QDialog):
         self.settings.setValue("album/transition_s", o.transition_ms / 1000.0)
         self.settings.setValue("album/workers", o.workers)
         self.settings.setValue("album/reduce_motion", o.reduce_motion)
+        self.settings.setValue("album/bridge_moments", o.bridge_moments)
         super().accept()

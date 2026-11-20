@@ -112,7 +112,7 @@ class AlbumEngine:
 class AlbumScene:
     def __init__(self, album: AlbumProject, size: tuple[int, int], *, ctx=None, params: Params | None = None, style: Style | None = None,
                  transition_ms: float = 2000.0, async_video: bool = False, on_video_frame=None,
-                 moment_plans: dict[int, MomentPlan | None] | None = None):
+                 moment_plans: dict[int, MomentPlan | None] | None = None, bridge_moments: bool = False):
         """`album.timing` must describe `album.tracks`. `ctx` is a render context (`marea.render.gpu`); without it everything is raster."""
         timing = album.timing
         if timing is None or len(timing.lengths) != len(album.tracks) or not album.tracks:
@@ -121,6 +121,7 @@ class AlbumScene:
         self.ctx, self.gpu = ctx, bool(ctx and ctx.gpu)
         self.params, self.style, self.async_video, self.on_video_frame = params or Params(), style or Style(), async_video, on_video_frame
         self.transition_ms = float(transition_ms)
+        self.bridge_moments = bridge_moments  # only for a plan this scene builds itself; the callers' plans already carry it
         self.engine = AlbumEngine(self)
         self._t = 0.0
         self._scenes: dict[int, Scene] = {}
@@ -221,9 +222,10 @@ class AlbumScene:
 
     def _moment_plan(self, i: int) -> MomentPlan | None:
         """The emotional moments of song `i`: the plan the caller built (with the song's audio, once: `album_moment_plans`) or, without
-        one, lyrics and emotion only. Either way it lies strictly inside the song's own picture, so a track change never cuts a moment."""
+        one, lyrics and emotion only. It never starts before the transition into the song ends and, unless `bridge_moments`, it is released
+        before the transition out of it opens; with it, the last moment dissolves with the song through the crossfade instead."""
         if i not in self._moment_plans:
-            self._moment_plans[i] = plan_for_track(self.album, i, self.transition_ms, lib=self._library())
+            self._moment_plans[i] = plan_for_track(self.album, i, self.transition_ms, lib=self._library(), bridge=self.bridge_moments)
         return self._moment_plans[i]
 
     def _library(self):
@@ -325,7 +327,8 @@ class AlbumScene:
     def _same_look(self, k: int, a: Scene, b: Scene) -> bool:
         t_ms = self._t * 1000
         plain = all(sc.cinematic_bg is None or not sc.cinematic_bg.active_at(self.local_ms(i, t_ms)) for i, sc in ((k - 1, a), (k, b)))
-        return plain and self._cover_key(k - 1) == self._cover_key(k)
+        calm = a._moments_now() is None and b._moments_now() is None  # a moment still showing must fade with its song, not pop off at s = 1
+        return plain and calm and self._cover_key(k - 1) == self._cover_key(k)
 
     def _background(self, canvas: skia.Canvas, k: int, a: Scene, b: Scene, s: float):
         if self._same_look(k, a, b):

@@ -126,3 +126,21 @@ def test_the_albums_reduced_motion_option_reaches_the_job_and_is_remembered(qapp
     assert ui_until(lambda: queue.items)
     assert queue.items[0].job.params.reduce is True
     assert reduce_motion_setting(page.settings) is True  # remembered: the preview reads the same value
+
+
+def test_the_bridge_moments_option_is_off_by_default_reaches_the_job_and_is_remembered(qapp, tmp_path, monkeypatch):
+    from tests.test_album_ui import FakeServices, add, song, until as ui_until
+    from marea.ui.album.video_dialog import bridge_moments_setting
+    queue = FakeQueue()
+    page = AlbumPage(FakeServices(), QSettings(str(tmp_path / "b.ini"), QSettings.IniFormat), lambda text, kind="info", action=None: None,
+                     lambda t: None, queue=queue, prefer_gpu=False)
+    env = SimpleNamespace(page=page, tmp=tmp_path, services=page.services)
+    add(env, song(tmp_path, "1.flac", "Uno"), song(tmp_path, "2.flac", "Dos"))
+    monkeypatch.setattr(AlbumVideoDialog, "exec", lambda self: (self.bridge_moments.setChecked(True), self.accept(), QDialog.Accepted)[-1])
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(tmp_path / "out.mkv"), ""))
+    monkeypatch.setattr(page_mod.ffmpeg, "resolve_encoder", lambda backend, codec: ("cpu", "h264"))
+    assert bridge_moments_setting(page.settings) is False
+    page.export_video()
+    assert ui_until(lambda: queue.items)
+    assert queue.items[0].job.bridge_moments is True
+    assert bridge_moments_setting(page.settings) is True  # remembered: the preview reads the same value

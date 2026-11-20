@@ -65,11 +65,13 @@ def track_analysis(info):
     return analysis
 
 
-def plan_for_track(album, i: int, transition_ms: float, analysis=None, lib=None) -> MomentPlan | None:
+def plan_for_track(album, i: int, transition_ms: float, analysis=None, lib=None, bridge: bool = False) -> MomentPlan | None:
     """The moments of song `i`, or None when its clip has cinematic or its moments off (or no lyrics).
 
     Local song time is `album time - start - offset`, so the song's own picture spans `[-offset, duration - offset]` in it; the limits
-    carve the transition windows (never longer than either neighbouring song) out of that span."""
+    carve the transition windows (never longer than either neighbouring song) out of that span. With `bridge` the song's last moment may
+    run through the window into the next song (it dissolves with the song's picture) instead of being released before it opens; the
+    start limit stays: a moment never begins before the transition into its song has finished."""
     clip = album.tracks[i].clip
     if clip is None or not (clip.cinematic.enabled and clip.cinematic.moments.enabled and clip.lyrics.lines):
         return None
@@ -81,17 +83,20 @@ def plan_for_track(album, i: int, transition_ms: float, analysis=None, lib=None)
     off, dur = album.tracks[i].offset_ms, timing.duration_ms(i)
     half_in = window(i) / 2 if i >= 1 else 0.0
     half_out = window(i + 1) / 2 if i + 1 < n else 0.0
+    end_limit = dur - off + half_out if bridge else dur - off - half_out
     return build_moments(clip.lyrics, clip.cinematic.moments, analysis=analysis, audio_offset_ms=off, lib=lib, song_ms=dur - off,
-                         start_limit_ms=half_in - off, end_limit_ms=dur - off - half_out) or None
+                         start_limit_ms=half_in - off, end_limit_ms=end_limit) or None
 
 
-def album_moment_plans(album, transition_ms: float, progress: Callable[[int, int, str], None] | None = None) -> dict[int, MomentPlan | None]:
-    """A plan (or None) for every song of the album. `progress(done, total, title)` is called before each song that gets analysed."""
+def album_moment_plans(album, transition_ms: float, progress: Callable[[int, int, str], None] | None = None, *,
+                       bridge: bool = False) -> dict[int, MomentPlan | None]:
+    """A plan (or None) for every song of the album. `progress(done, total, title)` is called before each song that gets analysed.
+    `bridge`: let a song's last moment flow through the track change (see `plan_for_track`)."""
     lib = _wordfx_library()
     todo = [i for i, at in enumerate(album.tracks) if at.clip is not None and at.clip.cinematic.enabled and at.clip.cinematic.moments.enabled]
     plans: dict[int, MomentPlan | None] = {i: None for i in range(len(album.tracks))}
     for done, i in enumerate(todo):
         if progress is not None:
             progress(done, len(todo), album.tracks[i].title)
-        plans[i] = plan_for_track(album, i, transition_ms, track_analysis(album.tracks[i].info), lib)
+        plans[i] = plan_for_track(album, i, transition_ms, track_analysis(album.tracks[i].info), lib, bridge)
     return plans
