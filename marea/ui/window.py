@@ -142,6 +142,7 @@ class MainWindow(QWidget):
         self.setWindowIcon(theme.app_icon())
         self.setMinimumSize(*MIN_SIZE)
         self.settings = settings or make_settings()
+        self._gpu = gpu
         self._mica_wanted = mica and mica_supported()
         self._mica = False
         if self._mica_wanted:
@@ -237,7 +238,7 @@ class MainWindow(QWidget):
         on = all(self.settings.value(k, False, type=bool) for k in ("experimental/wordfx", "experimental/kinetic"))
         if on and self._oleaje is None:
             from marea.ui.oleaje.page import OleajePage
-            self._oleaje = OleajePage(self.settings, self.toast, lambda: self.editor.project)
+            self._oleaje = OleajePage(self.settings, self.toast, lambda: self.editor.project, prefer_gpu=self._gpu)
             self.page_oleaje.layout().addWidget(self._oleaje)
         self.sidebar.set_item_visible(OLEAJE, on)
         if not on and self.pages.currentWidget() is self.page_oleaje:

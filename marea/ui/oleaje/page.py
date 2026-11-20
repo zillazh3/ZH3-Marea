@@ -9,8 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox,
-                               QSlider, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+                               QMessageBox, QSlider, QTabWidget, QVBoxLayout, QWidget)
 
 from marea.demo_cover import demo_cover
 from marea.engine.engine import Params
@@ -63,9 +63,9 @@ def visible_params(behavior: str) -> tuple[str, ...]:
 
 
 class OleajePage(QWidget):
-    def __init__(self, settings, toast, get_project, store_path: Path | None = None):
+    def __init__(self, settings, toast, get_project, store_path: Path | None = None, prefer_gpu: bool = True):
         super().__init__()
-        self.settings, self.toast, self.get_project, self.store_path = settings, toast, get_project, store_path
+        self.settings, self.toast, self.get_project, self.store_path, self.prefer_gpu = settings, toast, get_project, store_path, prefer_gpu
         self.studio = KinStudio()
         self.built = False
 
@@ -104,7 +104,7 @@ class OleajePage(QWidget):
         self._cover = demo_cover()
         self.reduce = self.settings.value("oleaje/reduce_motion", theme.reduced_motion(), type=bool)
 
-        self.preview = PreviewWidget(self, prefer_gpu=False, async_video=False)  # CPU: same Scene as the editor, works everywhere
+        self.preview = PreviewWidget(self, prefer_gpu=self.prefer_gpu, async_video=False)  # same Scene and context choice as the editor
         self.preview.setMinimumSize(300, 530)
         self.preview.on_scene = self._on_scene
         self.preview.set_pointer_handler(self._on_pointer)
@@ -292,14 +292,12 @@ class OleajePage(QWidget):
         lang.bind_items(self.cmb_behavior, [(BEHAVIOR_KEYS[b], b) for b in (*BEHAVIORS, SEMANTIC)])
         self.cmb_behavior.activated.connect(lambda _=0: self._edit(behavior=self.cmb_behavior.currentData()))
         self.buttons = {}
-        grid = QHBoxLayout()
-        grid2 = QHBoxLayout()
-        for row, items in ((grid, (("save", self.save), ("saveAs", self.save_as), ("revert", self.revert))),
-                           (grid2, (("rename", self.rename), ("duplicate", self.duplicate), ("delete", self.delete),
-                                    ("import", self.import_dialog), ("export", self.export_dialog)))):
-            for key, fn in items:
-                b = self.buttons[key] = make_button("", "Ghost", lambda _=False, fn=fn: fn())
-                row.addWidget(b)
+        grid = QGridLayout()
+        for n, (key, fn) in enumerate((("save", self.save), ("saveAs", self.save_as), ("revert", self.revert), ("rename", self.rename),
+                                       ("duplicate", self.duplicate), ("delete", self.delete), ("import", self.import_dialog),
+                                       ("export", self.export_dialog))):
+            b = self.buttons[key] = make_button("", "Ghost", lambda _=False, fn=fn: fn())
+            grid.addWidget(b, n // 3, n % 3)
         for key, text in (("save", "oleaje.btn.save"), ("saveAs", "oleaje.btn.saveAs"), ("revert", "oleaje.btn.revert"),
                           ("rename", "oleaje.btn.rename"), ("duplicate", "oleaje.btn.duplicate"), ("delete", "oleaje.btn.delete"),
                           ("import", "oleaje.btn.import"), ("export", "oleaje.btn.export")):
@@ -327,7 +325,6 @@ class OleajePage(QWidget):
         lay.addWidget(self.cmb_preset)
         lay.addWidget(self.lbl_state)
         lay.addLayout(grid)
-        lay.addLayout(grid2)
         form = QFormLayout()
         label = QLabel()
         lang.bind(label, "oleaje.behavior.label")
