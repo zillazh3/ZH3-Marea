@@ -332,6 +332,16 @@ Reacciona al **significado y emoción** de palabras clave dentro de cada verso (
   - En el menú del Editor (**Perfil de la canción (efectos por palabra)…**) puedes ajustar el ánimo general, cambiar secciones en la línea de tiempo y añadir notas; si usas un archivo de audio propio, los efectos también responden al ritmo y a la intensidad vocal.
 - **Personalizable (opcional):** si quieres agregar palabras, reglas o ajustes por canción sin recompilar, consulta [`docs/wordfx.md`](docs/wordfx.md); tus cambios se recargan solos en la vista previa al guardar.
 
+## ✍️ Oleaje: tipografía cinética (experimental)
+
+Palabras que se mueven letra por letra: se dispersan y se rearman, caen, se estiran, flotan, laten. Está **apagada por defecto**: actívala en **Ajustes → Funciones experimentales → Tipografía cinética (experimental)** (necesita los efectos por palabra de arriba). Con eso aparece **Oleaje** en la barra lateral, un estudio para diseñar el movimiento.
+
+- **El mismo movimiento en la vista previa y en el export:** la simulación es determinista y se puede saltar a cualquier instante (pasos fijos de 1/120 s, azar por hash, función pura del tiempo de la canción), así que un cuadro sale idéntico dondequiera que se calcule. Los eventos salen de los tiempos reales de la letra (la palabra entra, se canta, sale), nunca de un tempo adivinado; la palabra que se canta vuelve siempre a sus anclas un instante después de empezar, así que la letra se sigue leyendo. Un coro que regresa se mueve igual cada vez.
+- **Qué se mueve lo deciden los efectos por palabra:** cada categoría de WordFX tiene un preset (*broken* → Shattered Memories, *water* → Liquid Motion, *love* → Heartbeat…). Con el interruptor apagado los cuadros quedan idénticos píxel por píxel a como eran antes.
+- **El estudio:** en **Oleaje** eliges un **preset incluido** (vienen 8) o haces el tuyo (Guardar como, Renombrar, Duplicar, Eliminar, Importar y Exportar como JSON), cambias el **comportamiento** y solo los controles que le importan, y lo ves en **Línea seleccionada** (una línea de la canción abierta con sus tiempos reales, justo lo que dibuja un export) o en **Texto libre**, un espacio en vivo donde puedes **arrastrar una letra** o dejar que el **cursor repela o atraiga** las letras. *Mostrar anclas* dibuja el punto de reposo de cada letra. *Movimiento reducido* muestra la versión más suave (también se guarda como tu preferencia del estudio; un export usa lo que elijas ahí, no el ajuste del sistema).
+- **Asignar:** la pestaña **Asignar** define qué preset usa cada categoría de WordFX (o *Ninguno*) y un preset para cada línea o palabra de la canción abierta. Un preset en una línea mueve todas sus palabras; uno en una palabra suelta gana sobre el de la línea. Las asignaciones se guardan en tu archivo de presets y en el archivo de overrides de la canción (ver [`docs/wordfx.md`](docs/wordfx.md)); el Editor las recoge solo.
+- **Límites:** las voces de fondo, el Álbum y el modo loop (Corrientes) no la usan. Un archivo de presets dañado se muestra y nunca se sobrescribe.
+
 ## 🌐 Localización
 
 - **Idiomas de la interfaz:** español y English.

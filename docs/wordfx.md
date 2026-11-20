@@ -224,7 +224,7 @@ the preview and never appears in an export.
 - A phrase applies its effect to its last word only.
 - Negation and guards look at neighboring words, not at a real part-of-speech tagger.
 
-## Kinetic typography (experimental, Phase 2 of Oleaje)
+## Kinetic typography (experimental, Oleaje)
 
 A second switch, **Settings → Experimental features → Kinetic typography** (`experimental/kinetic`, off by default, needs the word effects above),
 makes words move letter by letter: they scatter and rebuild, fall, stretch, float, pulse. WordFX decides *what* (the word's category picks a
@@ -242,3 +242,14 @@ preset, see `DEFAULT_ASSIGNMENTS` in `marea/kinetic/presets.py`); the engine in 
 - Cost: `tools/bench_render.py --wordfx --kinetic` (category defaults) costs about 20 % of the render-only fps at the demo's densest stretch.
   Putting a preset on *every* word of long lines (`tools/bench_kinetic_line.py`) costs much more, mostly because each of those words goes through
   the per-letter FX path; trails are drawn only on the sung line, with half the poses of the prototype.
+
+### The Oleaje studio
+
+The sidebar's **Oleaje** page (visible while WordFX and Kinetic are both on in Settings; code in `marea/ui/oleaje/`, no-Qt logic in
+`marea/kinetic/studio.py`) uses the real renderer: a one-line `Lyrics` and a plan whose kinetic store holds the params being edited under the id
+`studio`, shown in a `PreviewWidget`. So **Selected line** is exactly what an export draws. **Free text** (even 0.45 s per word) is the only live
+mode: `Scene.kin_studio` (a `KinStudio`, never set by the editor or an export) switches on the pointer forces of `LineSim` (`live`, `set_pointer`,
+`grab`, `release`) and lets a running simulation be `retune`d in place while a preset switch glides (0.9 s, instant with reduced motion).
+Presets are saved in `app_data()/kinetic/presets.json` (`Store`, schema `marea.kinetic` v1, `MIGRATIONS`); the assignments of the open song go to
+its overrides file through `songs.save_kinetic`, which only replaces pure `kinetic` entries (hand-written overrides and the profile are kept) and
+never overwrites a file it cannot read. A category assigned to `"none"` never moves. `tools/bench_oleaje.py` measures the studio's own preview.

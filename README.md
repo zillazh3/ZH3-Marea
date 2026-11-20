@@ -352,6 +352,28 @@ clip start, at normal speed. *Video end* cuts it where you say (to leave out the
 
 The effects depend on the language of the **lyrics**, not on the interface language: Spanish and English lyrics work the same in either UI.
 
+## ✍️ Oleaje: kinetic typography (experimental)
+
+Words that move letter by letter: they scatter and rebuild, fall, stretch, float, pulse. It is **off by default**: turn on **Settings →
+Experimental features → Kinetic typography (experimental)** (it needs the word effects above). That also adds **Oleaje**, a studio for
+designing the motion, to the sidebar.
+
+- **Same motion in the preview and the export:** the simulation is deterministic and seekable (fixed 1/120 s steps, hash-based randomness, a pure
+  function of song time), so a frame is identical wherever it is sampled. Events come from the real lyric timing (a word enters, is sung, exits),
+  never from a guessed tempo; a sung word is always back on its letters' anchors a moment after it starts, so the lyric stays readable. A chorus
+  that comes back moves the same way each time.
+- **What moves is decided by the word effects:** each WordFX category has a preset (*broken* → Shattered Memories, *water* → Liquid Motion,
+  *love* → Heartbeat…). With the switch off the frames are pixel-identical to before.
+- **The studio:** in **Oleaje** you pick a **built-in preset** (8 ship with the app) or make your own (Save as, Rename, Duplicate, Delete, Import
+  and Export as JSON), change the **behavior** and only the sliders that matter for it, and watch it on **Selected line** (a line of the open
+  song with its real timing, exactly what an export draws) or on **Free text**, a live playground where you can **drag a letter** or let the
+  **cursor repel or attract** the letters. *Show anchors* draws every letter's rest position. *Reduced motion* previews the softer version
+  (it is also saved as your studio preference; an export uses the setting you choose there, not the system's).
+- **Assign:** the **Assign** tab sets which preset each WordFX category uses (or *None*), and a preset for each line or word of the open song.
+  A preset on a line moves all its words; one on a single word wins over the line's. Assignments are saved in your presets file and in the
+  song's overrides file (see [`docs/wordfx.md`](docs/wordfx.md)); the Editor picks them up on its own.
+- **Limits:** background vocals, the Album and loop mode (Corrientes) do not use it. A broken presets file is shown and never overwritten.
+
 ## 🌐 Localization
 
 - **UI languages:** English and Español.

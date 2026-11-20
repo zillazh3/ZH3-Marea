@@ -9,6 +9,16 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 
 ### Added
 
+- **Oleaje, kinetic typography (experimental):** words can move letter by letter (scatter and rebuild, fall, stretch, float, pulse) with a deterministic,
+  seekable engine (`marea/kinetic/`) driven by the real lyric timing, so the preview and the export match frame for frame and a sung word is always back
+  on its anchors a moment after it starts. WordFX categories pick a preset (8 built-ins); `songs/<track>.json` can assign one to a line, a word or a lemma
+  (`"kinetic": "<preset id>"`, `"none"` to switch off). Off by default, in **Settings → Experimental features**; off means pixel-identical frames. The new
+  **Oleaje** studio (sidebar, only while the switch is on) previews a song line with its real timing or a live Free text playground (drag letters, cursor
+  repels or attracts, anchors, reduced motion), edits a preset with only the sliders that matter for its behavior, saves, renames, duplicates, deletes,
+  imports and exports presets (`app_data()/kinetic/presets.json`, schema `marea.kinetic` v1 with migrations) and assigns presets to categories and to
+  the song's lines and words. Not applied to background vocals, Albums or loop mode. Docs: README, LEEME and `docs/wordfx.md`; benchmarks
+  `tools/bench_kinetic_line.py` and `tools/bench_oleaje.py`.
+
 - **Cinematic · Emotional moments:** a new lyric-driven layer that works on any background (cover, own video or memories). It scores every line
   (emotion, audio energy, chorus and the last line of a repeated block, held notes, climax position, instrumental break after it) and picks few,
   long moments in three tiers (soft / medium / peak, with 1–3 peaks per clip). Each one follows an **anticipation → attack → sustain → release**
