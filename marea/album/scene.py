@@ -24,6 +24,8 @@ from marea.album.model import AlbumProject
 from marea.demo_cover import demo_cover
 from marea.engine.engine import Params
 from marea.model.lyrics import Lyrics
+from marea.album.moments import _wordfx_library, plan_for_track
+from marea.model.moments import MomentPlan
 from marea.project import ClipProject
 from marea.render.scene import Scene, Style
 
@@ -109,7 +111,8 @@ class AlbumEngine:
 
 class AlbumScene:
     def __init__(self, album: AlbumProject, size: tuple[int, int], *, ctx=None, params: Params | None = None, style: Style | None = None,
-                 transition_ms: float = 2000.0, async_video: bool = False, on_video_frame=None):
+                 transition_ms: float = 2000.0, async_video: bool = False, on_video_frame=None,
+                 moment_plans: dict[int, MomentPlan | None] | None = None):
         """`album.timing` must describe `album.tracks`. `ctx` is a render context (`marea.render.gpu`); without it everything is raster."""
         timing = album.timing
         if timing is None or len(timing.lengths) != len(album.tracks) or not album.tracks:
@@ -124,6 +127,8 @@ class AlbumScene:
         self._clips: dict[int, ClipProject] = {}
         self._backgrounds: dict[str, object] = {}  # cover key -> shared Background
         self._cover_keys: dict[int, str] = {}
+        self._moment_plans: dict[int, MomentPlan | None] = dict(moment_plans or {})  # built once by the caller (see marea.album.moments)
+        self._wordfx_lib = None  # loaded once for the emotion score of every song's moments (False = unavailable)
         self._mix: tuple[skia.Surface, skia.Surface] | None = None
         # what the Preview widget reads off a Scene
         self.clip_start_ms = None
@@ -214,6 +219,24 @@ class AlbumScene:
                 iv.fade_out_ms = max(iv.fade_out_ms, half)
         return cin
 
+    def _moment_plan(self, i: int) -> MomentPlan | None:
+        """The emotional moments of song `i`: the plan the caller built (with the song's audio, once: `album_moment_plans`) or, without
+        one, lyrics and emotion only. Either way it lies strictly inside the song's own picture, so a track change never cuts a moment."""
+        if i not in self._moment_plans:
+            self._moment_plans[i] = plan_for_track(self.album, i, self.transition_ms, lib=self._library())
+        return self._moment_plans[i]
+
+    def _library(self):
+        if self._wordfx_lib is None:
+            self._wordfx_lib = _wordfx_library() or False
+        return self._wordfx_lib or None
+
+    def _lost_before(self, i: int) -> float:
+        """Seconds of background motion the moments of the earlier songs slowed down: the shared background must not jump at a boundary."""
+        if self.params.reduce:
+            return 0.0  # reduced motion: moments never slow the background (see Scene._moments_now)
+        return sum(p.total_lost_s for k in range(i) if (p := self._moment_plan(k)) is not None)
+
     def _scene(self, i: int) -> Scene:
         if i not in self._scenes:
             clip = self._clip(i)
@@ -221,7 +244,7 @@ class AlbumScene:
             style = Style(**{**vars(self.style), "title": at.title, "artist": at.artist})
             cin = self._soften_edges(i, clip.cinematic) if clip.cinematic.enabled else None
             sc = Scene(clip.lyrics, clip.cover, (self.w, self.h), self.params, style, gpu=self.gpu, cinematic=cin,
-                       async_video=self.async_video, on_video_frame=self.on_video_frame)
+                       async_video=self.async_video, on_video_frame=self.on_video_frame, moments=self._moment_plan(i))
             key = self._cover_key(i)
             shared = self._backgrounds.get(key)
             if shared is None:
@@ -231,7 +254,7 @@ class AlbumScene:
                     for k in [k for k, b in self._backgrounds.items() if id(b) not in live][:len(self._backgrounds) - MAX_BACKGROUNDS]:
                         del self._backgrounds[k]
             sc.bg = shared  # same cover -> the very same blurred layers, hence the very same pixels
-            sc.bg_phase_s = (self.start_ms(i) + self.offset_ms(i)) / 1000.0  # local clock + this = album clock
+            sc.bg_phase_s = (self.start_ms(i) + self.offset_ms(i)) / 1000.0 - self._lost_before(i)  # local clock + this = album clock
             self._scenes[i] = sc
             self._warm(i, 3000)
         return self._scenes[i]

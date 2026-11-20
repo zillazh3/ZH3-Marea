@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass
 
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel, QSpinBox, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel, QSpinBox, QVBoxLayout
 
 from marea.ui import lang
 
@@ -18,6 +18,13 @@ class VideoOptions:
     container: str
     transition_ms: float
     workers: int
+    reduce_motion: bool = False
+
+
+def reduce_motion_setting(settings: QSettings) -> bool:
+    """The Album's Reduced motion: what the user last chose, first seeded from the system setting (as the Style tab does)."""
+    from marea.ui.editor.page import system_reduces_motion
+    return settings.value("album/reduce_motion", system_reduces_motion(), type=bool)
 
 
 def default_workers() -> int:
@@ -51,6 +58,10 @@ class AlbumVideoDialog(QDialog):
         form.addRow(lang.t("album.video.container"), self.container)
         form.addRow(lang.t("album.video.transition"), self.transition)
         form.addRow(lang.t("album.video.workers"), self.workers)
+        self.reduce_motion = QCheckBox(lang.t("album.video.reduceMotion"))
+        self.reduce_motion.setToolTip(lang.t("album.video.reduceMotionTip"))
+        self.reduce_motion.setChecked(reduce_motion_setting(settings))
+        form.addRow(self.reduce_motion)
         col.addLayout(form)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
@@ -58,11 +69,12 @@ class AlbumVideoDialog(QDialog):
         col.addWidget(buttons)
 
     def options(self) -> VideoOptions:
-        return VideoOptions(str(self.container.currentData()), self.transition.value() * 1000.0, self.workers.value())
+        return VideoOptions(str(self.container.currentData()), self.transition.value() * 1000.0, self.workers.value(), self.reduce_motion.isChecked())
 
     def accept(self):
         o = self.options()
         self.settings.setValue("album/container", o.container)
         self.settings.setValue("album/transition_s", o.transition_ms / 1000.0)
         self.settings.setValue("album/workers", o.workers)
+        self.settings.setValue("album/reduce_motion", o.reduce_motion)
         super().accept()

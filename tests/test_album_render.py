@@ -209,3 +209,33 @@ def test_a_cinematic_song_renders_the_same_serial_and_parallel(tmp_path):
     (tmp_path / "plain").mkdir()
     plain, _ = make_job(tmp_path / "plain")
     assert frames != video_frames(R.render_album(plain)), "the memory never showed up"
+
+
+def test_the_jobs_moment_plans_reach_the_chunks_scene(tmp_path):
+    from marea.model.moments import Moment, MomentPlan
+    job, _ = make_job(tmp_path)
+    project = album_from_dict(job.album)
+    project.timing = AlbumTiming(RATE, tuple(round(2.2 * RATE) for _ in project.tracks))
+    peak = Moment(start_ms=0.0, end_ms=1500.0, pre_ms=300.0, attack_ms=300.0, release_ms=500.0, tier="peak", depth=1.0, rgb=(150, 160, 210), saturation=0.9)
+    ctx = make_context(False)
+    h = lambda j: [hashlib.md5(f.tobytes()).hexdigest() for f in R.render_chunk_frames(project, j, 0, ctx)]
+    plain = h(job)
+    shaped = h(dataclasses.replace(job, moments={0: MomentPlan([peak])}))
+    assert plain != shaped and shaped == h(dataclasses.replace(job, moments={0: MomentPlan([peak])}))
+
+
+def test_a_different_set_of_moment_plans_starts_the_chunks_afresh(tmp_path):
+    folder = tmp_path / "work"
+    folder.mkdir()
+    chunk = folder / R.chunk_name(0)
+    chunk.write_bytes(b"x")
+    R._sync_moments_stamp(folder, "aaa")  # no stamp yet: chunks of unknown origin are not trusted
+    assert not chunk.exists()
+    chunk.write_bytes(b"x")
+    R._sync_moments_stamp(folder, "aaa")  # the same plans: the finished chunks resume
+    assert chunk.exists()
+    R._sync_moments_stamp(folder, "bbb")  # other plans (a track decoded this time, new library rules): afresh
+    assert not chunk.exists()
+    from marea.model.moments import Moment, MomentPlan
+    m = Moment(start_ms=0.0, end_ms=1000.0, pre_ms=100.0, attack_ms=100.0, release_ms=100.0, tier="peak", depth=1.0)
+    assert R.moments_digest({0: MomentPlan([m]), 1: None}) == R.moments_digest({0: MomentPlan([m])}) != R.moments_digest({})

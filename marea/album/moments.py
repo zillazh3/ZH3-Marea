@@ -1,0 +1,97 @@
+"""Emotional moments of an album: one `MomentPlan` per song, built ONCE in the parent process.
+
+An album export renders 30 s chunks in spawned workers, each with a fresh `AlbumScene`; rebuilding the plans there would decode every
+track again per chunk. So the plans (small, picklable) are built here, before the workers start, and travel inside the job. The
+preview does the same, which is what keeps preview and export identical.
+
+A song's plan depends on its lyrics, its cinematic settings, its audio (beat grid and energy, when it can be decoded) and on the
+transition length, because a moment is kept strictly inside the song's own picture: anticipation starts after the transition into the
+song has finished and the release ends before the transition out of it opens.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+from collections import OrderedDict
+from pathlib import Path
+from typing import Callable
+
+from marea.model.moments import MomentPlan, build_moments
+
+log = logging.getLogger("marea.album")
+
+_ANALYSES: OrderedDict[tuple[str, int, int], object] = OrderedDict()  # (path, mtime_ns, size) -> AudioAnalysis
+_ANALYSES_MAX = 32  # an analysis is ~100 KB; the decoded samples are never kept
+_LOCK = threading.Lock()
+_LIB: list = []  # [wordfx library or None], loaded once
+
+
+def _wordfx_library():
+    if not _LIB:
+        from marea.wordfx import library
+        from marea.wordfx.rules import RulesError
+        try:
+            _LIB.append(library.load())
+        except (library.LibraryError, RulesError) as e:
+            log.warning("moments: the wordfx library could not be loaded (%s); emotion is left out of the score", e)
+            _LIB.append(None)
+    return _LIB[0]
+
+
+def track_analysis(info):
+    """`AudioAnalysis` of one track's audio file (decoded once, cached by path + mtime + size), or None when it cannot be decoded."""
+    try:
+        st = Path(info.path).stat()
+    except OSError:
+        return None
+    key = (str(info.path), st.st_mtime_ns, st.st_size)
+    with _LOCK:
+        if key in _ANALYSES:
+            _ANALYSES.move_to_end(key)
+            return _ANALYSES[key]
+    try:
+        from marea.audio import local
+        from marea.audio.analysis import analyze_audio
+        samples = local.decode(info.path)
+        analysis = analyze_audio(samples, local.RATE)
+        del samples  # ~90 MB for a 4-minute song: only the analysis is kept
+    except Exception as e:  # noqa: BLE001 - a track that cannot be analysed must never fail the album: its plan falls back to lyrics only
+        log.warning("moments: no audio analysis for %s (%s); using lyrics and emotion only", info.path, e)
+        return None
+    with _LOCK:
+        _ANALYSES[key] = analysis
+        while len(_ANALYSES) > _ANALYSES_MAX:
+            _ANALYSES.popitem(last=False)
+    return analysis
+
+
+def plan_for_track(album, i: int, transition_ms: float, analysis=None, lib=None) -> MomentPlan | None:
+    """The moments of song `i`, or None when its clip has cinematic or its moments off (or no lyrics).
+
+    Local song time is `album time - start - offset`, so the song's own picture spans `[-offset, duration - offset]` in it; the limits
+    carve the transition windows (never longer than either neighbouring song) out of that span."""
+    clip = album.tracks[i].clip
+    if clip is None or not (clip.cinematic.enabled and clip.cinematic.moments.enabled and clip.lyrics.lines):
+        return None
+    timing, n = album.timing, len(album.tracks)
+
+    def window(k: int) -> float:  # length of the transition into song k (>= 1)
+        return min(float(transition_ms), timing.duration_ms(k - 1), timing.duration_ms(k))
+
+    off, dur = album.tracks[i].offset_ms, timing.duration_ms(i)
+    half_in = window(i) / 2 if i >= 1 else 0.0
+    half_out = window(i + 1) / 2 if i + 1 < n else 0.0
+    return build_moments(clip.lyrics, clip.cinematic.moments, analysis=analysis, audio_offset_ms=off, lib=lib, song_ms=dur - off,
+                         start_limit_ms=half_in - off, end_limit_ms=dur - off - half_out) or None
+
+
+def album_moment_plans(album, transition_ms: float, progress: Callable[[int, int, str], None] | None = None) -> dict[int, MomentPlan | None]:
+    """A plan (or None) for every song of the album. `progress(done, total, title)` is called before each song that gets analysed."""
+    lib = _wordfx_library()
+    todo = [i for i, at in enumerate(album.tracks) if at.clip is not None and at.clip.cinematic.enabled and at.clip.cinematic.moments.enabled]
+    plans: dict[int, MomentPlan | None] = {i: None for i in range(len(album.tracks))}
+    for done, i in enumerate(todo):
+        if progress is not None:
+            progress(done, len(todo), album.tracks[i].title)
+        plans[i] = plan_for_track(album, i, transition_ms, track_analysis(album.tracks[i].info), lib)
+    return plans

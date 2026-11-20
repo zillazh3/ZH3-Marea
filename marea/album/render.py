@@ -27,6 +27,7 @@ import numpy as np
 from marea import paths
 from marea.album import audio as album_audio
 from marea.album.model import AlbumProject, album_from_dict
+from marea.album.moments import album_moment_plans
 from marea.album.scene import AlbumScene
 from marea.album.timing import AlbumTiming
 from marea.engine.engine import Params
@@ -63,6 +64,7 @@ class AlbumJob:
     prefer_gpu: bool = True
     require_gpu: bool = False  # Settings «GPU»: no silent fallback to the CPU raster
     cache_root: Path | None = None  # default: app data / album_cache
+    moments: dict = field(default_factory=dict)  # song index -> MomentPlan, built once in the parent (`render_album`); not part of the chunk identity
     # what the export queue expects of any job
     loop = None
     audio_path = None
@@ -129,6 +131,26 @@ def job_key(job: AlbumJob, project: AlbumProject) -> str:
     return hashlib.sha1(blob.encode("utf-8")).hexdigest()[:16]
 
 
+def moments_digest(plans: dict) -> str:
+    """What the moments of every song look like (they depend on the audio analysis and the word library, which `job_key` cannot see)."""
+    body = [[i, [(m.start_ms, m.end_ms, m.pre_ms, m.release_ms, m.tier, m.depth, m.rgb) for m in p.moments]] for i, p in sorted(plans.items()) if p]
+    return hashlib.sha1(json.dumps(body, default=str).encode()).hexdigest()
+
+
+def _sync_moments_stamp(folder: Path, digest: str):
+    """Finished chunks stay valid only for the plans they were rendered with: another plan (a track that now decodes, new library rules)
+    starts the chunks afresh instead of cutting a moment at a chunk seam."""
+    stamp = folder / "moments.sha"
+    try:
+        same = stamp.read_text(encoding="utf-8") == digest
+    except OSError:
+        same = False
+    if not same:
+        for old in folder.glob("chunk_*.mkv"):
+            old.unlink(missing_ok=True)
+        stamp.write_text(digest, encoding="utf-8")
+
+
 def work_dir(job: AlbumJob, project: AlbumProject) -> Path:
     return (job.cache_root or paths.app_data() / "album_cache") / job_key(job, project)
 
@@ -142,7 +164,7 @@ def render_chunk_frames(project: AlbumProject, job: AlbumJob, c: int, ctx, cance
     first, end = chunk_range(c, frames, job)
     dt = 1 / job.fps
     scene = AlbumScene(project, job.size, ctx=ctx, params=Params(**vars(job.params)), style=Style(**vars(job.style)),
-                       transition_ms=job.transition_ms)
+                       transition_ms=job.transition_ms, moment_plans=job.moments)
     try:
         surface = ctx.make_surface(*job.size)
         canvas = surface.getCanvas()
@@ -261,6 +283,13 @@ def render_album(job: AlbumJob, progress: Callable[[AlbumProgress], None] | None
         meta.write_text(json.dumps({"timing": timing.to_dict(), "bits": bits}), encoding="utf-8")
     project.timing = timing
     job = dataclasses.replace(job, album={**job.album, "timing": timing.to_dict()})
+    if cancelled():
+        raise AlbumRenderCancelled()
+
+    # 1b. the emotional moments of every song (the audio of each is analysed here, once, not in every chunk's worker)
+    job = dataclasses.replace(job, moments=album_moment_plans(
+        project, job.transition_ms, lambda i, n, title: report(AlbumProgress("audio", track=i, tracks=n, title=title))))
+    _sync_moments_stamp(folder, moments_digest(job.moments))
     if cancelled():
         raise AlbumRenderCancelled()
 

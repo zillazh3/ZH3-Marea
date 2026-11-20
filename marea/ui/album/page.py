@@ -2,6 +2,8 @@
 gapless audio and the markers. The video render itself comes later; everything here is built on the album's timing table."""
 from __future__ import annotations
 
+import dataclasses
+
 import threading
 from pathlib import Path
 
@@ -14,9 +16,11 @@ from marea.album import audio as album_audio
 from marea.album.markers import chapters_problems, chapters_txt, resolve_edl
 from marea.album.metadata import apply_resolution, resolve_track
 from marea.album.model import AlbumProject, AlbumTrack, album_to_dict, load_album, save_album
+from marea.album.moments import album_moment_plans
 from marea.album.preview import boundary_window, song_window, window_audio
 from marea.album.render import AlbumJob
 from marea.async_util import run_async
+from marea.engine.engine import Params
 from marea.demo_cover import demo_cover
 from marea.export import ffmpeg
 from marea.export.job import PRESETS
@@ -26,6 +30,7 @@ from marea.providers.links import parse_music_link
 from marea.sysutil import is_local_path, safe_filename
 from marea.ui import lang, theme
 from marea.ui.album.preview_window import AlbumPreviewDialog
+from marea.ui.album.video_dialog import reduce_motion_setting
 from marea.ui.album.video_dialog import AlbumVideoDialog
 from marea.ui.album.table import CINEMATIC, FORMAT, LENGTH, LYRICS, NUM, AlbumDelegate, AlbumTableModel, audio_paths
 from marea.ui.widgets import EmptyState, make_button
@@ -343,9 +348,13 @@ class AlbumPage(QWidget):
         window = song_window(album, row) if kind == "song" else boundary_window(album, row)
         name = at.title if kind == "song" else lang.t("album.previewBoundary", a=album.tracks[row - 1].title, b=at.title)
         self._show_status(lang.t("album.preparing"), None)
-        run_async(lambda: window_audio(album, *window), lambda audio: self._show_preview(album, window, audio, name), self._failed)
+        transition_ms = float(self.settings.value("album/transition_s", 2.0)) * 1000.0  # what the export dialog offers: preview == export
+        tracks = tuple(album.tracks)  # the worker reads this snapshot: reordering or removing songs meanwhile cannot misplace a plan
+        snapshot = dataclasses.replace(album, tracks=list(tracks))
+        run_async(lambda: (window_audio(album, *window), album_moment_plans(snapshot, transition_ms)),
+                  lambda r: self._show_preview(album, window, r[0], name, transition_ms, r[1] if tuple(album.tracks) == tracks else {}), self._failed)
 
-    def _show_preview(self, album: AlbumProject, window, audio, name: str):
+    def _show_preview(self, album: AlbumProject, window, audio, name: str, transition_ms: float, plans: dict):
         self._hide_status()
         if album is not self.album:
             return
@@ -354,7 +363,8 @@ class AlbumPage(QWidget):
         preset = self.settings.value("export/preset", "tiktok")
         canvas = PRESETS[preset if preset in PRESETS else "tiktok"][1:]
         self.preview_dialog = d = AlbumPreviewDialog(album, window, audio, lang.t("album.previewTitle", name=name), canvas,
-                                                     prefer_gpu=self.prefer_gpu, parent=self)
+                                                     transition_ms=transition_ms, moment_plans=plans, prefer_gpu=self.prefer_gpu, parent=self,
+                                                     params=Params(reduce=reduce_motion_setting(self.settings)))
         d.setAttribute(Qt.WA_DeleteOnClose)
         d.destroyed.connect(lambda *_: setattr(self, "preview_dialog", None))
         d.show()
@@ -422,7 +432,7 @@ class AlbumPage(QWidget):
         mode = accel.mode(self.settings)
         accel.log.info("album export: mode=%s encoder=%s/%s", mode, backend, codec)
         job = AlbumJob(album_to_dict(album), path, size=self.canvas(), encoder=backend, codec=codec, container=opts.container,
-                       transition_ms=opts.transition_ms, workers=opts.workers,
+                       transition_ms=opts.transition_ms, workers=opts.workers, params=Params(reduce=opts.reduce_motion),
                        prefer_gpu=self.prefer_gpu and accel.prefer_gpu(mode), require_gpu=accel.require_gpu(mode))
         first = next((t.clip for t in album.tracks if t.clip is not None), None)
         cover = first.cover_png() if first is not None else bytes(demo_cover().encodeToData())

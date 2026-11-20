@@ -258,3 +258,75 @@ def test_preview_windows_follow_the_timing_table_and_the_audio_sits_at_its_table
     assert out[ms(5_000), 0] == 0.25 and out[ms(10_500), 0] == 0.5 and out[ms(15_500), 0] == 0.75  # song 1 | song 2 (starts at +10 s) | song 3 (+15 s)
     lo, hi = song_window(album, 1)
     assert set(np.unique(window_audio(album, lo, hi, decode=decode))) == {0.5}  # a song alone: nothing of its neighbours leaks in
+
+
+# ---- cinematic moments never cross a track change ----
+def test_moments_are_released_before_every_transition_and_the_background_does_not_jump():
+    on = {i: CinematicConfig(enabled=True) for i in range(3)}
+    album = make_album([60_000, 60_000, 60_000], cinematic=on, offsets={1: 500.0})
+    sc = AlbumScene(album, SIZE, transition_ms=2000)
+    plans = [sc._moment_plan(i) for i in range(3)]
+    assert all(plans) and all(p.total_lost_s > 0 for p in plans)
+    for i, plan in enumerate(plans):
+        half_in = sc.window_ms(i) / 2 if i >= 1 else 0.0
+        half_out = sc.window_ms(i + 1) / 2 if i + 1 < sc.n else 0.0
+        off, dur = sc.offset_ms(i), sc.timing.duration_ms(i)
+        for m in plan.moments:
+            assert m.start_ms >= half_in - off and m.fade_end_ms <= dur - off - half_out  # inside the song's own picture
+    for i in range(2):  # the shared cover background runs on one clock across the boundary
+        boundary = sc.start_ms(i + 1) / 1000.0
+        a, b = sc._scene(i), sc._scene(i + 1)
+        loc_a, loc_b = boundary - sc.start_ms(i) / 1000.0 - sc.offset_ms(i) / 1000.0, -sc.offset_ms(i + 1) / 1000.0
+        assert (loc_a + a._bg_phase(loc_a)) == pytest.approx(loc_b + b._bg_phase(loc_b), abs=1e-9)
+    assert AlbumScene(make_album([60_000, 60_000]), SIZE)._moment_plan(0) is None  # cinematic off: no moments
+
+
+# ---- phase 3: plans built once with the song's audio, shipped to every scene
+def test_injected_plans_are_used_verbatim_and_a_grid_analysis_snaps_to_bars(monkeypatch):
+    import marea.album.moments as AM
+    from tests.test_moments import grid_analysis
+    on = {i: CinematicConfig(enabled=True) for i in range(2)}
+    album = make_album([60_000, 60_000], cinematic=on)
+    monkeypatch.setattr(AM, "track_analysis", lambda info: grid_analysis(60_000))
+    plans = AM.album_moment_plans(album, 2000.0)
+    assert all(plans.values())
+    sc = AlbumScene(album, SIZE, transition_ms=2000, moment_plans=plans)
+    assert [sc._moment_plan(i) for i in range(2)] == [plans[0], plans[1]]  # the very plans, nothing rebuilt
+    for i, plan in plans.items():
+        half_in = sc.window_ms(i) / 2 if i >= 1 else 0.0
+        half_out = sc.window_ms(i + 1) / 2 if i + 1 < sc.n else 0.0
+        for m in plan.moments:
+            assert m.start_ms >= half_in and m.fade_end_ms <= 60_000 - half_out  # still clear of the transition windows
+    lyrics_only = AlbumScene(album, SIZE, transition_ms=2000)._moment_plan(0)
+    assert plans[0].moments != lyrics_only.moments  # the audio changed the plan (bar snapping)
+    assert any(abs(m.start_ms % 2000) < 1e-6 for m in plans[0].moments)  # anticipation starts on a downbeat of the 120 bpm grid
+
+
+def test_a_track_that_cannot_be_analysed_falls_back_to_lyrics_and_never_fails_the_album(tmp_path):
+    from types import SimpleNamespace
+    import marea.album.moments as AM
+    bad = tmp_path / "bad.flac"
+    bad.write_bytes(b"not audio")
+    assert AM.track_analysis(SimpleNamespace(path=bad)) is None  # undecodable
+    assert AM.track_analysis(SimpleNamespace(path=tmp_path / "missing.flac")) is None
+    album = make_album([60_000], cinematic={0: CinematicConfig(enabled=True)})  # its file does not exist either
+    plans = AM.album_moment_plans(album, 2000.0)
+    assert plans[0] is not None and plans[0].moments
+
+
+def test_reduced_motion_keeps_the_album_background_still_and_continuous():
+    from marea.engine.engine import Params
+    on = {i: CinematicConfig(enabled=True) for i in range(2)}
+    album = make_album([60_000, 60_000], cinematic=on)
+    sc = AlbumScene(album, SIZE, transition_ms=2000, params=Params(reduce=True))
+    assert sc._lost_before(1) == 0.0  # no slow motion to subtract
+    boundary = sc.start_ms(1) / 1000.0
+    a, b = sc._scene(0), sc._scene(1)
+    loc_a, loc_b = boundary - sc.start_ms(0) / 1000.0, -sc.offset_ms(1) / 1000.0
+    assert (loc_a + a._bg_phase(loc_a)) == pytest.approx(loc_b + b._bg_phase(loc_b), abs=1e-9)
+    m = sc._moment_plan(0).moments[0]
+    mid = (m.start_ms + m.end_ms) / 2
+    assert a._bg_phase(mid / 1000.0) == a.bg_phase_s  # inside a moment the background clock still runs at full speed
+    a.engine.warmup(mid)
+    st = a._moments_now()
+    assert st is not None and st.bg_zoom == 0.0 and st.lyric_zoom == 0.0 and st.particles == 0.0 and st.grade > 0.0

@@ -106,3 +106,23 @@ def test_cancelling_the_runner_reports_cancelled_and_leaves_no_output(qapp, tmp_
     runner.detail.connect(lambda p: p.stage == "render" and runner.cancel())
     runner.start(job)
     assert until(lambda: seen, 120000) and seen == ["cancelled"] and not job.out_path.exists()
+
+
+def test_the_albums_reduced_motion_option_reaches_the_job_and_is_remembered(qapp, tmp_path, monkeypatch):
+    from tests.test_album_ui import FakeServices, add, song, until as ui_until
+    from marea.ui.album.video_dialog import reduce_motion_setting
+    queue = FakeQueue()
+    page = AlbumPage(FakeServices(), QSettings(str(tmp_path / "a.ini"), QSettings.IniFormat), lambda text, kind="info", action=None: None,
+                     lambda t: None, queue=queue, prefer_gpu=False)
+    env = SimpleNamespace(page=page, tmp=tmp_path, services=page.services)
+    add(env, song(tmp_path, "1.flac", "Uno"), song(tmp_path, "2.flac", "Dos"))
+    monkeypatch.setattr(page_mod, "system_reduces_motion", lambda: False, raising=False)
+    monkeypatch.setattr("marea.ui.editor.page.system_reduces_motion", lambda: False)
+    monkeypatch.setattr(AlbumVideoDialog, "exec", lambda self: (self.reduce_motion.setChecked(True), self.accept(), QDialog.Accepted)[-1])
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(tmp_path / "out.mkv"), ""))
+    monkeypatch.setattr(page_mod.ffmpeg, "resolve_encoder", lambda backend, codec: ("cpu", "h264"))
+    assert reduce_motion_setting(page.settings) is False  # seeded from the system (off here)
+    page.export_video()
+    assert ui_until(lambda: queue.items)
+    assert queue.items[0].job.params.reduce is True
+    assert reduce_motion_setting(page.settings) is True  # remembered: the preview reads the same value
