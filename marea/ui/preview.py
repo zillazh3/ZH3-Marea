@@ -295,7 +295,9 @@ class PreviewWidget(QWidget):
             except RuntimeError as e:  # «GPU» without OpenGL: the preview still works (the export is the one that reports it)
                 accel.log.warning("preview: GPU required but unavailable (%s); using the CPU", e)
                 self.ctx = make_context(False)
-        self._use_gl_view(getattr(self.ctx, "shared", False) and os.environ.get("MAREA_PREVIEW_GL") != "0")  # =0: always copy through the CPU
+        # A GL child turns a translucent top-level (the Mica window) fully see-through, so only opaque windows get the GL view.
+        gl_ok = not self.window().testAttribute(Qt.WA_TranslucentBackground) and os.environ.get("MAREA_PREVIEW_GL") != "0"  # =0: always copy through the CPU
+        self._use_gl_view(getattr(self.ctx, "shared", False) and gl_ok)
         if self.ctx.gpu:
             self.ctx.make_current()
         size = proxy_size(self._canvas, self.ctx.gpu)

@@ -104,5 +104,23 @@ pump()
 if not pw._gl_on or pw._tex is None:
     fail("the GL view is lost after changing the canvas")
 pw.shutdown()
+
+# inside a translucent top-level (the Mica window) a GL child would make the whole window see-through: the image path must be used
+from PySide6.QtWidgets import QVBoxLayout, QWidget  # noqa: E402
+
+host = QWidget()
+host.setAttribute(Qt.WA_TranslucentBackground)
+lay = QVBoxLayout(host)
+tw = PreviewWidget(prefer_gpu=True, async_video=False)
+lay.addWidget(tw)
+host.resize(420, 760)
+host.show()
+pump()
+tw.set_project(proj, Style(title="Marea de luz", artist="Demo"), Params(), (6000.0, 20000.0))
+pump()
+tw._timer.stop()
+if tw._gl_on or tw._view is not None or tw._image is None:
+    fail(f"a translucent window must keep the image path (gl_on={tw._gl_on})")
+tw.shutdown()
 print("OK", round(err, 3))
 finish(0)
