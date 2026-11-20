@@ -133,8 +133,10 @@ def work_dir(job: AlbumJob, project: AlbumProject) -> Path:
 
 
 # ---- one chunk ----
-def render_chunk_frames(project: AlbumProject, job: AlbumJob, c: int, ctx, cancel: Callable[[], bool] | None = None) -> Iterator[np.ndarray]:
-    """Raw RGBA frames of chunk `c`. A fresh `AlbumScene` per chunk: nothing a previous chunk did can leak into this one."""
+def render_chunk_frames(project: AlbumProject, job: AlbumJob, c: int, ctx, cancel: Callable[[], bool] | None = None,
+                        *, yuv: bool = False) -> Iterator[np.ndarray]:
+    """Raw RGBA frames of chunk `c` (planar yuv420p from the GPU with `yuv`). A fresh `AlbumScene` per chunk: nothing a previous chunk did can leak into this one."""
+    read = ctx.read_yuv420 if yuv else ctx.read_rgba
     frames = frame_count(project.timing.total_samples, project.timing.rate, job.fps)
     first, end = chunk_range(c, frames, job)
     dt = 1 / job.fps
@@ -150,7 +152,7 @@ def render_chunk_frames(project: AlbumProject, job: AlbumJob, c: int, ctx, cance
             if i > first:
                 scene.engine.advance(dt)
             scene.render(canvas)
-            yield ctx.read_rgba(surface)
+            yield read(surface)
     finally:
         scene.close()
 
@@ -162,9 +164,10 @@ def encode_chunk(project: AlbumProject, job: AlbumJob, c: int, folder: Path, ctx
     part = folder / f"chunk_{c:05d}.part.mkv"
     part.unlink(missing_ok=True)  # a crashed worker's leftover
     done = 0
-    with FfmpegWriter(part, *job.size, job.fps, job.encoder, codec=job.codec) as out:
+    yuv = ctx.yuv and ctx.yuv_fits(*job.size)
+    with FfmpegWriter(part, *job.size, job.fps, job.encoder, codec=job.codec, pix_in="yuv420p" if yuv else "rgba") as out:
         try:
-            for frame in render_chunk_frames(project, job, c, ctx, cancel):
+            for frame in render_chunk_frames(project, job, c, ctx, cancel, yuv=yuv):
                 out.write(frame)
                 done += 1
                 if on_frames is not None and done % 30 == 0:

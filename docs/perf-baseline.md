@@ -58,8 +58,36 @@ Items from the code reading that this run did **not** confirm as hot: the backdr
 
 ## After each step
 
-Filled in as the steps land.
+### Step 2: RGB -> yuv420p on the GPU (`GpuContext.read_yuv420`)
+
+One skia `RuntimeEffect` pass renders BT.709 limited-range planar yuv420p into an A8 surface of W x 1.5H, read back with a single `readPixels`. ffmpeg gets `-pix_fmt yuv420p` raw frames and does no conversion (`setparams` only labels them BT.709/tv). The readback is 1.5 B/px instead of 4. MP4 only; WebM, ProRes and PNG keep the RGBA path.
+
+**Timing.** The machine was busy with VRChat (about 2.7 cores and the GPU) during these runs, so absolute fps is far below the clean baseline above. The comparison is therefore an interleaved A/B: RGBA and YUV alternate, 4 rounds, 20 s clips, 1080x1920, word FX, NVENC h264. Same load for both.
+
+| Path | fps (4 rounds) | Python CPU s/s | ffmpeg CPU s/s | Total CPU s/s |
+|---|---|---|---|---|
+| RGBA + swscale (before) | 39.9 (38.9-40.2) | 1.70 | 0.90 | 2.60 |
+| yuv420p from the GPU (after) | 44.1 (43.2-47.5) | 1.40 | 0.19 | **1.59 (-39 %)** |
+
+Every one of the 4 rounds moved the same way (ffmpeg 0.87-1.01 before, 0.17-0.20 after). Under no load the baseline table above is the reference; a clean-machine rerun of the after case is still pending, so do not read the 1080x1920 rows above against these.
+
+**Visual parity.** Frames 30, 300, 600, 900, 1200 and 1500 decoded from the exported MP4s, before vs after, in all four cases (1080x1920 and 1920x1080, NVENC and x264):
+
+| Case | PSNR (min of 6 frames) | Mean abs diff | Max diff |
+|---|---|---|---|
+| 1080x1920 NVENC | 48.4 dB | 0.41 | 15 |
+| 1920x1080 NVENC | 48.7 dB | 0.39 | 13 |
+| 1080x1920 x264 | 48.6 dB | 0.40 | 55 |
+| 1920x1080 x264 | 48.6 dB | 0.37 | 39 |
+
+There is no global colour shift (mean signed difference per channel within +-0.25). The differences are at hard coloured edges, because ffmpeg's swscale filters chroma with a bicubic kernel and the shader uses a 2x2 box. Luma matches swscale to within 1 level. This is under the 50 dB target set in the plan; the max-diff pixels are isolated edge pixels (0.06 % of pixels differ by more than 8 levels).
+
+Two things this step found and fixed on the way:
+
+- Feeding unlabelled yuv420p to ffmpeg with `-colorspace bt709 -color_range tv` made ffmpeg convert it from an assumed BT.601. That showed up as a 32 dB mismatch and a green/blue shift, and it also cost ffmpeg 0.85 CPU-s/s of pointless conversion. `setparams` fixes both.
+- skia-python's `Image.toarray` on an A8 surface takes 35 ms per frame; `Surface.readPixels` into a preallocated array takes about 2 ms.
 
 | Step | Case | Export time | Python CPU s/s | ffmpeg CPU s/s | GPU % | NVENC % | frame ms (draw / read) |
 |---|---|---|---|---|---|---|---|
 | baseline | 1080x1920 NVENC | 27.8 s | 1.03 | 0.71 | 20.8 | 21.5 | 9.9 / 4.0 |
+| step 2 (A/B, loaded machine) | 1080x1920 NVENC | n/a (see A/B above) | 1.40 vs 1.70 | 0.19 vs 0.90 | n/a | n/a | n/a |

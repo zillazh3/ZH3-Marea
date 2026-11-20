@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import threading
 
+import numpy as np
+
 from marea.i18n import t
 from marea.i18n import Labels
 from marea.sysutil import NO_WINDOW, find_ffmpeg
@@ -132,11 +134,21 @@ def png_pattern(folder: Path) -> Path:
     return folder / f"{folder.name[:80]}_%05d.png"
 
 
+def white_yuv420(w: int, h: int) -> np.ndarray:
+    """A full-white frame in the layout `GpuContext.read_yuv420` returns (limited range: Y 235, chroma 128)."""
+    frame = np.full((h * 3 // 2, w), 128, np.uint8)
+    frame[:h] = 235
+    return frame
+
+
 def build_command(out: Path, w: int, h: int, fps: int, encoder: str = "cpu", beep: bool = False,
-                  audio: Path | None = None, target: str = "mp4", codec: str = "h264") -> list[str]:
+                  audio: Path | None = None, target: str = "mp4", codec: str = "h264", pix_in: str = "rgba") -> list[str]:
     """Orden de ffmpeg. `beep`: pista con un pitido de 120 ms al inicio y silencio después (marcador de sincronía).
-    Los frames llegan como RGBA *sin premultiplicar* (alfa recto): es lo que esperan VP9/ProRes/PNG."""
-    cmd = [find_ffmpeg(), "-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba",
+    Los frames llegan como RGBA *sin premultiplicar* (alfa recto): es lo que esperan VP9/ProRes/PNG.
+    `pix_in="yuv420p"`: los frames ya vienen convertidos a yuv420p BT.709 limitado por la GPU (solo MP4 opaco): ffmpeg no convierte."""
+    if pix_in not in ("rgba", "yuv420p") or (pix_in != "rgba" and target != "mp4"):
+        raise ValueError(f"Unsupported raw input {pix_in!r} for target {target!r}")
+    cmd = [find_ffmpeg(), "-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", pix_in,
            "-s", f"{w}x{h}", "-r", str(fps), "-i", "-"]
     if target == "png":  # `out` es la carpeta; sin audio
         return cmd + ["-c:v", "png", "-pix_fmt", "rgba", "-f", "image2", str(png_pattern(out))]
@@ -161,7 +173,11 @@ def build_command(out: Path, w: int, h: int, fps: int, encoder: str = "cpu", bee
         return cmd + [str(out)]
     # RGB -> YUV con la matriz BT.709 (lo que los reproductores asumen en HD) y etiquetado explícito
     pix, vcodec = video_args(encoder, codec)
-    cmd += ["-vf", f"scale=out_color_matrix=bt709:out_range=tv,format={pix}", *vcodec, "-pix_fmt", pix, *tags]
+    if pix_in == "rgba":
+        cmd += ["-vf", f"scale=out_color_matrix=bt709:out_range=tv,format={pix}"]
+    else:  # label the frames as what they already are: without it the output tags below make ffmpeg convert them from an assumed BT.601
+        cmd += ["-vf", "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"]
+    cmd += [*vcodec, "-pix_fmt", pix, *tags]
     if out.suffix.lower() == ".mp4":  # a muxer option: other containers (the album's mkv chunks) reject it
         cmd += ["-movflags", "+faststart"]
     if audio_args:
@@ -173,9 +189,9 @@ class FfmpegWriter:
     """Context manager: `write(frame)` con arrays (alto, ancho, 4) uint8 RGBA."""
 
     def __init__(self, out: Path, w: int, h: int, fps: int, encoder: str = "cpu", beep: bool = False,
-                 audio: Path | None = None, target: str = "mp4", codec: str = "h264"):
+                 audio: Path | None = None, target: str = "mp4", codec: str = "h264", pix_in: str = "rgba"):
         self.out, self.target = Path(out), target
-        self.cmd = build_command(self.out, w, h, fps, encoder, beep, audio, target, codec)
+        self.cmd = build_command(self.out, w, h, fps, encoder, beep, audio, target, codec, pix_in)
         self.proc = None
         self._err_chunks: deque[bytes] = deque(maxlen=64)
         self._err_thread: threading.Thread | None = None

@@ -1,4 +1,5 @@
 """Trabajo de export: rango del clip, nombre de archivo, render determinista de frames y codificación."""
+import logging
 import queue
 import threading
 import time
@@ -11,7 +12,7 @@ import numpy as np
 import skia
 
 from marea.engine.engine import Params
-from marea.export.ffmpeg import ALPHA_TARGETS, TARGETS, FfmpegWriter
+from marea.export.ffmpeg import ALPHA_TARGETS, TARGETS, FfmpegWriter, white_yuv420
 from marea.i18n import t
 from marea.model.background import BackgroundConfig
 from marea.model.cinematic import CinematicConfig
@@ -21,6 +22,7 @@ from marea.render.gpu import make_context
 from marea.render.scene import Scene, Style
 from marea.sysutil import safe_filename, unique_path
 
+log = logging.getLogger("marea.accel")
 PRESETS = {"tiktok": ("TikTok 9:16 · 1080×1920", 1080, 1920), "square": ("Cuadrado 1:1 · 1080×1080", 1080, 1080),
            "wide": ("Horizontal 16:9 · 1920×1080", 1920, 1080)}
 TAIL_MS = 500  # el clip dura un poco más que el último verso
@@ -86,10 +88,16 @@ def clip_name(artist: str, title: str, first: int | None = None, last: int | Non
     return f"{base} ({span}){tag} [ZH3 Marea]{TARGETS.get(target, TARGETS['mp4'])[0]}"
 
 
-def render_frames(job: ExportJob, ctx=None, *, include_loop_endpoint: bool = False) -> Iterator[np.ndarray]:
-    """Frames RGBA (alto, ancho, 4) del clip. Paso fijo de 1/fps: mismo trabajo => mismos píxeles."""
+def raw_input_format(job: ExportJob, ctx) -> str:
+    """What the encoder is fed: planar yuv420p converted on the GPU when the target is opaque and the frame size allows it, else RGBA."""
+    return "yuv420p" if ctx.yuv and job.target == "mp4" and ctx.yuv_fits(*job.size) else "rgba"
+
+
+def render_frames(job: ExportJob, ctx=None, *, include_loop_endpoint: bool = False, yuv: bool = False) -> Iterator[np.ndarray]:
+    """Frames RGBA (alto, ancho, 4) del clip, o con `yuv=True` yuv420p planar (1.5·alto, ancho) hecho en la GPU. Paso fijo de 1/fps: mismo trabajo => mismos píxeles."""
     own = ctx is None
     ctx = ctx or make_context(job.prefer_gpu)
+    read = ctx.read_yuv420 if yuv else ctx.read_rgba
     scene = None
     try:
         cover = skia.Image.MakeFromEncoded(skia.Data.MakeWithCopy(job.cover_png))
@@ -103,7 +111,7 @@ def render_frames(job: ExportJob, ctx=None, *, include_loop_endpoint: bool = Fal
             for i in range(job.frames + include_loop_endpoint):
                 scene.seek_loop(i * (HZ // job.fps))
                 scene.render(canvas)
-                yield ctx.read_rgba(surface)
+                yield read(surface)
             return
         # Include the corresponding continued frame when measuring the legacy control.
         dt = 1 / job.fps
@@ -112,9 +120,9 @@ def render_frames(job: ExportJob, ctx=None, *, include_loop_endpoint: bool = Fal
             if i:
                 scene.engine.advance(dt)
             scene.render(canvas)
-            frame = ctx.read_rgba(surface)
+            frame = read(surface)
             if i == 0 and job.marker == "flash":
-                frame = np.full_like(frame, 255)
+                frame = white_yuv420(*job.size) if yuv else np.full_like(frame, 255)
             yield frame
     finally:
         if scene is not None:
@@ -134,8 +142,10 @@ def run_export(job: ExportJob, progress: Callable[[int, int, float], None] | Non
     recent_times: deque[float] = deque(maxlen=48)
     try:
         png = job.target == "png"
+        pix_in = raw_input_format(job, ctx)
+        log.info("export: render=%s encoder=%s/%s raw input=%s", "GPU" if ctx.gpu else "CPU", job.encoder, job.codec, pix_in)
         with FfmpegWriter(job.out_path, *job.size, job.fps, job.encoder, beep=job.loop is None and job.marker == "beep" and not job.audio_path and not png,
-                          audio=None if png else job.audio_path, target=job.target, codec=job.codec) as out:
+                          audio=None if png else job.audio_path, target=job.target, codec=job.codec, pix_in=pix_in) as out:
             t0 = time.perf_counter()
             recent_times.append(t0)
 
@@ -164,7 +174,7 @@ def run_export(job: ExportJob, progress: Callable[[int, int, float], None] | Non
             writer.start()
             rendered = False
             try:
-                for frame in render_frames(job, ctx):
+                for frame in render_frames(job, ctx, yuv=pix_in == "yuv420p"):
                     if stop_ev.is_set() or (cancelled and cancelled()):
                         if writer_err:
                             raise writer_err[0]

@@ -11,6 +11,7 @@ Extra options for the GPU-offload work:
   --name NAME        label for the dump folder (default: <size>_<encoder>)
   --repeat N         run each case N times and print the median (the GPU is shared with other apps: Parsec, Discord, overlays)
   --no-render-only   skip the render-only pass
+  --raw rgba|yuv420p frame format piped to ffmpeg: rgba = the old path (CPU swscale), yuv420p = converted on the GPU (default)
 CPU numbers (python process, ffmpeg child) are seconds of CPU time per second of video; GPU/NVENC use comes from nvidia-smi.
 """
 import argparse
@@ -112,7 +113,9 @@ def p(values, q):
     return statistics.quantiles(values, n=100)[q - 1] if len(values) > 1 else values[0]
 
 
-def bench(ctx, size, seconds, fps, cinematic, encoder, tmp: Path, wordfx=False, profile=False, dump: Path | None = None):
+def bench(ctx, size, seconds, fps, cinematic, encoder, tmp: Path, wordfx=False, profile=False, dump: Path | None = None,
+          raw: str = "yuv420p"):
+    yuv = raw == "yuv420p" and ctx.yuv and ctx.yuv_fits(*size)
     cfg = None
     if cinematic:
         clip = tmp / "memory.mp4"
@@ -138,7 +141,7 @@ def bench(ctx, size, seconds, fps, cinematic, encoder, tmp: Path, wordfx=False, 
         scene.engine.warmup(START_MS, dt, 3000)
         writer = None
         if encoder != "none":
-            writer = ffmpeg.FfmpegWriter(out_path, *size, fps, encoder).__enter__()
+            writer = ffmpeg.FfmpegWriter(out_path, *size, fps, encoder, pix_in="yuv420p" if yuv else "rgba").__enter__()
         pending = queue.Queue(maxsize=3)  # same shape as export/job.py: the render thread feeds a writer thread
 
         def pump():
@@ -158,7 +161,7 @@ def bench(ctx, size, seconds, fps, cinematic, encoder, tmp: Path, wordfx=False, 
             b = time.perf_counter()
             scene.render(surface.getCanvas())
             c = time.perf_counter()
-            frame = ctx.read_rgba(surface)  # GPU work is submitted here, so this includes the GPU wait
+            frame = (ctx.read_yuv420 if yuv else ctx.read_rgba)(surface)  # GPU work is submitted here, so this includes the GPU wait
             d = time.perf_counter()
             if writer is not None:
                 pending.put(frame)  # blocks only when the encoder is the bottleneck
@@ -203,6 +206,7 @@ def main():
     ap.add_argument("--dump", type=Path)
     ap.add_argument("--name")
     ap.add_argument("--repeat", type=int, default=1, help="run each case N times and print the median")
+    ap.add_argument("--raw", default="yuv420p", choices=("rgba", "yuv420p"), help="frame format sent to the encoder (rgba = the old CPU-swscale path)")
     ap.add_argument("--no-render-only", action="store_true", help="skip the render-only pass")
     args = ap.parse_args()
     w, h = (int(v) for v in args.size.lower().split("x"))
@@ -213,7 +217,7 @@ def main():
         for cinematic in (False,) if args.normal_only else (False, True):
             for enc in ("none", args.encoder) if args.encoder != "none" and not args.no_render_only else (args.encoder,):
                 dump = args.dump / (args.name or f"{w}x{h}_{enc}") if args.dump and not cinematic else None
-                runs = [bench(ctx, (w, h), args.seconds, args.fps, cinematic, enc, tmp, args.wordfx, args.profile, dump)
+                runs = [bench(ctx, (w, h), args.seconds, args.fps, cinematic, enc, tmp, args.wordfx, args.profile, dump, args.raw)
                         for _ in range(args.repeat)]
                 if args.repeat > 1:  # other apps (Parsec, Discord...) share the GPU/NVENC: judge by the median, check enc% on non-NVENC runs
                     med = {k: statistics.median(r[k] or 0 for r in runs) for k in runs[0]}
