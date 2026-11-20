@@ -1069,7 +1069,8 @@
       "inherit": "Heredar",
       "noSong": "Abre una canción en el editor para asignar presets a sus líneas y palabras.",
       "lineHint": "Un preset en una línea mueve todas sus palabras; uno en una palabra suelta gana sobre el de la línea."
-    }
+    },
+    "loop": "Repetir"
   },
   "palette": {
     "groupAction": "Acción",

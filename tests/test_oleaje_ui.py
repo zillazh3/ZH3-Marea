@@ -4,11 +4,15 @@ import json
 import time
 
 import pytest
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtWidgets import QApplication
 
 from marea.kinetic import presets
 from marea.kinetic.presets import NONE, load_store
 from marea.ui.oleaje.page import COMMON, visible_params
 from marea.ui.sidebar import OLEAJE
+from tests.test_spotify_ui import until
 from marea.wordfx import library, rules, songs
 
 
@@ -196,3 +200,70 @@ def test_dragging_in_free_text_moves_a_letter_and_never_reaches_the_editor_or_an
     assert grabbed.drag == -1
     assert e._fx_plan is plan and e.build_job().wordfx is job_fx is plan  # the live playground never reaches the editor or an export
     assert e.preview.scene.kin_studio is None
+
+
+def test_loop_off_stops_at_the_end_and_loop_on_wraps(page, qapp):
+    pv = page.preview
+    assert page.cb_loop.isChecked() and pv.loop_playback
+    page.cb_loop.setChecked(False)
+    assert pv.loop_playback is False and page.settings.value("oleaje/loop", type=bool) is False
+    pv.seek(pv.duration - 60)
+    pv.set_playing(True)
+    assert until(lambda: not pv.playing, 4000)
+    assert page.scrub.value() == 1000 and pv.scene.engine.t * 1000 >= pv._range[1] - 1
+    page.toggle_play()  # stopped at the end: plays again from the start
+    assert pv.playing and page.scrub.value() < 500
+    page.cb_loop.setChecked(True)
+    pv.seek(pv.duration - 60)
+    pv.set_playing(True)
+    assert until(lambda: pv.scene.engine.t * 1000 < pv._range[1] - 500, 4000) and pv.playing  # wrapped
+
+
+def _mouse(pv, kind, x, y, buttons=Qt.LeftButton):
+    QApplication.sendEvent(pv, QMouseEvent(kind, QPointF(x, y), pv.mapToGlobal(QPointF(x, y)), Qt.LeftButton if buttons else Qt.NoButton, buttons, Qt.NoModifier))
+
+
+def test_real_mouse_events_grab_drag_and_release_a_letter_in_free_text_only(page, qapp):
+    pv = page.preview
+    pv.set_playing(False)
+    box, _ = pv._box()
+    inside = QPointF(box.center().x(), box.center().y())
+    seen = []
+    pv.set_pointer_handler(lambda pos, pressed: (seen.append((pos, pressed)), page._on_pointer(pos, pressed)))
+    _mouse(pv, QEvent.MouseMove, inside.x(), inside.y(), Qt.NoButton)
+    assert page.studio.pointer is None  # Selected line: not live, nothing is tracked
+    page.cmb_source.setCurrentIndex(1)
+    page.txt_free.setText("la marea sube despacio")
+    page.load_source()
+    page.cb_reduce.setChecked(False)
+    pv.set_pointer_handler(lambda pos, pressed: (seen.append((pos, pressed)), page._on_pointer(pos, pressed)))
+    pv.seek(2600)
+    seen.clear()
+    _mouse(pv, QEvent.MouseMove, inside.x(), inside.y(), Qt.NoButton)
+    pos, pressed = seen[-1]
+    assert pressed is False and 0 <= pos[0] <= pv._surface.width() and 0 <= pos[1] <= pv._surface.height()
+    _mouse(pv, QEvent.MouseMove, box.left() - 5, inside.y(), Qt.NoButton)
+    assert seen[-1][0] is None  # outside the frame
+    grabbed = None
+    for fx in (0.15, 0.3, 0.45, 0.6, 0.75, 0.9):
+        for fy in (0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6):
+            x, y = box.left() + box.width() * fx, box.top() + box.height() * fy
+            _mouse(pv, QEvent.MouseButtonPress, x, y)
+            pv.seek(2600)
+            grabbed = next((g.sim for g in pv.scene._kin._groups.values() if g.sim.drag >= 0), None) if pv.scene._kin else None
+            if grabbed is not None:
+                break
+            _mouse(pv, QEvent.MouseButtonRelease, x, y, Qt.NoButton)
+        if grabbed is not None:
+            break
+    assert grabbed is not None and page.studio.pressed
+    i = grabbed.drag
+    _mouse(pv, QEvent.MouseMove, x + 25, y + 18)
+    for t in (2650, 2700):
+        pv.seek(t)
+    assert grabbed.drag == i and abs(float(grabbed.y[i]) - float(grabbed.hy[i])) > 0.05
+    _mouse(pv, QEvent.MouseButtonRelease, x + 25, y + 18, Qt.NoButton)
+    pv.seek(2750)
+    assert grabbed.drag == -1 and not page.studio.pressed
+    pv.leaveEvent(QEvent(QEvent.Leave))
+    assert seen[-1] == (None, False)

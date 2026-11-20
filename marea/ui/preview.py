@@ -128,6 +128,7 @@ class PreviewWidget(QWidget):
         self._ui_slow, self._win_t0 = 0, perf_counter()
         self.on_scene = None  # Oleaje studio: called with the scene after every (re)build, to re-apply its preview-only flags
         self._on_pointer = None  # Oleaje studio: called with (surface px or None, button down)
+        self.loop_playback = True  # False (Oleaje's Loop switch): playback stops at the end of the range instead of wrapping
         QShortcut(QKeySequence("F3"), self, activated=self.toggle_debug)
         self._timer = QTimer(self, interval=TICK_MS, timerType=Qt.PreciseTimer)
         self._timer.timeout.connect(self._tick)
@@ -539,7 +540,7 @@ class PreviewWidget(QWidget):
         audio_ms = self._audio.current_song_ms() if self.playing else None
         if audio_ms is not None:
             if audio_ms >= self._range[1] - 1.0:
-                self.seek(0)
+                self._end_of_range()
                 return
             sim_ms = e.t * 1000.0
             steps = 0
@@ -576,13 +577,20 @@ class PreviewWidget(QWidget):
         if self.playing and self._lag0 is None:
             self._lag0 = (perf_counter(), e.t - steps * DT)
         if self.playing and e.t * 1000 >= self._range[1]:
-            self.seek(0)  # el clip se repite
+            self._end_of_range()  # el clip se repite
             return
         self._settle = SETTLE_MS if self.playing else self._settle - steps * DT * 1000
         self._draw()
         self.position.emit(e.t * 1000 - self._range[0], self.duration)
         if not self.playing and (self._settle <= 0 or e.is_settled()):
             self._timer.stop()
+
+    def _end_of_range(self):
+        if self.loop_playback:
+            self.seek(0)
+            return
+        self.set_playing(False)
+        self.position.emit(self.duration, self.duration)
 
     def _tick_loop(self):
         if not self.playing:

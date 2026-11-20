@@ -1069,7 +1069,8 @@
       "inherit": "Inherit",
       "noSong": "Open a song in the editor to assign presets to its lines and words.",
       "lineHint": "A preset on a line moves all its words; a preset on a single word wins over the line's."
-    }
+    },
+    "loop": "Loop"
   },
   "palette": {
     "groupAction": "Action",

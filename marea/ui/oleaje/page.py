@@ -146,14 +146,17 @@ class OleajePage(QWidget):
         self.txt_free = QLineEdit("")
         lang.bind(self.txt_free, "oleaje.freePlaceholder", "setPlaceholderText")
         self.txt_free.setMaxLength(120)
-        self.cb_anchors, self.cb_reduce = QCheckBox(), QCheckBox()
+        self.cb_anchors, self.cb_reduce, self.cb_loop = QCheckBox(), QCheckBox(), QCheckBox()
+        lang.bind(self.cb_loop, "oleaje.loop")
         lang.bind(self.cb_anchors, "oleaje.anchors")
         lang.bind(self.cb_reduce, "oleaje.reducedMotion")
         self.cb_reduce.setChecked(self.reduce)
+        self.cb_loop.setChecked(self.settings.value("oleaje/loop", True, type=bool))
+        self.preview.loop_playback = self.cb_loop.isChecked()
         self.hint = QLabel()
         self.hint.setObjectName("Caption")
         self.hint.setWordWrap(True)
-        self.btn_play = make_button("", "Ghost", lambda: self.preview.set_playing(not self.preview.playing))
+        self.btn_play = make_button("", "Ghost", self.toggle_play)
         lang.bind(self.btn_play, "oleaje.pause")
         self.scrub = QSlider(Qt.Horizontal)
         self.scrub.setRange(0, STEPS)
@@ -165,6 +168,7 @@ class OleajePage(QWidget):
         self.cmb_cursor.currentIndexChanged.connect(lambda _=0: self._flags())
         self.cb_anchors.toggled.connect(lambda _: self._flags())
         self.cb_reduce.toggled.connect(self._set_reduce)
+        self.cb_loop.toggled.connect(self._set_loop)
         self.scrub.valueChanged.connect(lambda v: self.preview.seek(v / STEPS * self.preview.duration))
 
         lay = QVBoxLayout()
@@ -180,7 +184,7 @@ class OleajePage(QWidget):
         transport.addWidget(self.lbl_time)
         lay.addLayout(transport)
         opts = QHBoxLayout()
-        for w in (self.cb_anchors, self.cb_reduce, self.cmb_cursor):
+        for w in (self.cb_loop, self.cb_anchors, self.cb_reduce, self.cmb_cursor):
             opts.addWidget(w)
         opts.addStretch(1)
         lay.addLayout(opts)
@@ -256,6 +260,16 @@ class OleajePage(QWidget):
     def _on_pointer(self, pos, pressed: bool):
         if self.studio.live:
             self.studio.pointer, self.studio.pressed = pos, pressed and pos is not None
+
+    def toggle_play(self):
+        pv = self.preview
+        if not pv.playing and self.scrub.value() >= STEPS:  # stopped at the end (Loop off): play again from the start
+            pv.seek(0)
+        pv.set_playing(not pv.playing)
+
+    def _set_loop(self, on: bool):
+        self.preview.loop_playback = on
+        self.settings.setValue("oleaje/loop", on)
 
     def _set_reduce(self, on: bool):
         self.reduce = on
