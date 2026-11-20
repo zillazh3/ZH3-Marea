@@ -340,6 +340,13 @@ Experimental features → Semantic per-word effects**.
 - **Customizable (optional):** if you want to add words, rules or per-song tweaks without recompiling, see [`docs/wordfx.md`](docs/wordfx.md) (Spanish); your
   changes reload on their own in the preview when you save.
 
+### Cinematic · Emotional moments
+
+In the Editor's **Cinematic** tab, *Emotional moments* gives the strongest lines of a song a long, slow swell (camera push-in, focus pull, emotion colour
+grade, letterbox, a breath beat before the key word on peaks) instead of a quick effect. Intensity, frequency and minimum length are settings; right-click
+a verse to force or silence a moment. In an Album each song gets its own moments and a track change never cuts one. How it chooses, every tunable and how to
+calibrate it with `tools/moments_report.py`: [`docs/cinematic-moments.md`](docs/cinematic-moments.md).
+
 The effects depend on the language of the **lyrics**, not on the interface language: Spanish and English lyrics work the same in either UI.
 
 ## 🌐 Localization

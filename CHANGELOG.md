@@ -5,6 +5,41 @@ All notable changes to ZH3 Marea are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Version 0.1.3 was an internal milestone that was never released; its work ships as part of 0.2.0.
 
+## [Unreleased]
+
+### Added
+
+- **Cinematic · Emotional moments:** a new lyric-driven layer that works on any background (cover, own video or memories). It scores every line
+  (emotion, audio energy, chorus and the last line of a repeated block, held notes, climax position, instrumental break after it) and picks few,
+  long moments in three tiers (soft / medium / peak, with 1–3 peaks per clip). Each one follows an **anticipation → attack → sustain → release**
+  envelope (≈1.2 s, 1.3 s, until the phrase ends, 2–2.5 s; always at least 6 s before the release starts, close lines merge, a cooldown separates
+  moments, and start/end snap to bars when the audio has a beat grid). During a moment: a slow camera push-in on the background and the lyrics,
+  focus pull on the sung line, the emotion colour grade with vignette, slow-motion background, letterbox bars (kept clear of the header, lyrics and
+  watermark in 9:16, 16:9 and 1:1) and a glow that breathes with the vocal energy. Settings in the Cinematic tab (intensity, frequency, minimum
+  length, letterbox / slow motion / grade). Everything is a pure function of song time, so preview and export match frame for frame. In an Album, a
+  moment is always released before a track change and the shared background never jumps. Tunables live in `marea/model/moments.py::MomentTuning`.
+- **Emotional moments, second pass:** peak moments get a **breath beat** (the background all but stops and the glow hushes for ~0.45 s, then the key
+  word lands with a bloom spike), **held notes** keep their glow alive after the word ends (as long as the voice stays strong when there is audio),
+  the sung line's words spread a little, and peaks add faint **light leaks** in the emotion colour. **Manual marking:** right-click a verse to force a
+  moment there, silence it, or go back to automatic (a dot on the verse shows it; marks are saved with the project and honoured by the Album).
+  A **moments timeline** overlay (Cinematic tab, preview only) draws every moment, tier and envelope under the preview for tuning.
+- **Emotional moments, third pass:** the plan is made **per exported clip**: it is rebuilt when the verse selection or the loop changes and every
+  envelope (anticipation to release) lies inside the clip, so a clip never starts or ends in the middle of a moment (and the 1–3 peak quota is per
+  clip). In an **Album**, every song's audio is analysed once before the preview or export, so moments snap to bars and held notes follow the voice
+  there too; a track that cannot be decoded falls back to lyrics only. The album preview now uses the export's transition length. New calibration tool
+  `tools/moments_report.py` (moments table, per-line signals and why a line did or did not trigger, PNG timeline) and the guide
+  [`docs/cinematic-moments.md`](docs/cinematic-moments.md) with every tunable and what to change first.
+- **Emotional moments, fourth pass:** **Corrientes** can carry the moments settings (a new *Cinematic moments* section; marks stay with the song, old
+  files and the bundled looks change nothing), **loop clips** can have moments (seamless: every envelope is 0 at both ends; no background slow motion in
+  a loop) and **peak** moments add soft **particles** (slow embers in the emotion colour behind the lyrics, a pure function of song time).
+- **Emotional moments, fifth pass:** moments honour **Reduced motion** (no push-ins, slow motion, spacing, leaks or particles; colour, light and bars stay).
+  Editor shortcuts: hover a verse to see **why** it did or did not get a moment, **previous / next moment** buttons, and **Subtle / Balanced / Dramatic**
+  presets for intensity and frequency. New tests cover moments over a video background, the no-allocation rule of the moment layer and reduced motion.
+- **Emotional moments, sixth pass:** projects and albums saved **before** the moments existed open with them **off** (turn them on in the Cinematic tab), simultaneous
+  duet lines can be marked apart, the Album has its own **Reduced motion** option in the video dialog, the four bundled Corrientes carry moments settings
+  (Pleamar bolder, Niebla calmer, Abisal deeper) and a GPU parity test runs when the machine has OpenGL 3.3. **More musical:** two new scoring signals (a line that
+  breaks a silence, a line before a build-up) and the glow now breathes with the song's loudness without the word-effects plan, also in Albums.
+
 ## [0.2.3] - 2026-11-19
 
 ### Added
