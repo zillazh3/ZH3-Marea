@@ -1099,8 +1099,8 @@
       "alignNote": "Aligns lyrics with the audio (word, syllable and approximate vowel) and lets you review them before exporting a NEW TTML: your original file is never modified. It uses the GPU and, when installed, downloads several GB. It shows up as “Sync with audio” in the Editor menu.",
       "wordfx": "Semantic per-word effects",
       "wordfxNote": "Individual words in the lyrics react to their meaning and emotion (time, loss, love…), only within the word. You see it in the preview and in the export. The category library is editable: docs/wordfx.md.",
-      "kinetic": "Kinetic typography",
-      "kineticNote": "Words move letter by letter in time with the lyrics: they scatter, fall, stretch or float. Needs the semantic word effects above. You see it in the preview and in the export.",
+      "kinetic": "Kinetic typography (experimental)",
+      "kineticNote": "Words move letter by letter in time with the lyrics: they scatter, fall, stretch or float. Needs the semantic word effects above. Unlocks the Oleaje studio in the sidebar. You see it in the preview and in the export.",
       "loopNote": "Adds a seamless loop switch to the Editor for exports of selected verses."
     },
     "export": {
