@@ -321,7 +321,8 @@
         "kryptonita",
         "tentación",
         "amaretto",
-        "vena"
+        "vena",
+        "pulso"
       ],
       "en": [
         "love",
@@ -388,7 +389,8 @@
         "kryptonite",
         "temptation",
         "amaretto",
-        "vein"
+        "vein",
+        "pulse"
       ]
     },
     "vector": {
@@ -640,7 +642,8 @@
         "oleaje",
         "desbordamiento",
         "espiral",
-        "kryptonita"
+        "kryptonita",
+        "tenso"
       ],
       "en": [
         "drown",
@@ -904,7 +907,8 @@
         "suspirar",
         "evocación",
         "magnetismo",
-        "sirena"
+        "sirena",
+        "estirar"
       ],
       "en": [
         "miss",
@@ -958,7 +962,8 @@
         "long for",
         "evocation",
         "magnetism",
-        "siren"
+        "siren",
+        "stretch"
       ]
     },
     "vector": {
@@ -1040,7 +1045,8 @@
         "reminiscencia",
         "bucle",
         "pacto",
-        "añoranza"
+        "añoranza",
+        "resonar"
       ],
       "en": [
         "memory",
@@ -1093,7 +1099,8 @@
         "evocation",
         "permanence",
         "reminiscence",
-        "pact"
+        "pact",
+        "resonate"
       ]
     },
     "vector": {
@@ -1927,7 +1934,10 @@
         "estallar",
         "desgarrar",
         "rebeldía",
-        "cólera"
+        "cólera",
+        "golpe",
+        "golpear",
+        "choque"
       ],
       "en": [
         "war",
@@ -1999,7 +2009,10 @@
         "erupt",
         "tear apart",
         "defiance",
-        "wrath"
+        "wrath",
+        "punch",
+        "crash",
+        "bang"
       ]
     },
     "vector": {
