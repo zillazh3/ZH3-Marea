@@ -54,7 +54,7 @@ def test_partial_apply_only_touches_checked_sections(win):
     pc = pick(e, "Abisal")
     for sec, cb in pc.cb_sections.items():
         cb.setChecked(sec == "fondo")
-    assert pc.btn_apply.text() == "Aplicar (1/5)"  # el estado parcial queda visible aunque las casillas vivan en el menú ⋯
+    assert pc.btn_apply.text() == "Aplicar (1/6)"  # el estado parcial queda visible aunque las casillas vivan en el menú ⋯
     before = e.style.glow_rgb
     pc.apply_selected()
     assert e.style.bg_veil == pytest.approx(0.5) and e.style.glow_rgb == before and e.sl_fx.value() == 100
@@ -177,3 +177,30 @@ def test_variants_cancelled_dialog_enqueues_nothing(win, captured, monkeypatch):
     e._hooks.list.item(0).setSelected(True)
     e._hooks.enqueue_variants()
     assert captured == []
+
+
+def test_a_corriente_brings_its_moments_settings_but_never_the_songs_marks(win, captured, monkeypatch):
+    from marea.presets.schema import apply, capture
+    e = win.editor
+    e.project.cinematic.enabled = True
+    e.project.cinematic.moments.marks = {int(e.project.lyrics.lines[3].start): "on"}
+    e.project.cinematic.moments.frequency = "rare"
+    pc = e._presets
+    raw = capture(*e.look())
+    raw["cinematica"].update(mom_frequency="frequent", mom_intensity=0.9, mom_grade=False)
+    info = pc.store.save("Dramatica", raw)
+    # an export variant uses the Corriente's moments on a copy; the project keeps its own
+    job = e.build_job(0, e._full_end_ms(), full=True, look_preset=info)
+    mine = e.build_job(0, e._full_end_ms(), full=True)
+    assert job.cinematic.moments.frequency == "frequent" and job.cinematic.moments.intensity == pytest.approx(0.9)
+    assert not job.moments.grade and mine.moments.grade
+    assert len(job.moments.moments) >= len(mine.moments.moments)
+    assert job.cinematic.moments.marks == e.project.cinematic.moments.marks  # the song's marks stay
+    assert e.project.cinematic.moments.frequency == "rare"
+    # applying it in the editor changes the project's settings and the controls, and keeps the marks
+    marks = dict(e.project.cinematic.moments.marks)
+    e.set_look(*apply(info.preset, *e.look()))
+    ms = e.project.cinematic.moments
+    assert (ms.frequency, ms.grade) == ("frequent", False) and ms.marks == marks
+    assert e.cmb_mom_freq.currentData() == "frequent" and not e.cb_mom_grade.isChecked()
+    assert e.preview._moments is not None and not e.preview._moments.grade

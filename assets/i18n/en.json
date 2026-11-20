@@ -82,6 +82,8 @@
       "mov": "MOV · PCM (lossless)",
       "mp4": "MP4 · AAC 320 kbps",
       "queued": "Added to the export queue: {name}",
+      "reduceMotion": "Reduced motion",
+      "reduceMotionTip": "No camera pushes, slow motion, embers or word effects that move; colour and light stay.",
       "saveTitle": "Save the album video",
       "title": "Export the album video",
       "transition": "Transition between songs (seconds)",
@@ -192,6 +194,60 @@
     "importVideo": "Import video…",
     "infoMissing": " · not found",
     "infoTrim": " · start +{time}",
+    "moments": {
+      "enable": "Emotional moments",
+      "enableTip": "Slow, deep moments on the strongest lines: camera push-in, focus on the sung line, colour grade and letterbox. They work on any background.",
+      "freq": {
+        "balanced": "Balanced",
+        "frequent": "Frequent",
+        "rare": "Rare"
+      },
+      "frequency": "Frequency",
+      "grade": "Colour grade",
+      "intensity": "Intensity",
+      "intensityTip": "Subtle on the left, dramatic on the right",
+      "letterbox": "Letterbox bars",
+      "mark": {
+        "auto": "Automatic",
+        "force": "Force a cinematic moment here",
+        "mute": "No cinematic moment here"
+      },
+      "minDuration": "Minimum length",
+      "minDurationTip": "Every moment holds at least this long before it slowly releases",
+      "nextTip": "Next emotional moment",
+      "preset": {
+        "balanced": "Balanced",
+        "dramatic": "Dramatic",
+        "subtle": "Subtle"
+      },
+      "prevTip": "Previous emotional moment",
+      "signal": {
+        "break": "break after",
+        "build": "build-up",
+        "chorus": "chorus",
+        "climax": "climax",
+        "emotion": "emotion",
+        "energy": "energy",
+        "held": "held note",
+        "silence": "after a silence"
+      },
+      "timeDilation": "Slow-motion background",
+      "timeline": "Show moments timeline (preview only)",
+      "timelineTip": "Draws every moment, its tier and envelope under the preview. Right-click a verse to force or silence a moment.",
+      "why": {
+        "belowMinScore": "too weak for a moment",
+        "belowPriority": "another line was chosen instead",
+        "cooldown": "too close to another moment",
+        "coverage": "moments already fill enough of this clip",
+        "covered": "inside a moment",
+        "line": "Moment score {score}: {reason}",
+        "muted": "silenced by you",
+        "noRoomStart": "no room for the build-up in this clip",
+        "tooShort": "not enough room left in this clip",
+        "top": "Strongest: {signals}",
+        "trigger": "starts a moment here"
+      }
+    },
     "noMoments": "I didn't find any clear moments in this song. You can add one manually with “+ Moment”.",
     "noVideo": "No video loaded. The video's audio is always left out.",
     "opacity": "Opacity",
@@ -905,6 +961,7 @@
   },
   "presets": {
     "section": {
+      "cinematica": "Cinematic moments",
       "color": "Color",
       "efectos": "Effects",
       "fondo": "Background",
@@ -943,6 +1000,7 @@
     "saved": "Corriente “{name}” saved.",
     "section": {
       "background": "Background",
+      "cinematic": "Cinematic moments",
       "color": "Color",
       "effects": "Effects",
       "typography": "Typography",

@@ -255,3 +255,39 @@ def test_render_thumb_writes_a_png_of_the_thumb_size(tmp_path):
     data = path.read_bytes()
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
     assert int.from_bytes(data[16:20], "big") == THUMB_SIZE[0] and int.from_bytes(data[20:24], "big") == THUMB_SIZE[1]
+
+
+# ---- the cinematic moments settings travel with a Corriente (the song's marks never do)
+MOM_KEYS = ("mom_enabled", "mom_intensity", "mom_frequency", "mom_min_duration_s", "mom_letterbox", "mom_time_dilation", "mom_grade")
+
+
+def test_moments_settings_are_their_own_section_and_round_trip():
+    assert {k for k, v in FIELDS.items() if v[0] == "cinematica"} == set(MOM_KEYS)
+    look = non_default_look()
+    fx = target(look, "fx")
+    assert (fx.mom_frequency, fx.mom_enabled) != ("balanced", True)
+    out = apply(validate(json.loads(json.dumps(capture(*look)))).preset, *defaults())[3]
+    assert all(getattr(out, k) == pytest.approx(getattr(fx, k)) for k in MOM_KEYS)
+    assert "marks" not in str(capture(*defaults()))
+
+
+def test_moments_values_are_clamped_and_old_presets_without_the_section_change_nothing():
+    raw = capture(*defaults())
+    raw["cinematica"].update(mom_intensity=7, mom_min_duration_s=-4, mom_frequency="always", mom_grade="yes")
+    cin = validate(raw).preset["cinematica"]
+    assert cin["mom_intensity"] == 1.0 and cin["mom_min_duration_s"] == 3.0
+    assert "mom_frequency" in cin and cin["mom_frequency"] == "balanced" and cin["mom_grade"] is True  # bad values fall back to the defaults
+    old = {k: v for k, v in capture(*defaults()).items() if k != "cinematica"}
+    fx = FxSettings(mom_intensity=0.9, mom_frequency="rare")
+    out = apply(validate(old).preset, Style(), Params(), BackgroundConfig(), fx)[3]
+    assert (out.mom_intensity, out.mom_frequency) == (0.9, "rare")  # nothing in the file about moments: the project's own stay
+    out = apply(validate(capture(*defaults())).preset, Style(), Params(), BackgroundConfig(), fx, sections=("color",))[3]
+    assert (out.mom_intensity, out.mom_frequency) == (0.9, "rare")  # another section only: untouched
+
+
+def test_an_empty_or_missing_section_does_not_change_a_presets_signature():
+    from marea.presets.store import PresetInfo
+    old = {k: v for k, v in capture(*defaults()).items() if k != "cinematica"}  # a file written before the section existed
+    loaded = validate(old).preset  # validate fills the missing section with {}
+    assert loaded["cinematica"] == {}
+    assert PresetInfo("x", None, False, loaded).signature == PresetInfo("x", None, False, old).signature  # same thumbnail as before

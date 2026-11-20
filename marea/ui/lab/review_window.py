@@ -722,7 +722,8 @@ class LabReviewWindow(QWidget):
             return
         lyrics.provider_tag = "manual"
         lyrics.manual_override = True
-        self.editor.set_project(dataclasses.replace(self._orig_project, lyrics=lyrics, audio_offset_ms=0.0))
+        self.editor.set_project(dataclasses.replace(self._orig_project, lyrics=lyrics, audio_offset_ms=0.0,
+                                                    cinematic=self.editor._cinematic_for(self._orig_project, lyrics)))
         self.notify(lang.t("lab.notify.previewLoaded"), "info")
 
     def _back(self):

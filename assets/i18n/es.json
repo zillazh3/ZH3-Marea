@@ -82,6 +82,8 @@
       "mov": "MOV · PCM (sin pérdida)",
       "mp4": "MP4 · AAC 320 kbps",
       "queued": "Añadido a la cola de exportación: {name}",
+      "reduceMotion": "Movimiento reducido",
+      "reduceMotionTip": "Sin zoom de cámara, cámara lenta, brasas ni efectos de palabra que se muevan; el color y la luz se quedan.",
       "saveTitle": "Guardar el video del álbum",
       "title": "Exportar el video del álbum",
       "transition": "Transición entre canciones (segundos)",
@@ -192,6 +194,60 @@
     "importVideo": "Importar video…",
     "infoMissing": " · no encontrado",
     "infoTrim": " · inicio +{time}",
+    "moments": {
+      "enable": "Momentos emocionales",
+      "enableTip": "Momentos lentos y profundos en las líneas más fuertes: acercamiento de cámara, foco en la línea cantada, gradación de color y barras de cine. Funcionan sobre cualquier fondo.",
+      "freq": {
+        "balanced": "Equilibrado",
+        "frequent": "Frecuentes",
+        "rare": "Pocos"
+      },
+      "frequency": "Frecuencia",
+      "grade": "Gradación de color",
+      "intensity": "Intensidad",
+      "intensityTip": "Sutil a la izquierda, dramático a la derecha",
+      "letterbox": "Barras de cine",
+      "mark": {
+        "auto": "Automático",
+        "force": "Forzar un momento cinemático aquí",
+        "mute": "Sin momento cinemático aquí"
+      },
+      "minDuration": "Duración mínima",
+      "minDurationTip": "Cada momento se sostiene al menos este tiempo antes de soltarse despacio",
+      "nextTip": "Momento emocional siguiente",
+      "preset": {
+        "balanced": "Equilibrado",
+        "dramatic": "Dramático",
+        "subtle": "Sutil"
+      },
+      "prevTip": "Momento emocional anterior",
+      "signal": {
+        "break": "pausa después",
+        "build": "crescendo",
+        "chorus": "coro",
+        "climax": "clímax",
+        "emotion": "emoción",
+        "energy": "energía",
+        "held": "nota sostenida",
+        "silence": "tras un silencio"
+      },
+      "timeDilation": "Fondo en cámara lenta",
+      "timeline": "Mostrar línea de tiempo de momentos (solo vista previa)",
+      "timelineTip": "Dibuja cada momento, su nivel y su envolvente bajo la vista previa. Clic derecho en un verso para forzar o silenciar un momento.",
+      "why": {
+        "belowMinScore": "muy débil para un momento",
+        "belowPriority": "se eligió otra línea en su lugar",
+        "cooldown": "muy cerca de otro momento",
+        "coverage": "los momentos ya cubren bastante de este clip",
+        "covered": "dentro de un momento",
+        "line": "Puntaje de momento {score}: {reason}",
+        "muted": "silenciado por ti",
+        "noRoomStart": "no hay espacio para la preparación en este clip",
+        "tooShort": "no queda espacio suficiente en este clip",
+        "top": "Lo más fuerte: {signals}",
+        "trigger": "aquí empieza un momento"
+      }
+    },
     "noMoments": "No encontré momentos claros en esta canción. Puedes añadir uno manual con «+ Momento».",
     "noVideo": "Ningún video cargado. El audio del video se excluye siempre.",
     "opacity": "Opacidad",
@@ -905,6 +961,7 @@
   },
   "presets": {
     "section": {
+      "cinematica": "Momentos cinemáticos",
       "color": "Color",
       "efectos": "Efectos",
       "fondo": "Fondo",
@@ -943,6 +1000,7 @@
     "saved": "Corriente «{name}» guardada.",
     "section": {
       "background": "Fondo",
+      "cinematic": "Momentos cinemáticos",
       "color": "Color",
       "effects": "Efectos",
       "typography": "Tipografía",

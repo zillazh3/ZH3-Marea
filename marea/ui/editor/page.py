@@ -5,8 +5,8 @@ import sys
 from dataclasses import asdict, fields, replace
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, QSettings, QSize, Qt, Signal
-from PySide6.QtGui import QPainter
+from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, Signal
+from PySide6.QtGui import QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -38,6 +38,7 @@ from marea.export.job import PRESETS, TAIL_MS, ExportJob, clip_name, clip_range
 from marea.export.queue import AudioSpec, ExportQueue, QueueItem
 from marea.model.background import BackgroundConfig
 from marea.model.lyrics import SOURCE_LRCLIB, SOURCE_MANUAL, SOURCE_SPICY, SOURCE_UNKNOWN
+from marea.model.moments import MomentSettings, remap_marks
 from marea.paths import default_output_dir
 from marea.presets import schema as preset_schema
 from marea.project import ClipProject, ProjectError, load_cover, load_project_file, project_from_ttml, save_project
@@ -115,8 +116,17 @@ class VerseDelegate(QStyledItemDelegate):
         f.setPixelSize(theme.FONT_SIZES["sm"])
         p.setFont(f)
         p.setPen(theme.qc(t.text if inside else t.text_muted))
-        text = p.fontMetrics().elidedText(index.data(Qt.DisplayRole), Qt.ElideRight, int(r.width() - 52))
-        p.drawText(QRectF(r.left() + 46, r.top(), r.width() - 52, r.height()), Qt.AlignVCenter | Qt.AlignLeft, text)
+        mark = e._cinematic.mark_of(row)  # a cinematic moment forced (filled dot) or silenced (ring) on this verse
+        room = 52 + (16 if mark else 0)
+        text = p.fontMetrics().elidedText(index.data(Qt.DisplayRole), Qt.ElideRight, int(r.width() - room))
+        p.drawText(QRectF(r.left() + 46, r.top(), r.width() - room, r.height()), Qt.AlignVCenter | Qt.AlignLeft, text)
+        if mark:
+            c, cx, cy = theme.qc(t.accent_icon if mark == "on" else t.text_faint), r.right() - 12, r.center().y()
+            p.setPen(QPen(c, 1.5))
+            p.setBrush(c if mark == "on" else Qt.NoBrush)
+            p.drawEllipse(QPointF(cx, cy), 3.5, 3.5)
+            if mark == "off":
+                p.drawLine(QPointF(cx - 4.5, cy + 4.5), QPointF(cx + 4.5, cy - 4.5))
         p.restore()
 
 
@@ -137,6 +147,7 @@ class EditorPage(QWidget):
         self.first = self.last = self._anchor = 0
         self._scrubbing = False
         self._last_time_text = ""
+        self._pos_ms = 0.0  # last preview position (clip-relative ms): where "next moment" starts from
 
         self.hook_hover: tuple[int, int] | None = None  # rango de versos resaltado por una sugerencia de Anzuelo
         self._presets = PresetsController(self)
@@ -526,7 +537,10 @@ class EditorPage(QWidget):
     def look(self):
         """(style, params, fondo, fx) actuales, copiados: lo que una Corriente captura, compara y modifica."""
         bg = copy.copy(self.project.background) if self.project else BackgroundConfig()
-        return replace(self.style), replace(self.params), bg, preset_schema.FxSettings(self.sl_fx.value() / 100, self.cb_fxbg.isChecked())
+        ms = self.project.cinematic.moments if self.project else MomentSettings()
+        fx = preset_schema.FxSettings(self.sl_fx.value() / 100, self.cb_fxbg.isChecked(), ms.enabled, ms.intensity, ms.frequency,
+                                      ms.min_duration_s, ms.letterbox, ms.time_dilation, ms.grade)
+        return replace(self.style), replace(self.params), bg, fx
 
     def set_look(self, style: Style, params: Params, bg: BackgroundConfig, fx, rebuild: bool = True):
         """Vuelca un look en los objetos y controles del editor. Los objetos se actualizan en sitio: la preview los comparte."""
@@ -554,6 +568,7 @@ class EditorPage(QWidget):
             self.ed_wm.setText(style.wm_text)
         if self.project:
             self.project.background = bg.clamped()
+            self._cinematic.apply_look(fx)
         self._bgctl.refresh()
         if rebuild:
             self._wordfx_sync(rebuild=False)
@@ -679,9 +694,11 @@ class EditorPage(QWidget):
             sound = spec is not None and self.mode == "song" and self.cmb_source.currentData() == "local"
             watermark = self.settings.value("export/alpha_watermark", True, type=bool)
             self.preview.configure_range(self._clip_range(), spec, sound, target, watermark, seek=seek)
+            self._cinematic.sync_moments()  # the moments are planned inside the clip: a new range means a new plan
 
     # ---------------- preview ----------------
     def _on_position(self, ms: float, total: float):
+        self._pos_ms = ms
         text = f"{fmt_ms(ms)} / {fmt_ms(total)}"
         if text != self._last_time_text:
             self._last_time_text = text
@@ -852,12 +869,19 @@ class EditorPage(QWidget):
         dur = round(len(p.audio_samples) / local.RATE * 1000) if p.audio_samples is not None else 0
         return Track("", p.title, [p.artist] if p.artist else [], p.album, dur, None, provider="manual")
 
+    @staticmethod
+    def _cinematic_for(project, lyrics):
+        """The project's cinematic settings for new lyrics: a copy whose moment marks follow the lines whose text survived."""
+        cin = copy.deepcopy(project.cinematic)
+        cin.moments.marks = remap_marks(project.lyrics, lyrics, cin.moments.marks)
+        return cin
+
     def _apply_new_lyrics(self, lyrics):
         p = self.project
         if not p:
             return
         # Preserve audio file, decoded samples, and manual audio_offset_ms.
-        self.set_project(replace(p, lyrics=lyrics, source=None))
+        self.set_project(replace(p, lyrics=lyrics, source=None, cinematic=self._cinematic_for(p, lyrics)))
 
     def _retry_lyrics(self, provider: str = "auto"):
         if not (self.project and self.services) or not self._confirm_manual_overwrite():
@@ -1008,7 +1032,8 @@ class EditorPage(QWidget):
         except (ValueError, OSError) as e:
             self.notify(lang.t("editor.lyricsOpenFailed", error=e), "error")
             return
-        self.set_project(replace(self.project, lyrics=lyrics, source=Path(path), audio_offset_ms=0.0))
+        self.set_project(replace(self.project, lyrics=lyrics, source=Path(path), audio_offset_ms=0.0,
+                                 cinematic=self._cinematic_for(self.project, lyrics)))
 
     def _sync_auto_opening_trim(self):
         self._cinematic.sync_auto_opening_trim()
@@ -1113,9 +1138,11 @@ class EditorPage(QWidget):
         style, params, background, fx = self.look()
         background = copy.deepcopy(background)
         plan = self._fx_plan
+        moments_settings = None  # the project's own, unless a Corriente brings its own
         if look_preset is not None:
             style, params, background, fx = preset_schema.apply(look_preset.preset, style, params, background, fx)
             plan = self._wordfx.plan_for(fx.fx_intensity, fx.adapt_bg)
+            moments_settings = self._cinematic.settings_from_look(fx)
         if target in ALPHA_TARGETS:
             background.source = "transparent"
             if not self.settings.value("export/alpha_watermark", True, type=bool):
@@ -1123,6 +1150,9 @@ class EditorPage(QWidget):
         elif background.transparent:
             background.source = "cover"
             self.notify(lang.t("editor.transparentIgnored"), "info")
+        cinematic = copy.deepcopy(self.project.cinematic)
+        if moments_settings is not None and cinematic is not None:
+            cinematic.moments = moments_settings
         first, last = (self.first if first is None else first), (self.last if last is None else last)
         loop = self._loops.spec(start_ms, end_ms, first, last, full=full)
         name = clip_name(self.project.artist, self.project.title, *((None, None) if full else (first, last)), target=target,
@@ -1144,9 +1174,10 @@ class EditorPage(QWidget):
             style=style,
             background=background,
             target=target,
-            cinematic=copy.copy(self.project.cinematic) if self.project.cinematic is None else copy.deepcopy(self.project.cinematic),
+            cinematic=cinematic,
             wordfx=plan,
             loop=loop,
+            moments=self._cinematic.moments_for_range(*((loop.start_ms, loop.end_ms) if loop is not None else (start_ms, end_ms)), moments_settings),
         )
 
     def enqueue_range(self, first: int, last: int, start_ms: float, end_ms: float, look_preset=None) -> QueueItem | None:

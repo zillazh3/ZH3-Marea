@@ -44,6 +44,15 @@
     "vib": true,
     "emph": true
   },
+  "cinematica": {
+    "mom_enabled": true,
+    "mom_intensity": 0.75,
+    "mom_frequency": "frequent",
+    "mom_min_duration_s": 6.0,
+    "mom_letterbox": true,
+    "mom_time_dilation": true,
+    "mom_grade": true
+  },
   "marca_de_agua": {
     "wm_alpha": 0.4
   }

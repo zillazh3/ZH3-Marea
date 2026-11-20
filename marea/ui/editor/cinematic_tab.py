@@ -2,20 +2,26 @@
 import copy
 from pathlib import Path
 
+from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
     QListWidget,
+    QMenu,
     QVBoxLayout,
     QWidget,
 )
 
 from marea.async_util import run_async
 from marea.audio import local
+from marea.audio.analysis import analyze_audio, cached_audio_analysis
+from marea.model.moments import MARKS, MomentSettings, build_moments, mark_keys, score_lines
 from marea.model.cinematic import (
     DEFAULT_INTERVAL_MS,
     MIN_INTERVAL_MS,
@@ -31,6 +37,37 @@ from marea.ui.editor.style_tab import form_row
 from marea.ui.widgets import CoalescedAction, SliderRow, blocked_signals, fmt_ms, make_button, scrollable
 
 VIDEO_FILTER = "cinematic.videoFilter"  # i18n key
+
+
+class _VerseMenuFilter(QObject):
+    """Right-click on a verse opens the moment-marking menu. The press and release are consumed so the list never sees a click (that
+    would move the clip range)."""
+
+    def __init__(self, controller, view):
+        super().__init__(view)
+        self._c, self._view = controller, view
+
+    def eventFilter(self, obj, ev):
+        if ev.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease) and ev.button() == Qt.RightButton:
+            if ev.type() == QEvent.MouseButtonRelease:
+                row = self._view.indexAt(ev.position().toPoint()).row()
+                if row >= 0:
+                    self._c.show_mark_menu(row, ev.globalPosition().toPoint())
+            return True
+        return False
+
+
+INTENSITY_PRESETS = {"subtle": (0.25, "rare"), "balanced": (0.5, "balanced"), "dramatic": (0.85, "frequent")}  # key -> (intensity, frequency)
+PRESET_KEYS = {"subtle": "cinematic.moments.preset.subtle", "balanced": "cinematic.moments.preset.balanced",
+               "dramatic": "cinematic.moments.preset.dramatic"}
+# literal keys (tools/check_i18n.py rejects keys built at runtime): why a line did or did not get a moment, and the signal names
+WHY_KEYS = {"trigger": "cinematic.moments.why.trigger", "covered": "cinematic.moments.why.covered", "muted": "cinematic.moments.why.muted",
+            "below_min_score": "cinematic.moments.why.belowMinScore", "no_room_start": "cinematic.moments.why.noRoomStart",
+            "too_short_after_limit": "cinematic.moments.why.tooShort", "cooldown": "cinematic.moments.why.cooldown",
+            "coverage": "cinematic.moments.why.coverage", "below_priority": "cinematic.moments.why.belowPriority"}
+SIGNAL_KEYS = {"emotion": "cinematic.moments.signal.emotion", "energy": "cinematic.moments.signal.energy", "chorus": "cinematic.moments.signal.chorus",
+               "held": "cinematic.moments.signal.held", "climax": "cinematic.moments.signal.climax", "break": "cinematic.moments.signal.break",
+               "silence": "cinematic.moments.signal.silence", "build": "cinematic.moments.signal.build"}
 
 
 def _dspin(lo: float, hi: float, val: float, step: float = 0.2) -> QDoubleSpinBox:
@@ -50,6 +87,14 @@ class CinematicController:
         self.editor = editor
         self._video_busy = False
         self._suggest_gen = 0
+        self._mom_key = None  # what the cached moments plan was built from
+        self._mom_plan = None
+        self._mom_scores = None  # (key, scores, signals of every line over the whole song): independent of the clip range
+        self._mom_report: list = []  # (line, reason) of the plan the preview shows: what the verse tooltips explain
+        self._mom_project = None
+        self._mom_text = None  # (lyrics, wordfx library, matches): the emotion input, matched once per lyrics
+        self._analysis_busy = False
+        self._analysis_failed: set[int] = set()  # id(samples) whose analysis raised: not retried on every edit
 
     def reset_generation(self):
         self._suggest_gen = 0
@@ -157,6 +202,62 @@ class CinematicController:
             srow.sliderReleased.connect(self.flush_treatment)
         ed._cine_sliders = tuple(sliders)
 
+        # emotional moments: slow, lyric-driven beats on any background (marea.model.moments)
+        ed.cb_moments = QCheckBox()
+        lang.bind(ed.cb_moments, "cinematic.moments.enable")
+        lang.bind(ed.cb_moments, "cinematic.moments.enableTip", "setToolTip")
+        ed.cb_moments.toggled.connect(self.moments_edited)
+        form.addRow(ed.cb_moments)
+        prow = QHBoxLayout()
+        ed.btn_mom_presets = {}
+        for key, tkey in PRESET_KEYS.items():
+            btn = make_button("", "Ghost", lambda _=False, k=key: self.preset_clicked(k))
+            btn.setCheckable(True)
+            lang.bind(btn, tkey)
+            prow.addWidget(btn)
+            ed.btn_mom_presets[key] = btn
+        ed.btn_mom_prev = make_button("", "IconBtn", lambda: self.jump_moment(-1))
+        ed.btn_mom_next = make_button("", "IconBtn", lambda: self.jump_moment(1))
+        for btn, tip in ((ed.btn_mom_prev, "cinematic.moments.prevTip"), (ed.btn_mom_next, "cinematic.moments.nextTip")):
+            lang.bind(btn, tip, "setToolTip")
+            btn.setEnabled(False)
+            prow.addWidget(btn)
+        self._jump_icons()
+        theme.signals.changed.connect(self._jump_icons)
+        lang.signals.changed.connect(self.refresh_tips)
+        form.addRow(prow)
+        mrow = SliderRow(0, 100, 50, lambda v: f"{v} %", min_label_width=42)
+        lang.bind(mrow, "cinematic.moments.intensityTip", "setToolTip")
+        ed.sl_mom_intensity = mrow.slider
+        ed.lb_mom_intensity = mrow.label
+        form_row(form, "cinematic.moments.intensity", mrow)
+        mrow.valueChanged.connect(self.moments_edited)
+        mrow.sliderReleased.connect(self.flush_moments)
+        ed.cmb_mom_freq = QComboBox()
+        lang.bind_items(ed.cmb_mom_freq, [("cinematic.moments.freq.rare", "rare"), ("cinematic.moments.freq.balanced", "balanced"),
+                                       ("cinematic.moments.freq.frequent", "frequent")])
+        ed.cmb_mom_freq.currentIndexChanged.connect(self.moments_edited)
+        form_row(form, "cinematic.moments.frequency", ed.cmb_mom_freq)
+        ed.sp_mom_min = _dspin(3, 15, 6, 0.5)
+        lang.bind(ed.sp_mom_min, "cinematic.moments.minDurationTip", "setToolTip")
+        ed.sp_mom_min.valueChanged.connect(self.moments_edited)
+        form_row(form, "cinematic.moments.minDuration", ed.sp_mom_min)
+        ed.cb_mom_letterbox, ed.cb_mom_dilation, ed.cb_mom_grade = QCheckBox(), QCheckBox(), QCheckBox()
+        for cb, key in ((ed.cb_mom_letterbox, "cinematic.moments.letterbox"), (ed.cb_mom_dilation, "cinematic.moments.timeDilation"),
+                        (ed.cb_mom_grade, "cinematic.moments.grade")):
+            lang.bind(cb, key)
+            cb.toggled.connect(self.moments_edited)
+            form.addRow(cb)
+        ed.cb_mom_timeline = QCheckBox()
+        lang.bind(ed.cb_mom_timeline, "cinematic.moments.timeline")
+        lang.bind(ed.cb_mom_timeline, "cinematic.moments.timelineTip", "setToolTip")
+        ed.cb_mom_timeline.setChecked(ed.settings.value("cinematic/momentsTimeline", False, type=bool))
+        ed.cb_mom_timeline.toggled.connect(self.timeline_toggled)
+        form.addRow(ed.cb_mom_timeline)
+        ed.preview.set_moments_timeline(ed.cb_mom_timeline.isChecked())
+        ed.list.viewport().installEventFilter(_VerseMenuFilter(self, ed.list))
+        ed._mom_timer = CoalescedAction(80, self.sync_moments, ed)
+
         lay.addLayout(form)
         lay.addStretch()
         return scrollable(inner)
@@ -253,6 +354,8 @@ class CinematicController:
             ed.sp_open_trim.setMaximum(max(0.2, max_open_s))
             ed.sp_open_trim.setValue(cfg.opening_trim_ms / 1000.0 if has_video else 0.0)
         self.sync_controls()
+        self.sync_moment_controls()
+        self.sync_moments()
 
     def sync_controls(self):
         ed = self.editor
@@ -297,6 +400,7 @@ class CinematicController:
             return
         ed.project.cinematic.enabled = on
         ed.preview.update_cinematic()
+        self.sync_moments()
 
     def choose_video(self):
         ed = self.editor
@@ -475,3 +579,262 @@ class CinematicController:
         ed = self.editor
         if ed._cine_timer.is_active():
             ed._cine_timer.flush()
+
+    # ---------------- emotional moments ----------------
+    def moments_edited(self, *_):
+        """A moments control changed: store it in the project and rebuild the plan (coalesced while the slider is held)."""
+        ed = self.editor
+        if not ed.project:
+            return
+        ed.project.cinematic.moments = MomentSettings(
+            enabled=ed.cb_moments.isChecked(),
+            intensity=ed.sl_mom_intensity.value() / 100.0,
+            frequency=ed.cmb_mom_freq.currentData() or "balanced",
+            min_duration_s=ed.sp_mom_min.value(),
+            letterbox=ed.cb_mom_letterbox.isChecked(),
+            time_dilation=ed.cb_mom_dilation.isChecked(),
+            grade=ed.cb_mom_grade.isChecked(),
+            marks=dict(ed.project.cinematic.moments.marks),  # the controls never own the marks
+        ).clamped()
+        ed.lb_mom_intensity.setText(f"{ed.sl_mom_intensity.value()} %")
+        self._mark_presets()
+        if ed.sl_mom_intensity.isSliderDown():
+            if not ed._mom_timer.is_active():
+                ed._mom_timer.schedule()
+        else:
+            self.sync_moments()
+
+    def timeline_toggled(self, on: bool):
+        ed = self.editor
+        ed.settings.setValue("cinematic/momentsTimeline", bool(on))
+        ed.preview.set_moments_timeline(on)
+
+    def mark_of(self, row: int) -> str | None:
+        """'on' (forced), 'off' (silenced) or None (automatic) for verse `row`."""
+        p = self.editor.project
+        if p is None or not 0 <= row < len(p.lyrics.lines):
+            return None
+        return p.cinematic.moments.marks.get(mark_keys(p.lyrics.lines)[row])
+
+    def set_mark(self, row: int, state: str | None):
+        ed = self.editor
+        p = ed.project
+        if p is None or not 0 <= row < len(p.lyrics.lines):
+            return
+        key = mark_keys(p.lyrics.lines)[row]
+        if state in MARKS:
+            p.cinematic.moments.marks[key] = state
+        else:
+            p.cinematic.moments.marks.pop(key, None)
+        self.sync_moments()
+        ed.list.viewport().update()
+
+    def show_mark_menu(self, row: int, global_pos):
+        ed = self.editor
+        if ed.project is None:
+            return
+        menu, group, cur = QMenu(ed), None, self.mark_of(row)
+        group = QActionGroup(menu)
+        for state, key in (("on", "cinematic.moments.mark.force"), ("off", "cinematic.moments.mark.mute"), (None, "cinematic.moments.mark.auto")):
+            act = QAction(lang.t(key), menu)
+            act.setCheckable(True)
+            act.setChecked(state == cur)
+            act.setData(state or "")
+            group.addAction(act)
+            menu.addAction(act)
+        chosen = menu.exec(global_pos)
+        if chosen is not None:
+            self.set_mark(row, chosen.data() or None)
+
+    def flush_moments(self):
+        ed = self.editor
+        if ed._mom_timer.is_active():
+            ed._mom_timer.flush()
+
+    def sync_moment_controls(self):
+        ed = self.editor
+        if not ed.project:
+            return
+        ms = ed.project.cinematic.moments
+        widgets = (ed.cb_moments, ed.sl_mom_intensity, ed.cmb_mom_freq, ed.sp_mom_min,
+                   ed.cb_mom_letterbox, ed.cb_mom_dilation, ed.cb_mom_grade)
+        for w in widgets:
+            w.blockSignals(True)
+        ed.cb_moments.setChecked(ms.enabled)
+        ed.sl_mom_intensity.setValue(round(ms.intensity * 100))
+        ed.cmb_mom_freq.setCurrentIndex(max(0, ed.cmb_mom_freq.findData(ms.frequency)))
+        ed.sp_mom_min.setValue(ms.min_duration_s)
+        ed.cb_mom_letterbox.setChecked(ms.letterbox)
+        ed.cb_mom_dilation.setChecked(ms.time_dilation)
+        ed.cb_mom_grade.setChecked(ms.grade)
+        for w in widgets:
+            w.blockSignals(False)
+        ed.lb_mom_intensity.setText(f"{ed.sl_mom_intensity.value()} %")
+        self._mark_presets()
+
+    def moments_for_range(self, start_ms: float, end_ms: float, settings: MomentSettings | None = None):
+        """The plan for one exported range (None while cinematic or its moments are off): every moment lies inside the range, and it is the
+        same plan the preview shows when it is previewing that range. `settings`: a Corriente's moments instead of the project's."""
+        return self._plan(self.editor.project, (float(start_ms), float(end_ms)), settings, wait=True)[1]
+
+    def settings_from_look(self, fx) -> MomentSettings:
+        """The project's moments settings with the look's `mom_*` values on top (its marks stay: they belong to the song)."""
+        return MomentSettings(
+            enabled=fx.mom_enabled, intensity=fx.mom_intensity, frequency=fx.mom_frequency, min_duration_s=fx.mom_min_duration_s,
+            letterbox=fx.mom_letterbox, time_dilation=fx.mom_time_dilation, grade=fx.mom_grade,
+            marks=dict(self.editor.project.cinematic.moments.marks)).clamped()
+
+    def apply_look(self, fx):
+        """A look (Corriente) was applied: store its moments settings in the project and show them."""
+        if self.editor.project is None:
+            return
+        new = self.settings_from_look(fx)
+        if new == self.editor.project.cinematic.moments:
+            return  # a look that says nothing new about moments (e.g. restoring the saved state)
+        self.editor.project.cinematic.moments = new
+        self.sync_moment_controls()
+        self.sync_moments()
+
+    def _moment_text(self, p):
+        """(wordfx library, matches) of the lyrics for the emotion score; (None, None) when the library cannot load."""
+        if self._mom_text is None or self._mom_text[0] is not p.lyrics:
+            from marea.wordfx import library
+            from marea.wordfx.matcher import match_lyrics
+            from marea.wordfx.rules import RulesError
+            try:
+                lib = library.load()
+                self._mom_text = (p.lyrics, lib, match_lyrics(p.lyrics, lib))
+            except (library.LibraryError, RulesError):
+                self._mom_text = (p.lyrics, None, None)
+        return self._mom_text[1], self._mom_text[2]
+
+    def _moment_analysis(self, p, samples, wait: bool = False):
+        """Audio analysis for the energy and the beat grid: from the cache, else computed off the UI thread and the plan rebuilt after.
+        `wait`: an export must plan with the audio the preview will have, so it analyses now (the result is cached for the preview too)."""
+        if samples is None or id(samples) in self._analysis_failed:
+            return None
+        got = cached_audio_analysis(samples, local.RATE)
+        if got is None and wait:
+            try:
+                return analyze_audio(samples, local.RATE)
+            except Exception:  # noqa: BLE001 - no audio analysis must not stop an export: its plan falls back to lyrics only
+                self._analysis_failed.add(id(samples))
+                return None
+        if got is None and not self._analysis_busy:
+            self._analysis_busy = True
+            ed = self.editor
+
+            def done(_a):
+                self._analysis_busy = False
+                if ed.project is not None:  # the project may have changed meanwhile: whichever is current asks again
+                    self.sync_moments()
+
+            def failed(_e):
+                self._analysis_busy = False
+                self._analysis_failed.add(id(samples))
+
+            pkg_attr("run_async", run_async)(lambda: analyze_audio(samples, local.RATE), done, failed)
+        return got
+
+    def _plan(self, p, rng, settings: MomentSettings | None = None, explain: bool = False, wait: bool = False):
+        """(cache key, plan) for `p` over the clip range `rng`. The scores are over the whole song and cached apart: only the cheap
+        selection reruns when the range changes."""
+        ed = self.editor
+        cfg = p.cinematic
+        ms = settings or cfg.moments
+        if not (cfg.enabled and ms.enabled):
+            return None, None
+        samples = p.audio_samples if ed.cmb_source.currentData() == "local" else None
+        analysis = self._moment_analysis(p, samples, wait)
+        offset = float(p.audio_offset_ms) if samples is not None else 0.0
+        song_ms = ed._song_duration_ms() or None
+        key = (id(p.lyrics), id(samples), analysis is not None, offset, song_ms, tuple(ms.to_dict().values()), rng)
+        if key == self._mom_key and self._mom_project is p:
+            return key, self._mom_plan
+        lib, matches = self._moment_text(p)
+        skey = (id(p.lyrics), id(analysis), offset, song_ms, id(lib))
+        if self._mom_scores is None or self._mom_scores[0] != skey:
+            signals: list = []
+            self._mom_scores = (skey, score_lines(p.lyrics, analysis, offset, lib, matches, song_ms, signals), signals)
+        report: list = []
+        plan = build_moments(p.lyrics, ms, analysis=analysis, audio_offset_ms=offset, lib=lib, matches=matches,
+                             song_ms=song_ms, range_ms=rng, scores=self._mom_scores[1], report=report)
+        if explain:  # only the plan the preview shows is explained (not an export's, which may cover another range)
+            self._mom_report = report
+        return key, plan
+
+    def sync_moments(self, push: bool = True):
+        """Rebuild the moments plan when its inputs (or the clip range) changed and hand it to the preview; cheap when nothing changed."""
+        ed = self.editor
+        p = ed.project
+        if p is None:
+            return None
+        cfg = p.cinematic
+        key = plan = None
+        if cfg.enabled and cfg.moments.enabled:
+            rng = ed._clip_range()
+            key, plan = self._plan(p, rng, explain=True)
+        self._mom_key, self._mom_plan, self._mom_project = key, plan, p
+        if push:
+            ed.preview.set_moments(plan)
+            self.refresh_tips()
+            ed.btn_mom_prev.setEnabled(bool(plan))
+            ed.btn_mom_next.setEnabled(bool(plan))
+        return plan
+
+    def refresh_tips(self):
+        """Verse tooltips: the line, and while moments are on, why it did or did not get one (score, outcome, strongest signals)."""
+        ed = self.editor
+        p = ed.project
+        if p is None:
+            return
+        on = self._mom_plan is not None or (p.cinematic.enabled and p.cinematic.moments.enabled)
+        why = dict(self._mom_report) if on and self._mom_scores is not None else {}
+        scores, signals = (self._mom_scores[1], self._mom_scores[2]) if self._mom_scores is not None else ([], [])
+        for i, line in enumerate(p.lyrics.lines):
+            item = ed.list.item(i)
+            if item is None:
+                break
+            tip = line.text
+            if i in why and i < len(scores):
+                top = sorted(((v, k) for k, v in signals[i].items() if v is not None and v >= 0.3), reverse=True)[:2]
+                tip += "\n" + lang.t("cinematic.moments.why.line", score=f"{scores[i]:.2f}", reason=lang.t(WHY_KEYS.get(why[i], WHY_KEYS["below_priority"])))
+                if top:
+                    tip += "\n" + lang.t("cinematic.moments.why.top", signals=", ".join(f"{lang.t(SIGNAL_KEYS[k])} {v:.2f}" for v, k in top))
+            item.setToolTip(tip)
+
+    def _jump_icons(self):
+        ed = self.editor
+        ed.btn_mom_prev.setIcon(theme.icon("skip-back", theme.current.text, 16))
+        ed.btn_mom_next.setIcon(theme.icon("skip-forward", theme.current.text, 16))
+
+    def jump_moment(self, step: int):
+        """Seek the preview to the anticipation of the previous (-1) or next (+1) moment of the clip and play."""
+        ed = self.editor
+        plan = self._mom_plan
+        if not plan:
+            return
+        start0 = ed._clip_range()[0]
+        now = start0 + ed._pos_ms
+        starts = [m.start_ms for m in plan.moments]
+        target = next((s for s in starts if s > now + 50.0), None) if step > 0 else next((s for s in reversed(starts) if s < now - 500.0), None)
+        if target is None:
+            return
+        ed.preview.seek(target - start0)
+        ed.preview.set_playing(True)
+
+    def preset_clicked(self, key: str):
+        ed = self.editor
+        if not ed.project:
+            return
+        intensity, freq = INTENSITY_PRESETS[key]
+        with blocked_signals(ed.sl_mom_intensity), blocked_signals(ed.cmb_mom_freq):
+            ed.sl_mom_intensity.setValue(round(intensity * 100))
+            ed.cmb_mom_freq.setCurrentIndex(max(0, ed.cmb_mom_freq.findData(freq)))
+        self.moments_edited()
+
+    def _mark_presets(self):
+        ed = self.editor
+        for key, (intensity, freq) in INTENSITY_PRESETS.items():
+            on = abs(ed.sl_mom_intensity.value() / 100.0 - intensity) < 0.011 and ed.cmb_mom_freq.currentData() == freq
+            ed.btn_mom_presets[key].setChecked(on)

@@ -2,8 +2,8 @@
 from dataclasses import replace
 from time import perf_counter
 
-from PySide6.QtCore import QElapsedTimer, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QFontDatabase, QImage, QKeySequence, QPainter, QPainterPath, QPixmap, QShortcut
+from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QBrush, QColor, QFontDatabase, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import QWidget
 
 from marea.audio.loop import loop_local
@@ -14,6 +14,7 @@ from marea.model.loop import HZ, LoopSpec
 from marea import accel
 from marea.render.gpu import make_context
 from marea.render.scene import Scene, Style
+from marea.model.moments import mark_start
 from marea.ui import theme
 
 DT = 1 / 60
@@ -22,6 +23,7 @@ SETTLE_MS = 1500  # tras un cambio estando en pausa se sigue dibujando hasta que
 SCRUB_PREROLL_MS = 500  # while dragging a seek bar: short warmup (the full 3 s one cost ~60 ms per step); release does the full one
 TICK_MS = 8  # el paso real lo marca el reloj; con 16 ms y DT=16.67 ms el temporizador se salta pasos y el scroll avanza a tirones
 SLOW_MS = 20  # a UI-thread block longer than one ~21 ms audio buffer can starve the Python audio callback (GIL)
+TIER_COLORS = {"soft": (120, 165, 225), "medium": (240, 182, 72), "peak": (240, 96, 164)}  # moments timeline overlay
 
 
 PROXY_PIXELS = {True: 540 * 960, False: 270 * 480}  # GPU / CPU (the CPU path gets less so it stays fluid)
@@ -75,6 +77,9 @@ class PreviewWidget(QWidget):
         self._project, self._style, self._params = None, Style(), Params()
         self._range = (0.0, 1.0)
         self._wordfx, self._wordfx_debug = None, False  # experimental: plan de efectos por palabra y su depuración (solo preview)
+        self._moments = None  # marea.model.moments.MomentPlan of the single-song scene (an album builds one per song itself)
+        self._mom_timeline = False  # dev overlay: every moment, its tier and envelope under the frame (preview only, never in the export)
+        self._tl_cache = None
         self.playing, self._frame, self._image = False, None, None
         self._acc, self._settle = 0.0, 0.0
         self._clock = QElapsedTimer()
@@ -274,6 +279,7 @@ class PreviewWidget(QWidget):
             wordfx_debug=self._wordfx_debug,
             background=self._scene_background(),
             loop=self._loop,
+            moments=self._moments,
         )
 
     def set_range(self, range_ms: tuple[float, float]):
@@ -295,6 +301,19 @@ class PreviewWidget(QWidget):
             if not self.playing:
                 self._render()
             self._wake()
+
+    def set_moments(self, plan):
+        """Cinematic moments plan (None = off) for the single-song scene: updated live, springs untouched."""
+        self._moments = plan
+        if self.scene is not None and self._scene_factory is None:
+            self.scene.set_moments(plan)
+            if not self.playing:
+                self._render()
+            self._wake()
+
+    def set_moments_timeline(self, on: bool):
+        self._mom_timeline = bool(on)
+        self.update()
 
     def update_background(self):
         """Cambió el fondo (portada, video propio o transparente): actualiza sin reiniciar springs."""
@@ -552,8 +571,78 @@ class PreviewWidget(QWidget):
             p.drawImage(box, self._image)
         else:
             p.fillRect(box, theme.qc(theme.current.surface))
+        if self._mom_timeline and self._moments and self._scene_factory is None and self.scene is not None:
+            self._paint_moments_timeline(p, box)
         if self._debug and self.scene:
             self._paint_debug(p, box)
+
+    def _timeline_paths(self, band: QRectF, r0: float, r1: float):
+        """One closed envelope path per visible moment, cached while the plan, the clip range and the width stay the same."""
+        key = (r0, r1, round(band.width()))
+        if self._tl_cache is None or self._tl_cache[0] != key or self._tl_cache[2] is not self._moments:
+            span, paths = r1 - r0, []
+            for m in self._moments.moments:
+                a, b = max(m.start_ms, r0), min(m.fade_end_ms, r1)
+                if b <= a:
+                    continue
+                path = QPainterPath()
+                n = max(8, min(160, int(band.width() / 3)))
+                path.moveTo(band.left() + (a - r0) / span * band.width(), band.bottom() - 2)
+                for k in range(n + 1):
+                    t = a + (b - a) * k / n
+                    path.lineTo(band.left() + (t - r0) / span * band.width(),
+                                band.bottom() - 2 - m.envelope_at(t) * (band.height() - 14))
+                path.lineTo(band.left() + (b - r0) / span * band.width(), band.bottom() - 2)
+                paths.append((m, path))
+            self._tl_cache = (key, paths, self._moments)
+        return self._tl_cache[1]
+
+    def _paint_moments_timeline(self, p: QPainter, box: QRectF):
+        """Debug overlay: where the cinematic moments are over the clip, their tier (colour) and envelope, forced lines (diamond), silenced lines
+        (grey tick), the key word of a peak and the playhead. Qt only, drawn over the frame, so it can never reach the export."""
+        r0, r1 = self._range
+        if r1 <= r0:
+            return
+        h = max(30.0, box.height() * 0.07)
+        band = QRectF(box.left(), box.bottom() - h, box.width(), h)
+        p.save()
+        p.fillRect(band, QColor(0, 0, 0, 150))
+        font = QFontDatabase.systemFont(QFontDatabase.FixedFont)
+        font.setPixelSize(max(9, int(box.width() / 45)))
+        p.setFont(font)
+
+        def x(ms: float) -> float:
+            return band.left() + (ms - r0) / (r1 - r0) * band.width()
+
+        for m, path in self._timeline_paths(band, r0, r1):
+            c = QColor(*TIER_COLORS[m.tier])
+            fill = QColor(c)
+            fill.setAlpha(95)
+            p.setPen(QPen(c, 1.4))
+            p.setBrush(fill)
+            p.drawPath(path)
+            p.setPen(c)
+            p.drawText(QPointF(max(band.left() + 2, x(m.start_ms)) + 3, band.top() + p.fontMetrics().ascent() + 1), f"{m.tier[0].upper()} {m.score:.2f}")
+            if m.key_ms is not None and r0 <= m.key_ms <= r1:
+                p.drawLine(QPointF(x(m.key_ms), band.top() + 2), QPointF(x(m.key_ms), band.bottom() - 2))
+            if m.forced:
+                cx, cy, d = x(max(m.start_ms, r0) + m.pre_ms), band.bottom() - 6, 4.0
+                p.setBrush(c)
+                p.drawPolygon([QPointF(cx, cy - d), QPointF(cx + d, cy), QPointF(cx, cy + d), QPointF(cx - d, cy)])
+        for key, mark in self._moments_marks().items():
+            start = mark_start(key)
+            if mark == "off" and r0 <= start <= r1:
+                p.setPen(QPen(QColor(170, 170, 170, 200), 1.0))
+                p.drawLine(QPointF(x(start), band.bottom() - 7), QPointF(x(start), band.bottom() - 1))
+        if self.scene is not None:
+            p.setPen(QPen(QColor(255, 255, 255, 230), 1.5))
+            t = min(max(self.scene.engine.t * 1000.0, r0), r1)
+            p.drawLine(QPointF(x(t), band.top()), QPointF(x(t), band.bottom()))
+        p.restore()
+
+    def _moments_marks(self) -> dict:
+        cin = getattr(self._project, "cinematic", None)
+        return cin.moments.marks if cin is not None else {}
 
     def _debug_lines(self) -> list[str]:
         """Text of the F3 overlay. Lag = wall-clock minus simulated time since play began: the preview has no audio clock to drift

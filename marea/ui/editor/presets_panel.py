@@ -20,6 +20,7 @@ SECTION_KEYS = {  # preset section -> i18n key
     "color": "presetsPanel.section.color",
     "fondo": "presetsPanel.section.background",
     "efectos": "presetsPanel.section.effects",
+    "cinematica": "presetsPanel.section.cinematic",
     "marca_de_agua": "presetsPanel.section.watermark",
 }
 assert set(SECTION_KEYS) == set(SECTIONS)

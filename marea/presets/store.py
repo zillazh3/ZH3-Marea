@@ -28,7 +28,7 @@ class PresetInfo:
     @property
     def signature(self) -> str:
         """Hash del look (sin nombre ni fechas): cambia solo si cambia lo que se ve; sirve de clave de la miniatura."""
-        body = json.dumps({s: self.preset.get(s) for s in SECTIONS}, sort_keys=True)
+        body = json.dumps({s: v for s in SECTIONS if (v := self.preset.get(s))}, sort_keys=True)  # empty sections count as absent: old thumbnails stay valid
         return hashlib.sha1(body.encode()).hexdigest()[:16]
 
 

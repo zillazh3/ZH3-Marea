@@ -17,16 +17,18 @@ from marea.engine.motion import MODES as MOTION_MODES
 from marea.i18n import t
 from marea.i18n import Labels
 from marea.model.background import FITS, LOOPS, BackgroundConfig
+from marea.model.moments import FREQUENCIES, MomentSettings
 from marea.render.scene import Style
 
 SCHEMA = "marea.preset"
 VERSION = 1
 MAX_BYTES = 256 * 1024
 BUNDLED_FONTS = ("", "Inter Tight")  # "" = la fuente incluida
-SECTIONS = ("tipografia", "color", "fondo", "efectos", "marca_de_agua")
+SECTIONS = ("tipografia", "color", "fondo", "efectos", "cinematica", "marca_de_agua")
 # section -> i18n key; the Mapping resolves it with t() on every read, so the UI keeps indexing it as before
 SECTION_LABELS = Labels({"tipografia": "presets.section.tipografia", "color": "presets.section.color", "fondo": "presets.section.fondo",
-                         "efectos": "presets.section.efectos", "marca_de_agua": "presets.section.marcaDeAgua"})
+                         "efectos": "presets.section.efectos", "cinematica": "presets.section.cinematica",
+                         "marca_de_agua": "presets.section.marcaDeAgua"})
 
 
 class PresetError(ValueError):
@@ -38,6 +40,14 @@ class FxSettings:
     """Ajustes de efectos por palabra que viven en los controles del editor (no en Style ni en Params)."""
     fx_intensity: float = 1.0
     adapt_bg: bool = True
+    # cinematic emotional moments (the song-specific `marks` are never part of a look); they only render while the Cinematic mode is on
+    mom_enabled: bool = True
+    mom_intensity: float = 0.5
+    mom_frequency: str = "balanced"
+    mom_min_duration_s: float = 6.0
+    mom_letterbox: bool = True
+    mom_time_dilation: bool = True
+    mom_grade: bool = True
 
 
 # clave -> (sección, destino, tipo, extra). destino: style | params | bg | fx. El nombre del atributo es la clave.
@@ -74,6 +84,13 @@ FIELDS: dict[str, tuple[str, str, str, object]] = {
     "wob": ("efectos", "params", "num", (0.25, 1.0)),
     "vib": ("efectos", "params", "bool", None),
     "emph": ("efectos", "params", "bool", None),
+    "mom_enabled": ("cinematica", "fx", "bool", None),
+    "mom_intensity": ("cinematica", "fx", "num", (0.0, 1.0)),
+    "mom_frequency": ("cinematica", "fx", "choice", FREQUENCIES),
+    "mom_min_duration_s": ("cinematica", "fx", "num", (3.0, 15.0)),
+    "mom_letterbox": ("cinematica", "fx", "bool", None),
+    "mom_time_dilation": ("cinematica", "fx", "bool", None),
+    "mom_grade": ("cinematica", "fx", "bool", None),
     "wm_text": ("marca_de_agua", "style", "str", 60),
     "wm_side": ("marca_de_agua", "style", "choice", ("left", "right")),
     "wm_glyph": ("marca_de_agua", "style", "bool", None),
