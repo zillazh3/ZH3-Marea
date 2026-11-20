@@ -5,6 +5,29 @@ All notable changes to ZH3 Marea are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 Version 0.1.3 was an internal milestone that was never released; its work ships as part of 0.2.0.
 
+## [0.2.3] - 2026-11-19
+
+### Added
+
+- **Album:** a new page that turns a list of songs into one album. Songs keep the order you give them (drag to reorder; tag order mismatches only warn).
+  The joined audio is **gapless and sample-exact** (WAV or FLAC; lossless sources bit-identical, soxr resampling plus a warning for mismatched rates or
+  channels, a warning for lossy sources), measured into one integer **timing table** that also drives the lyrics, **YouTube chapters** and a **DaVinci
+  Resolve marker EDL**. Metadata comes from tags, then the catalog; lyrics from Spicy Lyrics with LRCLIB as the fallback, with a per-song match fix,
+  a per-song cinematic toggle and "Edit in the Editor". Albums save as `.marea-album.json`.
+- **Album video:** one offline render of the whole album with OKLab background crossfades, continuous background motion, a smooth normal↔cinematic
+  blend and a lyric hand-over at every boundary (same cover = no visible change). It is cut into fixed 30 s chunks rendered by parallel worker
+  processes, concatenated with stream copy and muxed once with the album audio (MP4 AAC 320k, MKV FLAC or MOV PCM); cancelling keeps the finished
+  chunks so the next export resumes. It runs in the export queue with per-song progress, fps, speed and ETA.
+- **Album preview:** play a song, or ±10 s around a boundary, through the same scene the export renders.
+- **9:16, 16:9 and 1:1 across the app:** a live aspect switcher under the Editor preview (the same choice as the export format), a per-ratio layout
+  (a split cover-and-title / lyrics layout for 16:9, a top header for 1:1) and a reduced-resolution preview proxy of the same proportion. 9:16 frames are
+  unchanged bit for bit.
+- `tools/bench_render.py`, `tools/bench_album.py` and `tools/verify_album.py`: render benchmarks and an end-to-end album verification.
+
+### Changed
+
+- `ffmpeg.build_command` adds `+faststart` only for `.mp4` outputs.
+
 ## [0.2.2] - 2026-11-18
 
 ### Added
@@ -117,6 +140,7 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 
 See the [GitHub release notes](https://github.com/zillazh3/ZH3-Marea/releases/tag/v0.1.2).
 
+[0.2.3]: https://github.com/zillazh3/ZH3-Marea/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/zillazh3/ZH3-Marea/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/zillazh3/ZH3-Marea/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/zillazh3/ZH3-Marea/compare/v0.1.2...v0.2.0

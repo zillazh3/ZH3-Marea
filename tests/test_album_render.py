@@ -186,3 +186,26 @@ def test_old_work_folders_are_pruned_but_recent_ones_and_the_current_one_stay(tm
         os.utime(d, (ancient, ancient))
     R._prune(root, keep=keep)
     assert not old.exists() and recent.exists() and keep.exists()
+
+
+def test_a_cinematic_song_renders_the_same_serial_and_parallel(tmp_path):
+    from marea.model.cinematic import CinematicConfig
+    from marea.render.cinematic import probe_video
+    clip = tmp_path / "memory.mp4"
+    r = run_ffmpeg(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=30:duration=6", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", str(clip)], timeout=120)
+    assert r.returncode == 0, r.stderr.decode()
+    job, _ = make_job(tmp_path)
+    project = album_from_dict(job.album)
+    cfg = CinematicConfig(enabled=True)
+    cfg.set_primary_video(probe_video(clip))
+    cfg.add_interval(500.0, 3500.0, video_start_ms=0.0, video_end_ms=3000.0, fade_in_ms=400.0, fade_out_ms=400.0)  # inside song 1, across a chunk seam
+    project.tracks[0].clip.cinematic = cfg
+    job = dataclasses.replace(job, album=album_to_dict(project))
+    serial = R.render_album(job)
+    parallel = R.render_album(dataclasses.replace(job, workers=2, out_path=tmp_path / "parallel.mkv"))
+    frames = video_frames(serial)
+    assert video_frames(parallel) == frames
+    (tmp_path / "plain").mkdir()
+    plain, _ = make_job(tmp_path / "plain")
+    assert frames != video_frames(R.render_album(plain)), "the memory never showed up"

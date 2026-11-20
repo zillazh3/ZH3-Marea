@@ -35,6 +35,8 @@ engine, so what you see is what you get.
 - 🌊 **Corrientes**: saved looks (Bajamar, Pleamar, Niebla, Abisal and your own) that you apply in one click and share.
 - 🎣 **Anzuelo**: suggests the best lines for a 15, 30 or 60 s clip and queues A/B variants.
 - 🎬 **Three modes**: lyrics only, clip with song, and full song.
+- 💿 **Album**: join your songs into one gapless, sample-exact audio and one album video with smooth background, cinematic and lyric transitions.
+- 📐 **9:16, 16:9 and 1:1** with a live preview switcher and a layout designed for each ratio.
 - 🎞️ **Deterministic export**: fixed 1/60 s steps; the same job always produces the same pixels.
 - ⚡ **GPU** (OpenGL through Skia) with a CPU fallback, and optional GPU encoding (NVIDIA NVENC, AMD AMF or Intel Quick Sync, detected automatically).
 - 💧 **Editable watermark** that respects TikTok's safe zone and steps aside from the line being sung.
@@ -77,7 +79,7 @@ Full list in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### 📦 Option A: portable (recommended)
 
-1. Download `ZH3-Marea-v0.2.2-portable.zip` from [Releases](https://github.com/zillazh3/ZH3-Marea/releases/latest) and unzip it anywhere. You can verify the download with `SHA256SUMS.txt`.
+1. Download `ZH3-Marea-v0.2.3-portable.zip` from [Releases](https://github.com/zillazh3/ZH3-Marea/releases/latest) and unzip it anywhere. You can verify the download with `SHA256SUMS.txt`.
 2. Open **`ZH3 Marea.exe`**. Done.
 
 ffmpeg is included, and the folder contains `README.md`, `LEEME.md` and `CHANGELOG.md`. Settings, cache and log live in `data/` next to
@@ -100,7 +102,7 @@ py -3.12 -m venv .venv
 ### 🏗️ Build your own portable
 
 ```powershell
-.\.venv\Scripts\python tools\build_exe.py --zip   # dist\ZH3 Marea\ and dist\ZH3-Marea-v0.2.2-portable.zip
+.\.venv\Scripts\python tools\build_exe.py --zip   # dist\ZH3 Marea\ and dist\ZH3-Marea-v0.2.3-portable.zip
 ```
 
 > ⚖️ The bundled ffmpeg is a GPL build (Gyan): respect its license if you redistribute the folder.
@@ -130,6 +132,47 @@ encode; if you pick a GPU that does not support the codec, the CPU is used and y
 
 **Sizes:** 1080×1920 (TikTok), 1080×1080 and 1920×1080 · 60 fps. The **start marker** (a 1-frame flash or a beep) helps you sync the
 official sound.
+
+**Aspect ratios:** the chips under the Editor preview (**9:16**, **16:9**, **1:1**) switch the preview and the export size together (they are the
+same choice as the Editor menu → **Format**). **9:16** is the vertical layout; **1:1** keeps the title on top and centers the lyrics; **16:9** is a
+**split layout** with the cover, title and artist on the left and the lyrics on the right. The preview uses a reduced-resolution copy of the same
+proportion; the export always renders at full quality.
+
+## 💿 Album
+
+The **Album** page (sidebar, after Editor) turns a folder of songs into **one gapless album video** with one continuous audio track.
+
+1. **Add the songs** in album order (**Add songs…** or drag files in). Marea never reorders them on its own; drag a row (or use the arrows)
+   to move it. If the files' `TRACKNUMBER` / `DISCNUMBER` tags disagree with your order you only get a warning.
+2. **Metadata and lyrics** come from each file's tags and embedded cover first, then the catalog (Spotify/Deezer). Lyrics are fetched from
+   **Spicy Lyrics** (through a Spotify match) with **LRCLIB** as the fallback, and every song shows its status (word-synced, line-synced,
+   missing). **Fix lyrics match** accepts a Spotify or Apple Music link for one song; **Edit in the Editor** opens that song's project (lyrics,
+   offset, background, cinematic intervals) and the Album sees the changes. A per-song **cinematic** check box turns your memories on or off.
+3. **Preview** a song, or ±10 s around a boundary (**Preview song** / **Preview transition**), with the same scene the export renders.
+4. **Export**:
+   - **Audio:** `album.wav` or `album.flac`, joined **sample-exact**: no gaps, no crossfade, no padding, no normalization. Lossless sources
+     are kept bit for bit. Lossy sources (MP3, AAC, Opus…) rely on the decoder's gapless metadata and get a warning, because they are not
+     always sample-exact. A song whose sample rate or channel count differs is resampled with `soxr` (high quality) and also gets a warning.
+   - **YouTube chapters** (`chapters.txt`) and a **DaVinci Resolve marker EDL** (CMX3600, one marker per song).
+   - **Video** (**Export video…**): one video for the whole album, rendered offline and queued with the other exports. The frame size comes
+     from the Editor's format menu (9:16, 16:9 or 1:1) and the codec and encoder from **Settings → Export** (NVENC and others, x264 as the
+     fallback). Choose **MP4 (AAC 320k)**, **MKV (FLAC, lossless)** or **MOV (PCM, lossless)**.
+
+**One timing table.** The joined audio and the video share a table of integer sample positions measured from what the decoders really
+produced. Every song's lyrics are shifted by its start, so the lyrics of the last song stay in sync as well as the first.
+
+**Transitions.** Around each boundary (2 s by default, configurable) the background crossfades in **OKLab**, the background motion never
+restarts, a cinematic song blends in and out smoothly, the lyrics of one song fade out while the next song's come in, and the watermark is
+drawn once. Two songs with the **same cover** show no change at all.
+
+**How the video is rendered.** The album is cut into fixed 30 s chunks, rendered by parallel worker processes (**Parallel render workers** in the export dialog: 1–4), concatenated with stream copy, and the audio is muxed **once** at the end, so a long album costs a few minutes, not a real-time
+recording, and the result does not depend on the number of workers. Cancelling keeps the finished chunks: exporting the same album again
+resumes where it stopped (the work folder lives in the app data folder, under `album_cache`, and old ones are removed after 14 days).
+
+An album can be saved and reopened as a `.marea-album.json` file (**Save** / **Open**). Your source audio files are never modified.
+
+`tools/verify_album.py` checks a real album end to end (bit-identical audio, lyric clocks, smooth boundaries, frame-exact video) and
+`tools/bench_album.py` measures the render speed.
 
 ## 🎞️ Video background and transparent export
 
@@ -364,6 +407,7 @@ marea/
 ├─ engine/      pure animation: springs, splines, layout, interludes (no UI dependencies)
 ├─ render/      Skia: scene, background, text, GPU/CPU, watermark
 ├─ wordfx/      semantic per-word effects: lexicon, rules, compositor, signatures and particles
+├─ album/       Album: gapless audio, timing table, markers, compositor and chunked parallel render
 ├─ export/      ffmpeg over a pipe, separate render process, queue and history
 ├─ audio/       WASAPI loopback, alignment, local audio, recording session
 ├─ providers/   Spotify (PKCE), LRCLIB, TTML

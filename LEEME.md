@@ -35,6 +35,8 @@ exactamente el mismo motor, así que lo que ves es lo que sale.
 - 🌊 **Corrientes**: looks guardados (Bajamar, Pleamar, Niebla, Abisal y los tuyos) que se aplican con un clic y se comparten.
 - 🎣 **Anzuelo**: sugiere los mejores versos para un clip de 15, 30 o 60 s y encola variantes A/B.
 - 🎬 **Tres modos**: solo letra, clip con canción y canción completa.
+- 💿 **Álbum**: une tus canciones en un audio continuo exacto a la muestra y un video de álbum con transiciones suaves de fondo, cinemático y letra.
+- 📐 **9:16, 16:9 y 1:1** con selector en vivo en la vista previa y un diseño pensado para cada proporción.
 - 🎞️ **Export determinista**: pasos fijos de 1/60 s; el mismo trabajo da los mismos píxeles, siempre.
 - ⚡ **GPU** (OpenGL vía Skia) con respaldo en CPU, y codificación por GPU opcional (NVIDIA NVENC, AMD AMF o Intel Quick Sync, detectadas solas).
 - 💧 **Marca de agua** editable que respeta la zona segura de TikTok y se aparta de la línea cantada.
@@ -77,7 +79,7 @@ Lista completa en [`CHANGELOG.md`](CHANGELOG.md).
 
 ### 📦 Opción A: portable (recomendada)
 
-1. Descarga `ZH3-Marea-v0.2.2-portable.zip` de [Releases](https://github.com/zillazh3/ZH3-Marea/releases/latest) y descomprímelo donde quieras. Si quieres, verifica la descarga con `SHA256SUMS.txt`.
+1. Descarga `ZH3-Marea-v0.2.3-portable.zip` de [Releases](https://github.com/zillazh3/ZH3-Marea/releases/latest) y descomprímelo donde quieras. Si quieres, verifica la descarga con `SHA256SUMS.txt`.
 2. Abre **`ZH3 Marea.exe`**. Listo.
 
 ffmpeg viene incluido, y la carpeta trae `README.md`, `LEEME.md` y `CHANGELOG.md`. Ajustes, caché y registro viven en `data/` junto al `.exe`, así que mover o borrar la carpeta es todo lo
@@ -100,7 +102,7 @@ py -3.12 -m venv .venv
 ### 🏗️ Construir tu propio portable
 
 ```powershell
-.\.venv\Scripts\python tools\build_exe.py --zip   # dist\ZH3 Marea\ and dist\ZH3-Marea-v0.2.2-portable.zip
+.\.venv\Scripts\python tools\build_exe.py --zip   # dist\ZH3 Marea\ and dist\ZH3-Marea-v0.2.3-portable.zip
 ```
 
 > ⚖️ El ffmpeg que se empaqueta es una build GPL (Gyan): respeta su licencia si redistribuyes la carpeta.
@@ -130,6 +132,54 @@ tu equipo codifica de verdad; si eliges una GPU que no soporta el códec, se usa
 
 **Tamaños:** 1080×1920 (TikTok), 1080×1080 y 1920×1080 · 60 fps. El **marcador de inicio** (flash de 1 frame o pitido) te ayuda a
 sincronizar el sonido oficial.
+
+**Proporciones:** los chips bajo la vista previa del Editor (**9:16**, **16:9**, **1:1**) cambian a la vez la vista previa y el tamaño del
+export (es la misma opción del menú del Editor → **Formato**). **9:16** es el diseño vertical; **1:1** deja el título arriba y centra la
+letra; **16:9** es un **diseño dividido** con la portada, el título y el artista a la izquierda y la letra a la derecha. La vista previa usa
+una copia de menor resolución de la misma proporción; el export siempre se renderiza a calidad completa.
+
+## 💿 Álbum
+
+La página **Álbum** (barra lateral, después del Editor) convierte una carpeta de canciones en **un solo video de álbum sin cortes** con un
+audio continuo.
+
+1. **Añade las canciones** en el orden del álbum (**Añadir canciones…** o arrastra los archivos). Marea nunca las reordena sola; arrastra una
+   fila (o usa las flechas) para moverla. Si las etiquetas `TRACKNUMBER` / `DISCNUMBER` no coinciden con tu orden, solo recibes un aviso.
+2. **Metadatos y letras:** primero salen de las etiquetas y de la portada incrustada de cada archivo, luego del catálogo (Spotify/Deezer).
+   La letra se busca en **Spicy Lyrics** (con una coincidencia de Spotify) y, si no hay, en **LRCLIB**; cada canción muestra su estado
+   (por palabra, por línea, falta). **Corregir coincidencia** acepta un enlace de Spotify o Apple Music para una canción; **Editar en el
+   Editor** abre el proyecto de esa canción (letra, desfase, fondo, intervalos cinemáticos) y el Álbum ve los cambios. Una casilla
+   **cinemático** por canción enciende o apaga tus recuerdos.
+3. **Previsualiza** una canción, o ±10 s alrededor de una frontera (**Previsualizar canción** / **Previsualizar transición**), con la misma
+   escena que renderiza el export.
+4. **Exporta:**
+   - **Audio:** `album.wav` o `album.flac`, unido **muestra a muestra**: sin huecos, sin crossfade, sin relleno, sin normalizar. Las
+     fuentes sin pérdida se conservan bit a bit. Las fuentes con pérdida (MP3, AAC, Opus…) dependen de los metadatos gapless del
+     decodificador y reciben un aviso, porque no siempre son exactas a la muestra. Una canción con otra frecuencia de muestreo o número de
+     canales se remuestrea con `soxr` (alta calidad) y también recibe un aviso.
+   - **Capítulos de YouTube** (`chapters.txt`) y un **EDL de marcadores para DaVinci Resolve** (CMX3600, un marcador por canción).
+   - **Video** (**Exportar video…**): un solo video de todo el álbum, renderizado sin conexión y puesto en la cola con las demás
+     exportaciones. El tamaño sale del menú de formato del Editor (9:16, 16:9 o 1:1) y el códec y el codificador de **Ajustes →
+     Exportación** (NVENC y demás, x264 como respaldo). Elige **MP4 (AAC 320k)**, **MKV (FLAC, sin pérdida)** o **MOV (PCM, sin pérdida)**.
+
+**Una sola tabla de tiempos.** El audio unido y el video comparten una tabla de posiciones enteras en muestras, medidas con lo que los
+decodificadores produjeron de verdad. La letra de cada canción se desplaza por su inicio, así que la de la última canción queda tan
+sincronizada como la de la primera.
+
+**Transiciones.** Alrededor de cada frontera (2 s por defecto, configurable) el fondo se mezcla en **OKLab**, el movimiento del fondo nunca
+se reinicia, una canción cinemática entra y sale suavemente, la letra de una canción se desvanece mientras entra la de la siguiente, y la
+marca de agua se dibuja una sola vez. Dos canciones con la **misma portada** no muestran ningún cambio.
+
+**Cómo se renderiza el video.** El álbum se corta en chunks fijos de 30 s, que renderizan procesos paralelos (**Procesos de render en paralelo** en el diálogo de exportación:
+1–4), se concatenan sin recodificar y el audio se une **una sola vez** al final: un álbum largo cuesta unos minutos, no una grabación en
+tiempo real, y el resultado no depende del número de procesos. Al cancelar se conservan los chunks terminados: exportar de nuevo el mismo
+álbum continúa donde se quedó (la carpeta de trabajo está en la carpeta de datos de la app, en `album_cache`, y las viejas se borran a los
+14 días).
+
+Un álbum se guarda y se reabre como archivo `.marea-album.json` (**Guardar** / **Abrir**). Tus archivos de audio originales nunca se modifican.
+
+`tools/verify_album.py` revisa un álbum real de punta a punta (audio idéntico bit a bit, relojes de letra, fronteras suaves, video exacto
+al frame) y `tools/bench_album.py` mide la velocidad del render.
 
 ## 🎞️ Fondo de video y export con transparencia
 
@@ -349,6 +399,7 @@ marea/
 ├─ engine/      animación pura: springs, splines, layout, interludios (sin dependencias de UI)
 ├─ render/      Skia: escena, fondo, texto, GPU/CPU, marca de agua
 ├─ wordfx/      efectos semánticos por palabra: léxico, reglas, compositor, firmas y partículas
+├─ album/       Álbum: audio sin cortes, tabla de tiempos, marcadores, compositor y render paralelo por chunks
 ├─ export/      ffmpeg por pipe, proceso de render aparte, cola e historial
 ├─ audio/       loopback WASAPI, alineación, audio local, sesión de grabación
 ├─ providers/   Spotify (PKCE), LRCLIB, TTML

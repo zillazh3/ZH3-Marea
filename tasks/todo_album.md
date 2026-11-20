@@ -110,3 +110,24 @@ Known baseline failures: ffmpeg export tests, `tests/test_vocal_ui.py`.
 - [ ] Not verified on purpose: raster (no GPU) renders are very slow at 1080p (existing CPU fallback); cinematic songs through the chunk workers are covered in
   Phase 6 with the real album
 ## Phase 6 - Real album verification, benchmarks, docs
+- [x] `tools/verify_album.py` on 4 real MP3 songs (Jamendo test data, 14.8 min, 44.1 kHz stereo, embedded covers, demo lyrics on each, song 2 with a synthetic
+  cinematic memory), 1080x1920 @ 60, NVENC, 2 workers, MKV + FLAC: all checks pass
+  - album.wav bit-identical to the 4 songs decoded on their own; timing table = decoded samples; sources untouched (SHA-256 + mtime, also after a FLAC build)
+  - song clocks never drift from the table (worst 0.000000 ms over 53 339 frames); active line of every song's last frame = a stand-alone song
+  - video has exactly 53 339 frames; audio inside the video (FLAC) bit-identical to the joined songs
+  - 15 frames at every boundary and the last second: 41.7 - 46.3 dB against the render pipeline (encode loss only)
+  - background steps at each boundary: max 1.39 / 1.36 / 0.50 against totals of 54 / 39 / 40 (smooth, no cut); boundary 1 is cover -> cinematic
+  - render 53 339 frames in 435 s = 122.6 fps (2.04x real time), including the cinematic song
+- [x] Benchmarks (`tools/bench_album.py`, RTX 5060, NVENC h264, 3 songs x 30 s = 5400 frames, compositor + chunked render):
+
+  | size | mode | 1 worker | 2 workers | 3 workers |
+  |------|------|----------|-----------|-----------|
+  | 1080x1920 | normal | 75.5 fps (1.26x) | 94.2 (1.57x) | 115.8 (1.93x) |
+  | 1080x1920 | cinematic | 28.3 fps (0.47x) | 37.1 (0.62x) | 50.3 (0.84x) |
+  | 1920x1080 | normal | 79.0 fps (1.32x) | 91.8 (1.53x) | not run |
+  | 1920x1080 | cinematic | not run | not run | not run |
+
+  Phase 0 baseline (single song, serial, render + nvenc): 9:16 normal 68 fps, cinematic 23 fps. One album worker is not slower than that: the compositor
+  costs nothing visible, and workers scale it (cinematic x1.8 with 3). The 16:9 cinematic rows and the 16:9 3-worker row were skipped (stopped by the user, who tests it himself)
+- [x] Docs: README.md and LEEME.md (aspect ratios in Export modes, Album section, features, structure), CHANGELOG `[0.2.3]` (version bumped to 0.2.3)
+- [x] Tests added in this phase: cinematic song serial = parallel through the chunk workers
