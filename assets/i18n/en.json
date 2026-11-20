@@ -33,6 +33,7 @@
     "exportChapters": "Chapters for YouTube (.txt)…",
     "exportEdl": "Markers for DaVinci Resolve (.edl)…",
     "exportFlac": "Album audio (FLAC)…",
+    "exportVideo": "Export video…",
     "exportWav": "Album audio (WAV)…",
     "fixMatch": "Fix lyrics match…",
     "format": {
@@ -60,6 +61,11 @@
     "projectFilter": "Marea album (*.marea-album.json)",
     "reading": "Reading {count} file(s)…",
     "remove": "Remove",
+    "render": {
+      "stage": "Song {track}/{tracks} · {fps} fps · {speed}× real time",
+      "stageAudio": "Joining the album audio…",
+      "stageMux": "Joining video and audio…"
+    },
     "retry": "Search lyrics again",
     "save": "Save album…",
     "saveAudioTitle": "Save the album audio",
@@ -68,6 +74,19 @@
     "textFilter": "Text (*.txt)",
     "title": "Album",
     "up": "Move up",
+    "video": {
+      "container": "Container and audio",
+      "filter": "{ext} video (*.{ext})",
+      "frame": "Frame: {size}",
+      "mkv": "MKV · FLAC (lossless)",
+      "mov": "MOV · PCM (lossless)",
+      "mp4": "MP4 · AAC 320 kbps",
+      "queued": "Added to the export queue: {name}",
+      "saveTitle": "Save the album video",
+      "title": "Export the album video",
+      "transition": "Transition between songs (seconds)",
+      "workers": "Parallel render workers"
+    },
     "warn": {
       "channels": "“{name}” has {channels} channel(s): it was converted to the album's {album_channels}.",
       "depth": "“{name}” ({codec}) has a sample type the album can't hold exactly: it was converted to 24-bit.",

@@ -9,6 +9,8 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QObject, Signal
 
+from marea.album.render import AlbumJob
+from marea.album.runner import AlbumRunner
 from marea.async_util import run_async
 from marea.audio import local
 from marea.audio.loop import loop_local
@@ -70,16 +72,20 @@ class ExportQueue(QObject):
     item_failed = Signal(object)
     _audio_progress = Signal(object, float, str)
 
-    def __init__(self, services, parent=None, runner_factory=ExportRunner):
+    def __init__(self, services, parent=None, runner_factory=ExportRunner, album_runner_factory=AlbumRunner):
         super().__init__(parent)
         self.services = services
         self.items: list[QueueItem] = []
         self._active: QueueItem | None = None
         self._runner = runner_factory(self)
-        self._runner.progress.connect(self._on_render_progress)
-        self._runner.finished.connect(self._on_render_done)
-        self._runner.failed.connect(self._on_render_failed)
-        self._runner.cancelled.connect(self._on_render_cancelled)
+        self._album_runner = album_runner_factory(self)  # album jobs render in their own chunk workers
+        for runner in (self._runner, self._album_runner):
+            runner.progress.connect(self._on_render_progress)
+            runner.finished.connect(self._on_render_done)
+            runner.failed.connect(self._on_render_failed)
+            runner.cancelled.connect(self._on_render_cancelled)
+            if hasattr(runner, "detail"):
+                runner.detail.connect(self._on_render_detail)
         self._audio_progress.connect(self._on_audio_progress)
 
     # ---- API ----
@@ -97,7 +103,7 @@ class ExportQueue(QObject):
         elif item.state == AUDIO:
             item.cancel_event.set()  # el hilo de grabación pausa Spotify y termina
         elif item.state == RENDER:
-            self._runner.cancel()
+            self._runner_for(item.job).cancel()
 
     def remove(self, item: QueueItem):
         if item.finished and item in self.items:
@@ -113,9 +119,10 @@ class ExportQueue(QObject):
         for it in list(self.items):
             if not it.finished:
                 self.cancel(it)
-        stop_runner = getattr(self._runner, "shutdown", None)
-        if stop_runner:
-            stop_runner()
+        for runner in (self._runner, self._album_runner):
+            stop_runner = getattr(runner, "shutdown", None)
+            if stop_runner:
+                stop_runner()
 
     @property
     def busy(self) -> bool:
@@ -193,11 +200,21 @@ class ExportQueue(QObject):
     def _render(self, item: QueueItem):
         item.state, item.stage, item.progress, item.eta = RENDER, t("export.stage.rendering"), 0.0, None
         self.changed.emit()
-        self._runner.start(item.job)
+        self._runner_for(item.job).start(item.job)
+
+    def _runner_for(self, job):
+        return self._album_runner if isinstance(job, AlbumJob) else self._runner
 
     def _on_render_progress(self, done: int, total: int, eta: float):
         if self._active:
-            self._active.progress, self._active.eta = done / total, eta
+            self._active.progress, self._active.eta = done / total, eta if eta >= 0 else None
+            self.item_changed.emit(self._active)
+
+    def _on_render_detail(self, p):
+        """Album job: say what it is doing (joining the audio, which song is being rendered and how fast, muxing)."""
+        if self._active:
+            self._active.stage = (t("album.render.stageAudio") if p.stage == "audio" else t("album.render.stageMux") if p.stage == "mux" else
+                                  t("album.render.stage", track=p.track + 1, tracks=p.tracks, fps=f"{p.fps:.0f}", speed=f"{p.speed:.1f}"))
             self.item_changed.emit(self._active)
 
     def _on_render_done(self, path: str):

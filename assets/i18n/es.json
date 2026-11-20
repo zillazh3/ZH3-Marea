@@ -33,6 +33,7 @@
     "exportChapters": "Capítulos para YouTube (.txt)…",
     "exportEdl": "Marcadores para DaVinci Resolve (.edl)…",
     "exportFlac": "Audio del álbum (FLAC)…",
+    "exportVideo": "Exportar video…",
     "exportWav": "Audio del álbum (WAV)…",
     "fixMatch": "Corregir letra…",
     "format": {
@@ -60,6 +61,11 @@
     "projectFilter": "Álbum de Marea (*.marea-album.json)",
     "reading": "Leyendo {count} archivo(s)…",
     "remove": "Quitar",
+    "render": {
+      "stage": "Canción {track}/{tracks} · {fps} fps · {speed}× tiempo real",
+      "stageAudio": "Uniendo el audio del álbum…",
+      "stageMux": "Uniendo video y audio…"
+    },
     "retry": "Buscar letra otra vez",
     "save": "Guardar álbum…",
     "saveAudioTitle": "Guardar el audio del álbum",
@@ -68,6 +74,19 @@
     "textFilter": "Texto (*.txt)",
     "title": "Álbum",
     "up": "Subir",
+    "video": {
+      "container": "Contenedor y audio",
+      "filter": "Video {ext} (*.{ext})",
+      "frame": "Cuadro: {size}",
+      "mkv": "MKV · FLAC (sin pérdida)",
+      "mov": "MOV · PCM (sin pérdida)",
+      "mp4": "MP4 · AAC 320 kbps",
+      "queued": "Añadido a la cola de exportación: {name}",
+      "saveTitle": "Guardar el video del álbum",
+      "title": "Exportar el video del álbum",
+      "transition": "Transición entre canciones (segundos)",
+      "workers": "Procesos de render en paralelo"
+    },
     "warn": {
       "channels": "“{name}” tiene {channels} canal(es): se convirtió a los {album_channels} del álbum.",
       "depth": "“{name}” ({codec}) tiene un tipo de muestra que el álbum no puede guardar exacto: se convirtió a 24 bits.",

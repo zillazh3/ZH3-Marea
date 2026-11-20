@@ -186,7 +186,7 @@ class MainWindow(QWidget):
         self.queue.item_done.connect(lambda _: self.page_library.reload())
         self.page_editor = self.editor
         self.page_exports = ExportsPage(self.queue)
-        self.page_album = AlbumPage(self.services, self.settings, self.toast, self.edit_album_track, prefer_gpu=gpu)
+        self.page_album = AlbumPage(self.services, self.settings, self.toast, self.edit_album_track, prefer_gpu=gpu, queue=self.queue)
         self.page_settings = Page("", self.settings_scroll, framed=False)
         lang.bind(self.page_settings.h1, "nav.settings")
         # mismo orden que ITEMS del sidebar: el índice del botón es el de la página

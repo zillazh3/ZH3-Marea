@@ -161,8 +161,9 @@ def build_command(out: Path, w: int, h: int, fps: int, encoder: str = "cpu", bee
         return cmd + [str(out)]
     # RGB -> YUV con la matriz BT.709 (lo que los reproductores asumen en HD) y etiquetado explícito
     pix, vcodec = video_args(encoder, codec)
-    cmd += ["-vf", f"scale=out_color_matrix=bt709:out_range=tv,format={pix}", *vcodec, "-pix_fmt", pix, *tags,
-            "-movflags", "+faststart"]
+    cmd += ["-vf", f"scale=out_color_matrix=bt709:out_range=tv,format={pix}", *vcodec, "-pix_fmt", pix, *tags]
+    if out.suffix.lower() == ".mp4":  # a muxer option: other containers (the album's mkv chunks) reject it
+        cmd += ["-movflags", "+faststart"]
     if audio_args:
         cmd += audio_args + ["-c:a", "aac", "-b:a", "320k"]
     return cmd + [str(out)]

@@ -90,4 +90,23 @@ Known baseline failures: ffmpeg export tests, `tests/test_vocal_ui.py`.
 - [x] Tests: `tests/test_album_scene.py` (16) + preview UI test; album + aspect + audio suites 73 passed
 - [ ] Preview uses default Style / Params (one album-wide style is a later option); the preview audio is a 48 kHz stand-in, not the exact gapless audio
 ## Phase 5 - Offline chunked parallel renderer
+- [x] `marea/album/render.py`: `AlbumJob` (plain data: `album_to_dict`, so it crosses into spawn workers), fixed 30 s chunk grid (`chunk_s` in the job), one fresh
+  `AlbumScene` per chunk warmed with the 3 s pre-roll, each chunk encoded video-only into `chunk_xxxxx.mkv` (`.part` until ffmpeg finishes: the rename is
+  the resume marker), `job_key` names the work folder under `app_data()/album_cache/` (album + file size/mtime + every pixel-affecting setting; not workers /
+  container / destination), audio joined once into `audio.wav` (+ `audio.json` timing), concat demuxer `-c copy`, ONE audio mux (mp4 AAC 320k, mkv FLAC,
+  mov PCM), exclusive output (never overwrites), success removes the work folder, cancel/failure keeps finished chunks and removes partial ones, folders older
+  than 14 days are pruned
+- [x] Progress: frames, fps, x real time, ETA, current song (`AlbumProgress`), stages audio / render / mux
+- [x] `marea/album/runner.py` `AlbumRunner` (thread orchestrator + spawn workers) with the `ExportRunner` signals; `ExportQueue` routes `AlbumJob` to it
+  (`album_runner_factory`), stage text "Song 3/10 · 98 fps · 1.6x real time", unknown ETA stays unknown
+- [x] Album page: "Export video..." (menu) -> `AlbumVideoDialog` (container, transition seconds, workers; frame size, codec and encoder come from the Editor's
+  export settings) -> save dialog -> queue item
+- [x] `ffmpeg.build_command`: `+faststart` only for `.mp4` (the mkv chunks reject a muxer option)
+- [x] Tests: `tests/test_album_render.py` (8: grid, work-folder identity, chunk purity, cancel leaves nothing, serial = 2 workers = cancel+resume decoded frames
+  identical, frame count = ceil(samples*fps/rate), FLAC audio bit-identical to the sources, mp4 single AAC track + never overwrites, broken track, seam vs
+  continuous run), `tests/test_album_queue.py` (5: routing, stage text, page -> queue item, AlbumRunner real run, cancel)
+- [x] Real GL + NVENC check, 3 songs x 12 s, 1080x1920 @ 60, 2 workers: 2160 frames / 36.00 s exactly, ~100 fps (1.7x real time, normal mode); boundary
+  contact sheet shows the OKLab background mix, cover swap and lyric hand-over
+- [ ] Not verified on purpose: raster (no GPU) renders are very slow at 1080p (existing CPU fallback); cinematic songs through the chunk workers are covered in
+  Phase 6 with the real album
 ## Phase 6 - Real album verification, benchmarks, docs

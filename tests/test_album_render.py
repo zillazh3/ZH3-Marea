@@ -1,0 +1,188 @@
+"""Album render: fixed chunk grid, determinism (serial = parallel = resumed), frame count, one audio mux, lossless audio as-is, cancel."""
+import dataclasses
+import hashlib
+import threading
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from marea.album import audio as A
+from marea.album import render as R
+from marea.album.model import AlbumProject, AlbumTrack, album_from_dict, album_to_dict
+from marea.album.timing import AlbumTiming
+from marea.demo_cover import demo_cover
+from marea.demo_song import exact_lyrics
+from marea.project import ClipProject
+from marea.render.gpu import make_context
+from marea.sysutil import run_ffmpeg
+from tests.test_album_audio import decode, noise, write_source
+
+RATE, FPS, SIZE = 44100, 30, (144, 256)
+
+
+def make_job(tmp, n_tracks=2, seconds=2.2, **kw) -> tuple[R.AlbumJob, list[np.ndarray]]:
+    """A tiny real album: `n_tracks` flac files of `seconds` each, rendered at 144x256 / 30 fps in 1 s chunks (raster, x264)."""
+    tracks, pcms = [], []
+    folder = tmp / "Álbum [Tést]"
+    folder.mkdir(exist_ok=True)
+    for i in range(n_tracks):
+        pcm = noise(round(seconds * RATE))
+        pcms.append(pcm)
+        info = A.probe_track(write_source(folder / f"{i + 1} Ñandú.flac", pcm))
+        clip = ClipProject(exact_lyrics(), f"Song {i + 1}", "Artist", demo_cover(), audio_file=info.path)
+        tracks.append(AlbumTrack(info, f"Song {i + 1}", "Artist", clip=clip))
+    album = AlbumProject("Album", "Artist", tracks)
+    defaults = dict(out_path=tmp / "out.mkv", size=SIZE, fps=FPS, encoder="cpu", container="mkv", transition_ms=1000.0, workers=1, chunk_s=1, prefer_gpu=False,
+                    cache_root=tmp / "cache")
+    return R.AlbumJob(album_to_dict(album), **{**defaults, **kw}), pcms
+
+
+def video_frames(path: Path) -> list[str]:
+    """md5 of every decoded frame (RGB24)."""
+    w, h = SIZE
+    r = run_ffmpeg(["-v", "error", "-i", str(path), "-map", "0:v:0", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], timeout=300)
+    assert r.returncode == 0, r.stderr.decode()
+    n = w * h * 3
+    assert len(r.stdout) % n == 0
+    return [hashlib.md5(r.stdout[i:i + n]).hexdigest() for i in range(0, len(r.stdout), n)]
+
+
+# ---- the grid ----
+def test_the_chunk_grid_covers_every_audio_sample_and_depends_only_on_the_job():
+    assert R.frame_count(44100, 44100, 60) == 60 and R.frame_count(44101, 44100, 60) == 61  # never shorter than the audio
+    job = R.AlbumJob({}, Path("x.mp4"), fps=60)  # 30 s chunks = 1800 frames
+    assert R.chunk_count(1800, job) == 1 and R.chunk_count(1801, job) == 2
+    assert R.chunk_range(1, 4000, job) == (1800, 3600) and R.chunk_range(2, 4000, job) == (3600, 4000)
+    assert R.AlbumJob({}, Path("x.mp4"), fps=30).chunk_s == R.CHUNK_S  # the grid is in seconds: 900 frames at 30 fps
+    with pytest.raises(ValueError):
+        R.AlbumJob({}, Path("x.mp4"), container="avi")
+
+
+def test_the_work_folder_changes_with_anything_that_changes_a_pixel_but_not_with_the_worker_count_or_container(tmp_path):
+    job, _ = make_job(tmp_path)
+    project = album_from_dict(job.album)
+    key = R.job_key(job, project)
+    assert R.job_key(dataclasses.replace(job, workers=3, container="mp4", out_path=tmp_path / "other.mp4"), project) == key
+    for change in ({"size": (288, 512)}, {"fps": 60}, {"transition_ms": 500.0}, {"codec": "hevc"}, {"chunk_s": 2}):
+        assert R.job_key(dataclasses.replace(job, **change), project) != key, change
+    other = {**job.album, "title": "Another"}
+    assert R.job_key(dataclasses.replace(job, album=other), project) != key
+
+
+# ---- one chunk ----
+def test_a_chunk_is_a_pure_function_of_the_album_and_its_index(tmp_path):
+    job, _ = make_job(tmp_path)
+    project = album_from_dict(job.album)
+    project.timing = AlbumTiming(RATE, tuple(round(2.2 * RATE) for _ in project.tracks))
+    ctx = make_context(False)
+    h = lambda c: [hashlib.md5(f.tobytes()).hexdigest() for f in R.render_chunk_frames(project, job, c, ctx)]
+    a1 = h(1)
+    h(2)  # rendering another chunk in between changes nothing
+    assert a1 == h(1) and len(a1) == FPS
+
+
+def test_cancelling_a_chunk_leaves_no_file_behind(tmp_path):
+    job, _ = make_job(tmp_path)
+    project = album_from_dict(job.album)
+    project.timing = AlbumTiming(RATE, tuple(round(2.2 * RATE) for _ in project.tracks))
+    folder = tmp_path / "w"
+    folder.mkdir()
+    n = {"frames": 0}
+
+    def cancel():
+        n["frames"] += 1
+        return n["frames"] > 5
+
+    with pytest.raises(R.AlbumRenderCancelled):
+        R.encode_chunk(project, job, 0, folder, make_context(False), cancel=cancel)
+    assert list(folder.iterdir()) == []
+
+
+# ---- the whole render ----
+def test_serial_parallel_and_resumed_renders_give_the_same_frames_and_the_audio_is_the_albums_own(tmp_path):
+    job, pcms = make_job(tmp_path)
+    serial = R.render_album(job)
+    frames = video_frames(serial)
+    total_samples = sum(len(p) for p in pcms)
+    assert len(frames) == R.frame_count(total_samples, RATE, FPS)  # 4.4 s -> 132 frames: the concat lost and doubled nothing
+    # the mkv carries the album audio as FLAC: bit-identical to the sources, back to back
+    assert np.array_equal(decode(serial), np.concatenate(pcms))
+    assert not (tmp_path / "cache" / R.job_key(job, album_from_dict(job.album))).exists()  # a success cleans its work folder
+
+    parallel = R.render_album(dataclasses.replace(job, workers=2, out_path=tmp_path / "parallel.mkv"))
+    assert video_frames(parallel) == frames
+
+    # cancel after the first finished chunks, then resume: the finished chunks are reused, the result is the same
+    project = album_from_dict(job.album)
+    folder = R.work_dir(job, project)
+    done = threading.Event()
+    first = {}
+
+    def progress(p):
+        if p.stage == "render" and p.done >= 2 * FPS and not first:
+            first["chunks"] = {f.name: f.stat().st_mtime_ns for f in folder.glob("chunk_?????.mkv")}
+            done.set()
+
+    with pytest.raises(R.AlbumRenderCancelled):
+        R.render_album(dataclasses.replace(job, out_path=tmp_path / "cut.mkv"), progress, cancelled=done.is_set)
+    kept = {f.name: f.stat().st_mtime_ns for f in folder.glob("chunk_?????.mkv")}
+    assert kept and not list(folder.glob("*.part*")) and not (tmp_path / "cut.mkv").exists()  # finished chunks stay, partial ones go
+    resumed = R.render_album(dataclasses.replace(job, out_path=tmp_path / "resumed.mkv"))
+    assert video_frames(resumed) == frames
+
+
+def test_mp4_gets_one_aac_track_with_the_albums_duration_and_a_finished_file_is_never_overwritten(tmp_path):
+    job, pcms = make_job(tmp_path, container="mp4", out_path=tmp_path / "album.mp4")
+    out = R.render_album(job)
+    r = run_ffmpeg(["-v", "error", "-i", str(out), "-map", "0:a", "-f", "s16le", "-ac", "2", "-ar", str(RATE), "-"], timeout=120)
+    assert abs(len(r.stdout) // 4 - sum(len(p) for p in pcms)) <= 2048  # AAC pads to whole frames
+    probe = run_ffmpeg(["-hide_banner", "-i", str(out)], timeout=30).stderr.decode()
+    assert probe.count("Audio:") == 1 and probe.count("Video:") == 1 and "aac" in probe
+    with pytest.raises(RuntimeError):
+        R.render_album(job)  # the destination exists now
+
+
+def test_a_broken_track_fails_the_job_without_a_partial_output(tmp_path):
+    job, _ = make_job(tmp_path)
+    Path(album_from_dict(job.album).tracks[0].info.path).write_bytes(b"not audio")
+    with pytest.raises(Exception):
+        R.render_album(job)
+    assert not (tmp_path / "out.mkv").exists()
+
+
+def test_a_chunk_seam_matches_a_continuous_run_to_within_a_hair(tmp_path):
+    from marea.album.scene import AlbumScene
+    job, _ = make_job(tmp_path)
+    project = album_from_dict(job.album)
+    project.timing = AlbumTiming(RATE, tuple(round(2.2 * RATE) for _ in project.tracks))
+    ctx = make_context(False)
+    chunk1 = list(R.render_chunk_frames(project, job, 1, ctx))  # frames 30..59, warmed up from scratch at frame 30
+    scene = AlbumScene(project, SIZE, ctx=ctx, transition_ms=job.transition_ms)
+    surface = ctx.make_surface(*SIZE)
+    scene.engine.warmup(0.0, 1 / FPS, R.PREROLL_MS)
+    try:
+        for i in range(60):
+            if i:
+                scene.engine.advance(1 / FPS)
+            scene.render(surface.getCanvas())
+            if i >= 30:
+                continuous = ctx.read_rgba(surface).astype(np.int16)
+                diff = np.abs(continuous - chunk1[i - 30].astype(np.int16))
+                assert diff.mean() < 0.5 and (diff > 24).mean() < 0.002, (i, diff.mean())  # Phase 0: <= 0.04 % of pixels differ
+    finally:
+        scene.close()
+
+
+def test_old_work_folders_are_pruned_but_recent_ones_and_the_current_one_stay(tmp_path):
+    import os
+    import time
+    root = tmp_path / "cache"
+    old, recent, keep = (root / n for n in ("old", "recent", "keep"))
+    for d in (old, recent, keep):
+        d.mkdir(parents=True)
+    ancient = time.time() - 30 * 86400
+    for d in (old, keep):
+        os.utime(d, (ancient, ancient))
+    R._prune(root, keep=keep)
+    assert not old.exists() and recent.exists() and keep.exists()

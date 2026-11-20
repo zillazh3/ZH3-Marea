@@ -6,21 +6,26 @@ import threading
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
+from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
                                QLineEdit, QMenu, QProgressBar, QStackedWidget, QTableView, QVBoxLayout, QWidget)
 
 from marea.album import audio as album_audio
 from marea.album.markers import chapters_problems, chapters_txt, resolve_edl
 from marea.album.metadata import apply_resolution, resolve_track
-from marea.album.model import AlbumProject, AlbumTrack, load_album, save_album
+from marea.album.model import AlbumProject, AlbumTrack, album_to_dict, load_album, save_album
 from marea.album.preview import boundary_window, song_window, window_audio
+from marea.album.render import AlbumJob
 from marea.async_util import run_async
+from marea.demo_cover import demo_cover
+from marea.export import ffmpeg
 from marea.export.job import PRESETS
+from marea.export.queue import QueueItem
 from marea.project import ProjectError
 from marea.providers.links import parse_music_link
 from marea.sysutil import is_local_path, safe_filename
 from marea.ui import lang, theme
 from marea.ui.album.preview_window import AlbumPreviewDialog
+from marea.ui.album.video_dialog import AlbumVideoDialog
 from marea.ui.album.table import CINEMATIC, FORMAT, LENGTH, LYRICS, NUM, AlbumDelegate, AlbumTableModel, audio_paths
 from marea.ui.widgets import EmptyState, make_button
 
@@ -30,12 +35,12 @@ EDL_FPS = 60  # the video's frame rate: markers land on its frames
 class AlbumPage(QWidget):
     progress = Signal(int, int, float)  # worker thread -> UI: track, tracks, fraction of the track
 
-    def __init__(self, services, settings: QSettings, toast, edit_track, parent=None, prefer_gpu: bool = True):
+    def __init__(self, services, settings: QSettings, toast, edit_track, parent=None, prefer_gpu: bool = True, queue=None):
         """`edit_track(AlbumTrack)` opens that track's clip in the Editor (which edits it in place)."""
         super().__init__(parent)
         self.setObjectName("Page")
         self.services, self.settings, self.toast, self._edit_track = services, settings, toast, edit_track
-        self.prefer_gpu = prefer_gpu
+        self.prefer_gpu, self.queue = prefer_gpu, queue  # the export queue renders the album video
         self.preview_dialog: AlbumPreviewDialog | None = None
         self.album = AlbumProject()
         self.model = AlbumTableModel(self.album, self)
@@ -79,7 +84,8 @@ class AlbumPage(QWidget):
         lang.bind(self.btn_export, "album.export")
         self.export_menu = QMenu(self)
         self.export_actions = {}
-        for key, i18n_key, call in (("wav", "album.exportWav", lambda: self.export_audio("wav")),
+        for key, i18n_key, call in (("video", "album.exportVideo", self.export_video),
+                                    ("wav", "album.exportWav", lambda: self.export_audio("wav")),
                                     ("flac", "album.exportFlac", lambda: self.export_audio("flac")),
                                     ("chapters", "album.exportChapters", lambda: self.export_text("chapters")),
                                     ("edl", "album.exportEdl", lambda: self.export_text("edl"))):
@@ -387,6 +393,38 @@ class AlbumPage(QWidget):
         self._remember_dir(path)
 
     # ---- exports ----
+    def canvas(self) -> tuple[int, int]:
+        preset = self.settings.value("export/preset", "tiktok")
+        return PRESETS[preset if preset in PRESETS else "tiktok"][1:]
+
+    def export_video(self):
+        """Queue the album video: options, destination, then the export queue renders it in parallel chunks (see marea.album.render)."""
+        if not self.album.tracks or self._cancel is not None or self.queue is None:
+            return
+        dialog = AlbumVideoDialog(self.settings, self.canvas(), self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        opts = dialog.options()
+        default = Path(self._dir()) / f"{safe_filename(self._base_name(), 'Album')} [ZH3 Marea].{opts.container}"
+        path, _ = QFileDialog.getSaveFileName(self, lang.t("album.video.saveTitle"), str(default), lang.t("album.video.filter", ext=opts.container))
+        if not path:
+            return
+        self._remember_dir(path)
+        want = (self.settings.value("export/encoder", "auto"), self.settings.value("export/codec", "h264"))
+        album = self.album
+        run_async(lambda: ffmpeg.resolve_encoder(*want),  # the first call probes the encoders: off the UI thread
+                  lambda enc: self._enqueue_video(album, opts, Path(path), *enc), self._failed)
+
+    def _enqueue_video(self, album: AlbumProject, opts, path: Path, backend: str, codec: str):
+        if album is not self.album or self.queue is None:
+            return
+        job = AlbumJob(album_to_dict(album), path, size=self.canvas(), encoder=backend, codec=codec, container=opts.container,
+                       transition_ms=opts.transition_ms, workers=opts.workers, prefer_gpu=self.prefer_gpu)
+        first = next((t.clip for t in album.tracks if t.clip is not None), None)
+        cover = first.cover_png() if first is not None else bytes(demo_cover().encodeToData())
+        self.queue.add(QueueItem(album.title or self._base_name(), album.artist, cover, job))
+        self.toast(lang.t("album.video.queued", name=path.name), "ok")
+
     def export_audio(self, container: str):
         infos = self._infos()
         if not infos or self._cancel is not None:
