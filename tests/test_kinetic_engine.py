@@ -249,3 +249,77 @@ def test_migration_from_unversioned_file_and_param_clamping():
     assert p.id.startswith("u-") and p.name == "Legacy"
     assert p.params.behavior == "neutral" and p.params.speed == 2.5 and p.params.amp == KineticParams().amp
     assert migrate({"schema": SCHEMA, "schemaVersion": 1, "presets": []})["schemaVersion"] == 1
+
+
+# ---- studio hooks (live pointer forces, retune, reset, NONE) -------------------------------------------------------------------
+def _run(sim, t0=8.6, t1=12.0, step=1 / 60):
+    out = None
+    t = t0
+    while t < t1:
+        out = sim.state_at(t)
+        t += step
+    return out
+
+
+@pytest.mark.parametrize("behavior", ["elastic", "gravity", "wave"])
+def test_live_off_ignores_pointer_and_drag(behavior):
+    a, b = make(behavior), make(behavior)
+    b.set_pointer(5.0, 4.0, "repel")
+    b.grab(float(b.hx[0]), float(b.hy[0]))
+    assert np.array_equal(snap(_run(a)), snap(_run(b)))
+
+
+def test_reset_equals_a_fresh_simulation():
+    a, b = make("gravity"), make("gravity")
+    _run(a)
+    a.reset()
+    assert np.array_equal(snap(a.state_at(11.3)), snap(b.state_at(11.3)))
+
+
+def test_retune_keeps_the_state_continuous_and_changes_later_motion():
+    a = make("wave")
+    before = snap(_run(a, 8.6, 11.0)).copy()
+    a.retune(KineticParams(behavior="wave", amp=0.2, speed=0.8))
+    after = snap(a.state_at(11.0 + 1 / 120))
+    assert np.abs(after - before).max() < 0.5  # no jump
+    b = make("wave")
+    assert not np.array_equal(snap(_run(a, 11.0, 12.5)), snap(_run(b, 8.6, 12.5)))
+    a.state_at(9.0)  # a backward seek after a retune restarts from tick 0 instead of raising
+    a.retune(KineticParams(behavior="float"))
+    assert a.P.behavior == "float" and a.tick <= 2
+
+
+def test_pointer_forces_move_letters_and_stay_finite_and_inside_bounds():
+    for mode in ("repel", "attract"):
+        free, live = make("neutral"), make("neutral")
+        live.live = True
+        px, py = float(live.hx[2]), float(live.hy[2])
+        live.set_pointer(px, py + 0.2, mode)
+        f = _run(live, 8.6, 11.0)
+        assert np.isfinite(snap(f)).all()
+        assert (f.x >= BOUNDS[0]).all() and (f.x <= BOUNDS[2]).all() and (f.y >= BOUNDS[1]).all() and (f.y <= BOUNDS[3]).all()
+        assert np.abs(f.x - free.state_at(11.0).x).max() > 0.01 or np.abs(f.y - free.state_at(11.0).y).max() > 0.01
+
+
+def test_a_grabbed_letter_follows_the_pointer_and_keeps_momentum_on_release():
+    s = make("neutral")
+    s.live = True
+    _run(s, 8.6, 9.0)
+    i = s.grab(float(s.hx[1]), float(s.hy[1]))
+    assert i >= 0 and s.grab(-50.0, -50.0) == -1 and s.drag == i
+    s.drag_to(float(s.hx[1]) + 2.0, float(s.hy[1]) + 1.0)
+    f = _run(s, 9.0, 9.5)
+    assert abs(f.x[i] - (s.hx[i] + 2.0)) < 0.3
+    s.release(4.0, 0.0)
+    assert s.drag == -1 and s.vx[i] > 1.0
+
+
+def test_a_category_can_be_assigned_to_none():
+    from marea.kinetic.presets import NONE
+    st = Store()
+    assert st.preset_for_category("water") is not None
+    st.assign("water", NONE)
+    assert st.preset_for_category("water") is None
+    assert Store.from_dict(st.to_dict()).assignments == {"water": NONE}
+    st.assign("water", None)
+    assert st.preset_for_category("water") is not None

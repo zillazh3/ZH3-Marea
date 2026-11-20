@@ -14,6 +14,19 @@ RANGES: dict[str, tuple[float, float]] = {
 }
 
 
+# Behavior-specific params: only these matter to that behavior, so the studio shows only them (the rest of RANGES is common to all).
+RELEVANT: dict[str, tuple[str, ...]] = {
+    "neutral": (), "elastic": (), "pulse": (), "echo": (), "stretch": (),
+    "gravity": ("gravity", "bounce", "friction", "cycle", "floor_em"),
+    "fragment": ("dispersion",),
+    "wave": ("amp", "freq", "phase"),
+    "impact": ("imp_strength", "recovery"),
+    "morph": ("morph_hold",),
+    "float": ("drift",),
+}
+SPECIFIC = frozenset(f for fs in RELEVANT.values() for f in fs)
+
+
 @dataclass(frozen=True, slots=True)
 class KineticParams:
     behavior: str = "neutral"

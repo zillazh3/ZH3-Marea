@@ -17,6 +17,7 @@ VERSION = 1
 MAX_BYTES = 256 * 1024
 MAX_PRESETS = 200
 SEMANTIC = "semantic"  # behavior of a preset that means "each word follows its WordFX category"
+NONE = "none"  # an assignment meaning "this category never moves" (as opposed to no assignment: the default preset)
 
 
 class PresetError(ValueError):
@@ -125,6 +126,8 @@ class Store:
         return [*BUILTIN, *self.presets.values()]
 
     def preset_for_category(self, category: str) -> Preset | None:
+        if self.assignments.get(category) == NONE:
+            return None
         for pid in (self.assignments.get(category), DEFAULT_ASSIGNMENTS.get(category)):  # a dangling assignment falls back to the default
             if pid and (p := self.get(pid)) is not None:
                 return p
@@ -165,7 +168,7 @@ class Store:
     def assign(self, category: str, pid: str | None) -> None:
         if pid is None:
             self.assignments.pop(category, None)
-        elif self.get(pid) is None:
+        elif pid != NONE and self.get(pid) is None:
             raise PresetError("Unknown preset.")
         else:
             self.assignments[category] = pid
@@ -186,7 +189,7 @@ class Store:
         store = Store([_parse_preset(d) for d in items[:MAX_PRESETS]])
         asg = raw.get("assignments", {})
         if isinstance(asg, dict):
-            store.assignments = {str(c): p for c, p in asg.items() if isinstance(p, str) and store.get(p)}
+            store.assignments = {str(c): p for c, p in asg.items() if isinstance(p, str) and (p == NONE or store.get(p))}
         return store
 
     def import_file(self, path: Path) -> list[Preset]:

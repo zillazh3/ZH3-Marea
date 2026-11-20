@@ -322,6 +322,28 @@ def fragment(s, h):
     s.ta[drift] = 0.85
 
 
+# ---- studio-only live forces ---------------------------------------------------------------------------------------------------
+def live_forces(s, h):
+    """A grabbed letter follows the pointer; the cursor field pushes or pulls the rest (prototype: radius 1.3 em, 14000 px/s^2 at 120 px)."""
+    if s.pointer is not None:
+        px, py, mode = s.pointer
+        dx, dy = s.x - px, s.y - py
+        d2 = dx * dx + dy * dy
+        near = (d2 < 1.69) & (d2 > 1e-4)
+        if s.drag >= 0:
+            near[s.drag] = False
+        if near.any():
+            dist = np.sqrt(d2[near])
+            f = (1.0 - dist / 1.3) ** 2 * (1.0 if mode == "repel" else -1.0) * (14000.0 / 120.0) * s.I
+            s.vx[near] += dx[near] / dist * f * h
+            s.vy[near] += dy[near] / dist * f * h
+    d = s.drag
+    if d >= 0:
+        gx, gy = s.drag_xy
+        s.vx[d] = (gx - s.x[d]) * 28.0
+        s.vy[d] = (gy - s.y[d]) * 28.0
+
+
 # ---- events -------------------------------------------------------------------------------------------------------------------
 def fire(s, m):
     """Delayed per-glyph kick: the glyphs in mask `m` get their accent now."""

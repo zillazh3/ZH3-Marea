@@ -144,9 +144,19 @@ class LineSim:
         x0, y0, x1, y1 = bounds
         self.lox, self.hix = np.minimum(x0 + MARGIN, self.hx), np.maximum(x1 - MARGIN, self.hx)
         self.loy, self.hiy = np.minimum(y0 + MARGIN, self.hy), np.maximum(y1 - MARGIN * 0.9, self.hy)
-        self.floor_y = np.minimum(self.hy + self.P.floor_em, y1)
         self.MS = B.morph_targets(self, x1 - x0)
-        # state
+        # studio only (marea.ui.oleaje): pointer forces on a live simulation. Never switched on for a render or an export.
+        self.live = False
+        self.pointer: tuple[float, float, str] | None = None
+        self.drag, self.drag_xy = -1, (0.0, 0.0)
+        self._derive()
+        self._init_state()
+        self.frame = Frame(n)
+
+    def _init_state(self):
+        """Tick 0 with the current params: anchors, zero velocities, the lineEnter events applied."""
+        n, m = self.n, self.m
+        self.floor_y = np.minimum(self.hy + self.P.floor_em, self.bounds[3])
         self.S = np.zeros((NCH, n))
         self.W = np.zeros((NW, m))
         self.W[DUR] = 1.7
@@ -161,9 +171,8 @@ class LineSim:
         self.tick = 0
         self.ev_i = 0
         self.t_sim = 0.0
-        self._derive()
-        idle = self.P.morph_hold + 1.1 if self.P.behavior == "morph" else 0.0
-        self.ev = compile_events(self.origin, list(zip(self.wb, self.we)), self.line_end, lead_s, self.P.bpm, self.P.beat_offset_s, idle)
+        self.drag = -1
+        self._compile_events()
         self._run_events()
         self._bound()
         self.snaps = {0: self._pack()}
@@ -171,7 +180,57 @@ class LineSim:
         self._b1 = np.zeros_like(self.S)
         self._cn = -1
         self._mixed = np.zeros_like(self.S)
-        self.frame = Frame(n)
+
+    def _compile_events(self):
+        idle = self.P.morph_hold + 1.1 if self.P.behavior == "morph" else 0.0
+        self.ev = compile_events(self.origin, list(zip(self.wb, self.we)), self.line_end, self.lead, self.P.bpm, self.P.beat_offset_s, idle)
+
+    def reset(self):
+        """Back to tick 0 with the current params (bit-identical to a newly built simulation)."""
+        self._init_state()
+
+    def retune(self, params: KineticParams):
+        """Studio only: change the params of a running simulation without a visible jump (the state keeps going). A different behavior
+        restarts it. Snapshots are dropped, so a later backward seek re-simulates from tick 0 with the new params."""
+        p = params.clamped()
+        if p.behavior == "semantic":
+            raise ValueError("resolve the 'semantic' behavior to a concrete one per word before simulating")
+        changed = p.behavior != self.P.behavior
+        self.P = p
+        self._derive()
+        if changed:
+            self.reset()
+            return
+        self.floor_y = np.minimum(self.hy + p.floor_em, self.bounds[3])
+        self._compile_events()
+        self.ev_i = sum(1 for e in self.ev if e[0] <= self.tick)  # what already happened stays happened
+        self.snaps = {}
+        self._cn = -1
+
+    # ---- studio-only pointer interaction --------------------------------------------------------------------------------------
+    def set_pointer(self, x: float | None, y: float = 0.0, mode: str = "repel"):
+        """Cursor field at (x, y) em: `repel` pushes the letters away, `attract` pulls them in; `off` or x=None does nothing."""
+        self.pointer = None if x is None or mode == "off" else (float(x), float(y), mode)
+
+    def grab(self, x: float, y: float, radius: float = 0.65) -> int:
+        """Pick the letter nearest to (x, y) within `radius` em and make it follow the pointer; -1 if there is none."""
+        d2 = (self.x - x) ** 2 + (self.y - y) ** 2
+        i = int(np.argmin(d2))
+        if d2[i] > radius * radius:
+            return -1
+        self.drag, self.drag_xy = i, (float(x), float(y))
+        return i
+
+    def drag_to(self, x: float, y: float):
+        if self.drag >= 0:
+            self.drag_xy = (float(x), float(y))
+
+    def release(self, vx: float = 0.0, vy: float = 0.0):
+        """Let go with the pointer's velocity (em/s)."""
+        if self.drag >= 0:
+            self.vx[self.drag] = min(33.3, max(-33.3, vx)) * 0.7
+            self.vy[self.drag] = min(33.3, max(-33.3, vy)) * 0.7
+            self.drag = -1
 
     # ---- plumbing -------------------------------------------------------------------------------------------------------------
     def _bind(self):
@@ -236,6 +295,8 @@ class LineSim:
             if fire.any():
                 B.fire(self, fire)
         self.beh(self, h)
+        if self.live:
+            B.live_forces(self, h)
         if self.P.behavior != "fragment":
             B.spr(self, self.vsep, self.sep, 0.0, k, c, h)
         t1 = self._t1
@@ -289,9 +350,12 @@ class LineSim:
     def _goto(self, n: int):
         if n < self.tick:
             k = (n // SNAP_EVERY) * SNAP_EVERY
-            while k not in self.snaps:
+            while k >= 0 and k not in self.snaps:
                 k -= SNAP_EVERY
-            self._unpack(self.snaps[k])
+            if k < 0:  # retune() dropped the snapshots: start over with the current params
+                self.reset()
+            else:
+                self._unpack(self.snaps[k])
         while self.tick < n:
             self._step()
 
