@@ -37,21 +37,35 @@ class KinView:
     echo: bool
 
 
+@dataclass(slots=True)
+class KinStudio:
+    """What the Oleaje studio asks of the scene (preview only: an export never has one). `live`: pointer forces on (Free text)."""
+    live: bool = False
+    pointer: tuple[float, float] | None = None  # device px of the preview surface
+    mode: str = "repel"  # cursor field: repel / attract / off
+    pressed: bool = False  # the button is down: grab the nearest letter
+    anchors: bool = False  # draw each letter's anchor and its offset
+
+
 class _Group:
-    __slots__ = ("sim", "sig", "slices")
+    __slots__ = ("sim", "sig", "slices", "last")
 
     def __init__(self, sim, sig, slices):
-        self.sim, self.sig, self.slices = sim, sig, slices
+        self.sim, self.sig, self.slices, self.last = sim, sig, slices, None
 
 
 class KineticLines:
     def __init__(self, fonts):
         self.fonts = fonts
         self._groups: OrderedDict = OrderedDict()
+        self.overlay: list = []  # studio anchors: [(anchor x, anchor y, x, y)] per simulation of the last call, em
 
-    def line_views(self, L, lay, rows, widths, size: float, t_s: float, reduce: bool, extras: bool = True) -> dict:
+    def line_views(self, L, lay, rows, widths, size: float, t_s: float, reduce: bool, extras: bool = True,
+                   studio: KinStudio | None = None, ptr: tuple[float, float] | None = None) -> dict:
         """{id(word): KinView} for the words of this line that carry a kinetic assignment. `extras=False` (a dimmed, blurred line) leaves
-        out trails, motion blur and ghosts: they would cost draw calls nobody can see."""
+        out trails, motion blur and ghosts: they would cost draw calls nobody can see. `studio` and `ptr` (line-local em) only come from
+        the Oleaje studio: they retune a running simulation when its params change and feed the pointer to a live one."""
+        self.overlay = []
         members: dict[KineticWord, list] = {}
         for ri, (row, rw) in enumerate(zip(rows, widths)):
             x0 = lay.width - lay.pad_r - rw if L.duet else lay.pad_l
@@ -60,16 +74,42 @@ class KineticLines:
                     members.setdefault(w.kin, []).append((w, ri, x0 + wx))
         out = {}
         for kin, ws in members.items():
-            grp = self._group(L, lay, size, reduce, kin, ws)
-            out.update(self._views(grp, t_s, extras))
+            grp = self._group(L, lay, size, reduce, kin, ws, studio)
+            if studio is not None:
+                grp.sim.live = studio.live
+                if studio.live:
+                    self._pointer(grp, studio, ptr, t_s)
+            out.update(self._views(grp, t_s, extras, self.overlay if studio is not None and studio.anchors else None))
         return out
 
-    def _group(self, L, lay, size: float, reduce: bool, kin: KineticWord, ws: list) -> _Group:
-        key = (id(L), kin)
+    @staticmethod
+    def _pointer(grp: _Group, studio: KinStudio, ptr, t_s: float):
+        sim = grp.sim
+        if ptr is None:
+            if sim.drag >= 0:
+                sim.release()
+            sim.set_pointer(None)
+            return
+        x, y = ptr
+        sim.set_pointer(x, y, studio.mode)
+        if studio.pressed and sim.drag < 0:
+            sim.grab(x, y)
+        elif studio.pressed:
+            sim.drag_to(x, y)
+        elif sim.drag >= 0:  # let go with the pointer's speed over the last frame
+            lt, lx, ly = grp.last or (t_s, x, y)
+            dt = t_s - lt
+            sim.release((x - lx) / dt if 0.0 < dt < 0.2 else 0.0, (y - ly) / dt if 0.0 < dt < 0.2 else 0.0)
+        grp.last = (t_s, x, y)
+
+    def _group(self, L, lay, size: float, reduce: bool, kin: KineticWord, ws: list, studio: KinStudio | None = None) -> _Group:
+        key = (id(L), kin.preset_id, kin.line_seed) if studio is not None else (id(L), kin)  # the studio edits params of a running sim
         sig = (size, lay.width, len(L.words), reduce, tuple(id(w) for w, _, _ in ws))
         g = self._groups.get(key)
         if g is not None and g.sig == sig:
             self._groups.move_to_end(key)
+            if studio is not None and g.sim.P != kin.params.clamped():
+                g.sim.retune(kin.params)
             return g
         from marea.wordfx import render  # shares the draw code's glyph advances so the anchors match the letters exactly
         index = {id(w): i for i, w in enumerate(L.words)}
@@ -88,10 +128,12 @@ class KineticLines:
         return g
 
     @staticmethod
-    def _views(grp: _Group, t_s: float, extras: bool) -> dict:
+    def _views(grp: _Group, t_s: float, extras: bool, overlay: list | None = None) -> dict:
         sim = grp.sim
         f = sim.state_at(t_s, extras)
         hx, hy = sim.hx, sim.hy
+        if overlay is not None:
+            overlay.append((hx.tolist(), hy.tolist(), f.x.tolist(), f.y.tolist()))
         dx, dy = (f.x - hx).tolist(), (f.y - hy).tolist()
         rot, sx, sy, alpha = f.rotation.tolist(), f.scale_x.tolist(), f.scale_y.tolist(), f.alpha.tolist()
         flash, sep, cut, vx, vy = f.flash.tolist(), f.split_sep.tolist(), f.split_angle.tolist(), f.vx.tolist(), f.vy.tolist()

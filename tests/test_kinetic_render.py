@@ -95,3 +95,38 @@ def test_loop_mode_and_background_words_never_move():
     px(sc, 12500)
     assert all(not w.bg or w.kin is None for item in sc.engine.items for w in item.words)
     assert sc._kin_lines  # the lines that carry kinetic words are known (their layers get room)
+
+
+# ---- studio-only hooks of the scene (never set by the editor or the export) ----------------------------------------------------
+def _studio_scene(**kw):
+    from marea.wordfx.kinetic_bridge import KinStudio
+    sc = scene(make_plan(overrides=OVERRIDES, kinetic_store=Store()))
+    sc.kin_studio = KinStudio(**kw)
+    return sc
+
+
+def test_a_studio_that_is_not_live_changes_nothing_but_the_anchor_overlay():
+    plain = px(scene(make_plan(overrides=OVERRIDES, kinetic_store=Store())), 10300)
+    assert np.array_equal(px(_studio_scene(pointer=(130.0, 200.0), pressed=True), 10300), plain)  # live is off: the pointer is ignored
+    assert not np.array_equal(px(_studio_scene(anchors=True), 10300), plain)
+
+
+def test_the_cursor_field_moves_letters_only_in_a_live_studio():
+    plain = px(scene(make_plan(overrides=OVERRIDES, kinetic_store=Store())), 10300)
+    moved = [(x, y) for x in range(20, 270, 45) for y in range(120, 400, 40)
+             if not np.array_equal(px(_studio_scene(live=True, pointer=(float(x), float(y))), 10300), plain)]
+    assert moved, "no pointer position pushed any letter"
+
+
+def test_retuning_a_running_studio_simulation_keeps_going_without_error():
+    base = make_plan(overrides=OVERRIDES, kinetic_store=Store())
+    from marea.wordfx.kinetic_bridge import KinStudio
+    ly = exact_lyrics()
+    sc = Scene(ly, demo_cover(), SIZE, style=STYLE, wordfx=base)
+    sc.kin_studio = KinStudio()
+    px(sc, 10300)
+    sim = next(iter(sc._kin._groups.values())).sim
+    slow = {k: replace(v, params=replace(v.params, speed=0.5)) for k, v in base.kinetic.items()}
+    sc.attach_wordfx(ly, replace(base, kinetic=slow))
+    px(sc, 10600)
+    assert next(iter(sc._kin._groups.values())).sim is sim and sim.P.speed == 0.5  # retuned in place, not rebuilt

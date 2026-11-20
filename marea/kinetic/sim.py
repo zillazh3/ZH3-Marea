@@ -204,8 +204,7 @@ class LineSim:
         self.floor_y = np.minimum(self.hy + p.floor_em, self.bounds[3])
         self._compile_events()
         self.ev_i = sum(1 for e in self.ev if e[0] <= self.tick)  # what already happened stays happened
-        self.snaps = {}
-        self._cn = -1
+        self.snaps = {}  # new ones are taken as the simulation moves on
 
     # ---- studio-only pointer interaction --------------------------------------------------------------------------------------
     def set_pointer(self, x: float | None, y: float = 0.0, mode: str = "repel"):

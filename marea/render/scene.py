@@ -176,6 +176,7 @@ class Scene:
         self._wfx_mods: tuple | None = None
         self._kin_lines: set[int] = set()  # id() of the items that carry kinetic words (their layers get extra room)
         self._kin = None  # marea.wordfx.kinetic_bridge.KineticLines, created the first time a kinetic word is drawn
+        self.kin_studio = None  # marea.wordfx.kinetic_bridge.KinStudio: only the Oleaje studio's preview sets it
         credit = lyrics.credit_lines() if self.style.credit and loop is None else []
         self._credit_rows, self._credit_size, credit_h = layout_credit(
             credit, self.fonts, self.size, stage_w - PAD_L * self.size - PAD_R * stage_w)
@@ -819,7 +820,16 @@ class Scene:
             if self._kin is None:
                 from marea.wordfx.kinetic_bridge import KineticLines
                 self._kin = KineticLines(self.fonts)
-            kin_views = self._kin.line_views(L, lay, rows, widths, size, t_now, self.engine.p.reduce, L.act > 0.02)
+            studio, ptr = self.kin_studio, None
+            if studio is not None and studio.pointer is not None:  # device px -> this line's local em, whatever the scroll and scale
+                inv = skia.Matrix()
+                if canvas.getTotalMatrix().invert(inv):
+                    pt = inv.mapXY(*studio.pointer)
+                    ptr = (pt.x() / size, pt.y() / size)
+            kin_views = self._kin.line_views(L, lay, rows, widths, size, t_now, self.engine.p.reduce, L.act > 0.02, studio, ptr)
+            if studio is not None and studio.anchors and self._kin.overlay:
+                from marea.wordfx.render import draw_kin_anchors
+                draw_kin_anchors(canvas, self._kin.overlay, size)
         for ri, (row, rw) in enumerate(zip(rows, widths)):
             x0 = lay.width - lay.pad_r - rw if L.duet else lay.pad_l  # dueto: alineado a la derecha
             line_gap, extras, cap = 0.0, None, 0.0  # moment: the letters of the sung line open gently (a held word a bit more); the row spreads about its centre, never past its free margin

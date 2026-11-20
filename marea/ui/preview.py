@@ -126,6 +126,8 @@ class PreviewWidget(QWidget):
         self._ui_win = {"tick": 0.0, "warmup": 0.0, "paint": 0.0}
         self._ui_last, self._audio_last = dict(self._ui_win), self._audio.stats()
         self._ui_slow, self._win_t0 = 0, perf_counter()
+        self.on_scene = None  # Oleaje studio: called with the scene after every (re)build, to re-apply its preview-only flags
+        self._on_pointer = None  # Oleaje studio: called with (surface px or None, button down)
         QShortcut(QKeySequence("F3"), self, activated=self.toggle_debug)
         self._timer = QTimer(self, interval=TICK_MS, timerType=Qt.PreciseTimer)
         self._timer.timeout.connect(self._tick)
@@ -306,13 +308,49 @@ class PreviewWidget(QWidget):
         else:
             self.scene = self._single_song_scene(size)
         self._surface, self._tex = self.ctx.make_surface(*size), None
+        if self.on_scene is not None:
+            self.on_scene(self.scene)
         self.seek(offset)
+
+    # ---- pointer (Oleaje studio only) ----
+    def set_pointer_handler(self, cb):
+        """`cb(surface px (x, y) | None, pressed)` on every mouse move, press and leave; None turns it off."""
+        self._on_pointer = cb
+        self.setMouseTracking(cb is not None)
+        if self._view is not None:
+            self._view.setMouseTracking(cb is not None)
+
+    def canvas_pos(self, pos) -> tuple[float, float] | None:
+        """A widget position (QPointF) as pixels of the frame the scene draws, or None outside the frame."""
+        box, _ = self._box()
+        if self._surface is None or not box.contains(pos):
+            return None
+        return ((pos.x() - box.x()) * self._surface.width() / box.width(), (pos.y() - box.y()) * self._surface.height() / box.height())
+
+    def _pointer_event(self, e, pressed: bool):
+        if self._on_pointer is not None:
+            self._on_pointer(self.canvas_pos(e.position()), pressed)
+
+    def mousePressEvent(self, e):
+        self._pointer_event(e, True)
+
+    def mouseMoveEvent(self, e):
+        self._pointer_event(e, bool(e.buttons() & Qt.LeftButton))
+
+    def mouseReleaseEvent(self, e):
+        self._pointer_event(e, False)
+
+    def leaveEvent(self, e):
+        if self._on_pointer is not None:
+            self._on_pointer(None, False)
+        super().leaveEvent(e)
 
     def _use_gl_view(self, on: bool):
         """Show the frame through the GL view (needs a render context that shares its textures) or through a QImage."""
         if on and self._view is None:
             self._view = _GLView(self)
             self._view.setGeometry(self.rect())
+            self._view.setMouseTracking(self._on_pointer is not None)
         if self._view is not None:
             self._view.setVisible(on)
         self._gl_on, self._tex = on, None

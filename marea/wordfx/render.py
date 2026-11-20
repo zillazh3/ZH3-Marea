@@ -224,6 +224,20 @@ def _body_split(canvas, blob, lx, base, size, w, color, alpha, sep_em, cut, sc: 
         canvas.restore()
 
 
+def draw_kin_anchors(canvas, overlay, size: float) -> None:
+    """Studio overlay: a cross on every letter's anchor and a dashed line to where the letter is now (line-local em -> px)."""
+    cross, line = skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeWidth=1.0, Color=skia.Color(255, 255, 255, 150)), skia.Paint(
+        AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeWidth=1.0, Color=skia.Color(255, 255, 255, 90), PathEffect=skia.DashPathEffect.Make([4.0, 4.0], 0.0))
+    arm = 0.07 * size
+    for hx, hy, x, y in overlay:
+        for ax, ay, px, py in zip(hx, hy, x, y):
+            ax, ay, px, py = ax * size, ay * size, px * size, py * size
+            canvas.drawLine(ax - arm, ay, ax + arm, ay, cross)
+            canvas.drawLine(ax, ay - arm, ax, ay + arm, cross)
+            if abs(px - ax) + abs(py - ay) > 1.0:
+                canvas.drawLine(ax, ay, px, py, line)
+
+
 def _draw_kin_extras(canvas, kin, base_states, states, blobs, xs, letters, base, cy, size, wipe_alpha, sc: _RenderScratch) -> None:
     """Kinetic trails, motion blur and echo ghosts: body-coloured copies behind the letters, at most 8 trail poses and 3 blur copies."""
     n = len(states)
