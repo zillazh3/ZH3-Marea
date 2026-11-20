@@ -92,6 +92,14 @@ def build_style_tab(editor, reduces_motion_fn) -> QWidget:
     ed.cb_fxbg.toggled.connect(lambda v: (ed.settings.setValue("wordfx/adapt_bg", v), ed._wordfx_sync()))
     form.addRow(ed.cb_fxbg)
 
+    ed.cb_kin_start = QCheckBox()  # shown only while Kinetic typography is on (experimental)
+    lang.bind(ed.cb_kin_start, "style.kineticOnStart")
+    lang.bind(ed.cb_kin_start, "style.kineticOnStartTip", "setToolTip")
+    ed.cb_kin_start.setChecked(ed.settings.value("wordfx/kinetic_on_start", False, type=bool))
+    ed.cb_kin_start.setVisible(False)
+    ed.cb_kin_start.toggled.connect(lambda v: (ed.settings.setValue("wordfx/kinetic_on_start", v), ed._wordfx_sync()))
+    form.addRow(ed.cb_kin_start)
+
     ed._fx_action = CoalescedAction(16, ed._wordfx_sync, ed)
     fx_row.valueChanged.connect(lambda _v: ed._fx_action.schedule())
     fx_row.sliderReleased.connect(ed._fx_action.flush)

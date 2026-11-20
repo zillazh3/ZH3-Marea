@@ -28,6 +28,7 @@ MAX_SNAPS = 600
 TRAIL_EVERY = 4
 TRAIL_LEN = 8
 MARGIN = 0.3
+GATE_RAMP_S = 0.2  # fade-in of the motion at the verse's start when it is gated
 CAP_EM = 0.05  # while a word is sung nothing is farther than this from its anchor
 CAP_RAD = 0.08
 
@@ -90,14 +91,18 @@ class Frame:
 class LineSim:
     def __init__(self, glyphs: Sequence[Glyph], spans: Sequence[tuple[int, float, float]], params: KineticParams, seed: int,
                  bounds: tuple[float, float, float, float], *, line_start_s: float | None = None, line_end_s: float | None = None,
-                 origin_s: float | None = None, lead_s: float = 0.6, reduced: bool = False, tail_s: float = 6.0):
-        """`spans`: (word id, begin_s, end_s) of the sung words; every glyph's word must be listed. `bounds`: frame (x0, y0, x1, y1) in em."""
+                 origin_s: float | None = None, lead_s: float = 0.6, reduced: bool = False, tail_s: float = 6.0,
+                 gate_s: float | None = None):
+        """`spans`: (word id, begin_s, end_s) of the sung words; every glyph's word must be listed. `bounds`: frame (x0, y0, x1, y1) in em.
+        `gate_s`: the motion is only shown from this instant (the verse's start): letters rest on their anchors before it and the motion
+        fades in over GATE_RAMP_S. The simulation itself is the same, so the result stays a pure function of the inputs."""
         if not glyphs:
             raise ValueError("a kinetic simulation needs at least one glyph")
         self.P = params.clamped()
         if self.P.behavior == "semantic":
             raise ValueError("resolve the 'semantic' behavior to a concrete one per word before simulating")
         self.reduced = reduced
+        self.gate_s = gate_s
         self.n = n = len(glyphs)
         self.bounds = bounds
         wmap = {w: i for i, (w, _, _) in enumerate(spans)}
@@ -385,7 +390,15 @@ class LineSim:
         rd = np.clip((t_s - self.we) / P.release_s, 0.0, 1.0)
         rd = rd * rd * (3.0 - 2.0 * rd)
         act = ru * (1.0 - rd)
-        return (1.0 - (1.0 - P.active_gain) * act)[..., self.wi], act[..., self.wi]  # t_s may be (m, 1): m instants at once
+        env = 1.0 - (1.0 - P.active_gain) * act
+        if self.gate_s is not None:
+            env = env * self._gate(t_s)
+        return env[..., self.wi], act[..., self.wi]  # t_s may be (m, 1): m instants at once
+
+    def _gate(self, t_s):
+        """0 before `gate_s`, smoothly up to 1 over GATE_RAMP_S (t_s: a scalar or an (m, 1) array of instants)."""
+        u = np.clip((np.asarray(t_s) - self.gate_s) / GATE_RAMP_S, 0.0, 1.0)
+        return u * u * (3.0 - 2.0 * u)
 
     def _pose(self, x, y, r, sc, q, t_s):
         env, act = self.env(t_s)
@@ -403,7 +416,7 @@ class LineSim:
         F.alpha[:] = 1.0 + (M[A] - 1.0) * env
         F.split_sep[:] = M[SEP] * env
         F.split_angle[:] = M[CUTA]
-        F.flash[:] = M[FLASH]
+        F.flash[:] = M[FLASH] * (1.0 if self.gate_s is None else float(self._gate(t_s)))
         F.vx[:], F.vy[:] = M[VX] * env, M[VY] * env
         bad = ~(np.isfinite(F.x) & np.isfinite(F.y) & np.isfinite(F.rotation) & np.isfinite(F.scale_x) & np.isfinite(F.scale_y))
         if bad.any():  # never hand a NaN to the renderer
@@ -426,7 +439,7 @@ class LineSim:
         G = self.G
         for s in range(min(self.gn, MAX_GHOSTS) if trails else 0):
             age = t_s - (self.origin + G[s, 1] * DT)
-            alpha = G[s, 7] - G[s, 8] * age
+            alpha = (G[s, 7] - G[s, 8] * age) * (1.0 if self.gate_s is None else float(self._gate(t_s)))
             if age < 0.0 or alpha <= 0.0:
                 continue
             j = F.n_ghost

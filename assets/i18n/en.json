@@ -1293,7 +1293,9 @@
     "motionTip": "Per-character motion: wave, bounce or breathing. Auto picks per line based on its tempo and text.",
     "reduce": "Reduced motion",
     "reduceTip": "No per-character layer, no per-syllable jumps and no vibrato: only the fill, the glow and the scroll remain",
-    "vibrato": "Micro-vibrato"
+    "vibrato": "Micro-vibrato",
+    "kineticOnStart": "Kinetic motion only when the verse starts",
+    "kineticOnStartTip": "Letters of a verse stay still until it is sung and the motion starts with it, so upcoming verses keep the surprise. Experimental"
   },
   "widgets": {
     "badgeError": "—",

@@ -82,13 +82,14 @@ def build_plan(lyrics: Lyrics, lib: library.Library | None = None, intensity: fl
                profile=None, audio_stats=None, adapt_bg: bool = True,
                rules: rules_mod.Rules | None = None,
                matches: dict[tuple[int, int], Match] | None = None,
-               audio_offset_ms: float = 0.0, kinetic_store=None) -> FxPlan:
+               audio_offset_ms: float = 0.0, kinetic_store=None, kinetic_on_start: bool = False) -> FxPlan:
     """analysis: `marea.model.cinematic.AudioAnalysis` del audio local (RMS y pulso) o None.
     profile: `marea.wordfx.profile.SongProfile` (ánimo de la canción: línea base por tramo del arco y raw_vocals) o None.
     audio_stats: `fxtypes.AudioStats` (aporta la curva de tensión vocal) o None.
     overrides: de la canción; None = leer `songs/<pista>.json` (así un archivo editado entra en el siguiente armado).
     rules / matches: caches opcionales para evitar reparsear `rules.json` o rehacer `match_lyrics` al mover sliders.
-    kinetic_store: `marea.kinetic.presets.Store` that assigns kinetic presets to words; None = kinetic engine off (`plan.kinetic == {}`)."""
+    kinetic_store: `marea.kinetic.presets.Store` that assigns kinetic presets to words; None = kinetic engine off (`plan.kinetic == {}`).
+    kinetic_on_start: the kinetic motion of a verse shows only from the verse's start (see `KineticWord.on_start`)."""
     lib = lib or library.load()
     rls = rules if rules is not None else rules_mod.load()
     track = track_key(lyrics, track_id)
@@ -224,7 +225,7 @@ def build_plan(lyrics: Lyrics, lib: library.Library | None = None, intensity: fl
     if kinetic_store is not None:
         from marea.wordfx import kinetic_plan  # lazy: only needed when the kinetic engine is on
         kinetic = kinetic_plan.resolve(lyrics, words, kinetic_store, song_overrides, matches, track=track,
-                                       line_keys=[_line_key(l.text) for l in lyrics.lines], intensity=intensity, mult=mult)
+                                       line_keys=[_line_key(l.text) for l in lyrics.lines], intensity=intensity, mult=mult, on_start=kinetic_on_start)
     return FxPlan(
         words, intensity, rms, rate or 100.0, strain,
         float(getattr(audio_stats, "strain_rate", 50.0)), adapt_bg,

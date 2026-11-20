@@ -1293,7 +1293,9 @@
     "motionTip": "Movimiento por carácter: onda, rebote o respiración. Auto elige por línea según su tempo y su texto.",
     "reduce": "Movimiento reducido",
     "reduceTip": "Sin capa por carácter, sin saltos por sílaba ni vibrato: quedan el relleno, el brillo y el desplazamiento",
-    "vibrato": "Micro-vibrato"
+    "vibrato": "Micro-vibrato",
+    "kineticOnStart": "Movimiento cinético solo cuando empieza el verso",
+    "kineticOnStartTip": "Las letras de un verso se quedan quietas hasta que se canta y el movimiento arranca con él, así los versos que vienen conservan la sorpresa. Experimental"
   },
   "widgets": {
     "badgeError": "—",

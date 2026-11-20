@@ -119,14 +119,16 @@ class WordFXController:
         return tuple(out)
 
     def _kinetic_key(self) -> tuple:
-        """Kinetic switch + modification time of the presets file: either one changing rebuilds the plan."""
-        if not self.editor.settings.value("experimental/kinetic", False, type=bool):
-            return (False, None)
+        """Kinetic switch, the "only from the verse's start" option and the presets file's modification time: any of them changing rebuilds the plan."""
+        s = self.editor.settings
+        if not s.value("experimental/kinetic", False, type=bool):
+            return (False, None, False)
         from marea.kinetic.presets import user_path
+        start = s.value("wordfx/kinetic_on_start", False, type=bool)
         try:
-            return (True, user_path().stat().st_mtime_ns)
+            return (True, user_path().stat().st_mtime_ns, start)
         except OSError:
-            return (True, None)
+            return (True, None, start)
 
     def _audio_stats(self):
         p = self.editor.project
@@ -158,6 +160,7 @@ class WordFXController:
         on = ed.settings.value("experimental/wordfx", False, type=bool)
         for w in (ed.cb_fxdebug, ed.cb_fxbg, ed.fx_row, ed.fx_label):
             w.setVisible(on)
+        ed.cb_kin_start.setVisible(on and ed.settings.value("experimental/kinetic", False, type=bool))
         p = ed.project
         if not on:
             self.watch.stop()
@@ -178,7 +181,7 @@ class WordFXController:
             self._rev("stats", stats),
             self._files_key() if on and p else None,
             float(p.audio_offset_ms) if p else 0.0,
-            self._kinetic_key() if on else (False, None),
+            self._kinetic_key() if on else (False, None, False),
         )
         if p is None or (rebuild and state == self.state):
             return
@@ -238,6 +241,7 @@ class WordFXController:
                     matches=raw_matches,
                     audio_offset_ms=float(p.audio_offset_ms),
                     kinetic_store=kinetic_store,
+                    kinetic_on_start=state[11][2],
                 )
                 self.plan = self._plan_builder(ed.sl_fx.value() / 100, ed.cb_fxbg.isChecked())
                 self.profile = profile

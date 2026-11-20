@@ -9,6 +9,7 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 
 ### Added
 
+- **Kinetic motion only when the verse starts (Editor → Style, experimental):** an option that leaves the letters of verses waiting their turn still and fades the motion in (0.2 s) when the verse is sung, so upcoming verses keep the surprise. The simulation is unchanged (`LineSim(gate_s=…)`, `KineticWord.on_start`), preview and export share it; off by default.
 - **Oleaje, kinetic typography (experimental):** words can move letter by letter (scatter and rebuild, fall, stretch, float, pulse) with a deterministic,
   seekable engine (`marea/kinetic/`) driven by the real lyric timing, so the preview and the export match frame for frame and a sung word is always back
   on its anchors a moment after it starts. WordFX categories pick a preset (8 built-ins); `songs/<track>.json` can assign one to a line, a word or a lemma

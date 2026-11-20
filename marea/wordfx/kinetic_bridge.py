@@ -121,7 +121,8 @@ class KineticLines:
             spans.append((index[id(w)], w.b, w.e))
             slices[id(w)] = (g0, len(glyphs))
         bounds = (-KIN_PAD_EM + 0.2, -KIN_PAD_EM + 0.2, lay.width / size + KIN_PAD_EM - 0.2, lay.h_inactive / size + KIN_PAD_EM - 0.2)
-        sim = LineSim(glyphs, spans, kin.params, kin.line_seed, bounds, line_start_s=L.start, line_end_s=L.end, reduced=reduce)
+        sim = LineSim(glyphs, spans, kin.params, kin.line_seed, bounds, line_start_s=L.start, line_end_s=L.end, reduced=reduce,
+                      gate_s=L.start if kin.on_start else None)
         g = self._groups[key] = _Group(sim, sig, slices)
         while len(self._groups) > _MAX_SIMS:
             self._groups.popitem(last=False)

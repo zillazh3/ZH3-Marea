@@ -90,3 +90,21 @@ def test_the_export_path_draws_the_kinetic_motion_deterministically(win):
     assert not np.array_equal(on, off)
     calm = frame(replace(job, params=replace(job.params, reduce=True)))
     assert not np.array_equal(calm, on) and not np.array_equal(calm, off)
+
+
+def test_the_verse_start_option_is_an_editor_checkbox_shown_only_with_kinetic_on(win):
+    e = win.editor
+    cb = e.cb_kin_start
+    assert not cb.isChecked()
+    e.settings.setValue("experimental/wordfx", True)
+    e._wordfx_sync()
+    assert not cb.isVisibleTo(e)  # needs Kinetic typography too
+    e.settings.setValue("experimental/kinetic", True)
+    e._wordfx_sync()
+    assert cb.isVisibleTo(e) and e._fx_plan.kinetic and not any(w.on_start for w in e._fx_plan.kinetic.values())
+    plan_off = e._fx_plan
+    cb.setChecked(True)  # rebuilds the plan: the export gets the same one
+    assert e.settings.value("wordfx/kinetic_on_start", type=bool) is True
+    assert e._fx_plan is not plan_off and all(w.on_start for w in e._fx_plan.kinetic.values()) and e.build_job().wordfx is e._fx_plan
+    cb.setChecked(False)
+    assert not any(w.on_start for w in e._fx_plan.kinetic.values())

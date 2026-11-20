@@ -27,7 +27,7 @@ def _by_category(fx: FxWord | None, store: Store) -> Preset | None:
 
 def resolve(lyrics: Lyrics, words: dict[tuple[int, int], FxWord], store: Store, overrides: list[songs.Override],
             matches: dict[tuple[int, int], Match], *, track: str, line_keys: list[str], intensity: float = 1.0,
-            mult: dict[tuple[int, int], float] | None = None) -> dict[tuple[int, int], KineticWord]:
+            mult: dict[tuple[int, int], float] | None = None, on_start: bool = False) -> dict[tuple[int, int], KineticWord]:
     """(line, word) -> KineticWord. Precedence: word override > line override > lemma override > the preset assigned to the word's
     category (FX words only) > nothing. An explicit "none" switches a word off. A `semantic` preset means "by category" for each word."""
     mult = mult or {}
@@ -49,5 +49,5 @@ def resolve(lyrics: Lyrics, words: dict[tuple[int, int], FxWord], store: Store, 
             continue
         params = replace(p.params, intensity=p.params.intensity * max(0.0, min(1.5, intensity)) * mult.get(key, 1.0)).clamped()
         if params.intensity > 0.0:
-            out[key] = KineticWord(params, p.id, seed_for(track, line_keys[key[0]], 0))
+            out[key] = KineticWord(params, p.id, seed_for(track, line_keys[key[0]], 0), on_start)
     return out

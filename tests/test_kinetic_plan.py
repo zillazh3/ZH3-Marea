@@ -137,3 +137,10 @@ def test_save_kinetic_never_overwrites_a_broken_file_or_writes_something_unreada
     with pytest.raises(SongError):
         songs.save_kinetic("fresh", [Override(line=-1, kinetic="x")])
     assert not (tmp_path / "fresh.json").exists()
+
+
+def test_on_start_reaches_every_kinetic_word_and_defaults_to_off():
+    assert not any(k.on_start for k in make_plan(kinetic_store=Store()).kinetic.values())
+    plan = make_plan(kinetic_store=Store(), kinetic_on_start=True)
+    assert plan.kinetic and all(k.on_start for k in plan.kinetic.values())
+    assert pickle.loads(pickle.dumps(plan)).kinetic == plan.kinetic

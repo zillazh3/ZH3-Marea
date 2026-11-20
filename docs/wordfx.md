@@ -254,6 +254,7 @@ Presets are saved in `app_data()/kinetic/presets.json` (`Store`, schema `marea.k
 its overrides file through `songs.save_kinetic`, which only replaces pure `kinetic` entries (hand-written overrides and the profile are kept) and
 never overwrites a file it cannot read. A category assigned to `"none"` never moves.
 
+- **Only when the verse starts** (Editor → Style, `wordfx/kinetic_on_start`, off by default): the plan's `KineticWord.on_start` gates the motion at the line's start (`LineSim(gate_s=…)`); before it the letters rest on their anchors, after it the motion fades in over `GATE_RAMP_S` (0.2 s). Only the presentation is gated, the simulation (and its determinism) is untouched; echo ghosts born while gated start from the anchors.
 - **Loop** (transport, on by default, saved as `oleaje/loop`): off, playback stops at the end of the range and Play restarts it.
 - `spacing` and `size` are in the preset schema but reserved: the lyric layout owns letter size and spacing, so the studio shows no slider for them.
 - `tools/bench_oleaje.py [--gpu] [--source line|free] [--song PATH]` measures the studio's own preview per preset; `--song` takes a `.marea.json` or a
