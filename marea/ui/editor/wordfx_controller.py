@@ -119,7 +119,7 @@ class WordFXController:
         return tuple(out)
 
     def _kinetic_key(self) -> tuple:
-        """Kinetic switch, the "only from the verse's start" option and the presets file's modification time: any of them changing rebuilds the plan."""
+        """Kinetic switch, the "only from the word's start" option and the presets file's modification time: any of them changing rebuilds the plan."""
         s = self.editor.settings
         if not s.value("experimental/kinetic", False, type=bool):
             return (False, None, False)

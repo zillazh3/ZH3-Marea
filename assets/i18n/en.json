@@ -1294,8 +1294,8 @@
     "reduce": "Reduced motion",
     "reduceTip": "No per-character layer, no per-syllable jumps and no vibrato: only the fill, the glow and the scroll remain",
     "vibrato": "Micro-vibrato",
-    "kineticOnStart": "Kinetic motion only when the verse starts",
-    "kineticOnStartTip": "Letters of a verse stay still until it is sung and the motion starts with it, so upcoming verses keep the surprise. Experimental"
+    "kineticOnStart": "Kinetic motion only when the word starts",
+    "kineticOnStartTip": "Letters of a word stay still until its turn comes and the motion starts with the word, so what is coming keeps the surprise. Experimental"
   },
   "widgets": {
     "badgeError": "—",

@@ -132,13 +132,13 @@ def test_retuning_a_running_studio_simulation_keeps_going_without_error():
     assert next(iter(sc._kin._groups.values())).sim is sim and sim.P.speed == 0.5  # retuned in place, not rebuilt
 
 
-def test_on_start_keeps_a_waiting_verse_still_and_moves_it_once_it_starts():
+def test_on_start_keeps_a_waiting_word_still_and_moves_it_once_its_turn_comes():
     ly = exact_lyrics()
     start = ly.lines[1].start
     free = make_plan(overrides=OVERRIDES, kinetic_store=Store())
     gated = make_plan(overrides=OVERRIDES, kinetic_store=Store(), kinetic_on_start=True)
     off = make_plan(overrides=OVERRIDES)
-    t_wait = start - 900  # the verse is on screen but not sung yet
+    t_wait = start - 900  # the verse is on screen but its first word's turn has not come
     assert not np.array_equal(px(scene(free), t_wait), px(scene(off), t_wait))  # without the option the letters already move
     assert np.array_equal(px(scene(gated), t_wait), px(scene(off), t_wait))  # with it they rest exactly like with kinetic off
     assert any(not np.array_equal(px(scene(gated), t), px(scene(off), t)) for t in (start + 300, start + 1500, start + 3000))

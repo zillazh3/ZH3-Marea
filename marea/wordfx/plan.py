@@ -89,7 +89,7 @@ def build_plan(lyrics: Lyrics, lib: library.Library | None = None, intensity: fl
     overrides: de la canción; None = leer `songs/<pista>.json` (así un archivo editado entra en el siguiente armado).
     rules / matches: caches opcionales para evitar reparsear `rules.json` o rehacer `match_lyrics` al mover sliders.
     kinetic_store: `marea.kinetic.presets.Store` that assigns kinetic presets to words; None = kinetic engine off (`plan.kinetic == {}`).
-    kinetic_on_start: the kinetic motion of a verse shows only from the verse's start (see `KineticWord.on_start`)."""
+    kinetic_on_start: each word's kinetic motion shows only from the word's own start (see `KineticWord.on_start`)."""
     lib = lib or library.load()
     rls = rules if rules is not None else rules_mod.load()
     track = track_key(lyrics, track_id)

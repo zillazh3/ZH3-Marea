@@ -129,7 +129,7 @@ class KineticWord:
     params: KineticParams
     preset_id: str
     line_seed: int  # composer.seed_for(track, normalised line text, 0): a chorus that comes back moves the same way
-    on_start: bool = False  # the motion shows only from the verse's start (Editor option): lines waiting their turn stay still
+    on_start: bool = False  # the motion shows only from the word's own start (Editor option): words waiting their turn stay still
 
 
 @dataclass

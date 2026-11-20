@@ -1294,8 +1294,8 @@
     "reduce": "Movimiento reducido",
     "reduceTip": "Sin capa por carácter, sin saltos por sílaba ni vibrato: quedan el relleno, el brillo y el desplazamiento",
     "vibrato": "Micro-vibrato",
-    "kineticOnStart": "Movimiento cinético solo cuando empieza el verso",
-    "kineticOnStartTip": "Las letras de un verso se quedan quietas hasta que se canta y el movimiento arranca con él, así los versos que vienen conservan la sorpresa. Experimental"
+    "kineticOnStart": "Movimiento cinético solo cuando empieza la palabra",
+    "kineticOnStartTip": "Las letras de una palabra se quedan quietas hasta que le toca y el movimiento arranca con ella, así lo que viene conserva la sorpresa. Experimental"
   },
   "widgets": {
     "badgeError": "—",

@@ -325,28 +325,29 @@ def test_a_category_can_be_assigned_to_none():
     assert st.preset_for_category("water") is not None
 
 
-# ---- motion only from the verse's start (gate_s) -------------------------------------------------------------------------------
+# ---- motion only from each word's own start (gate) -----------------------------------------------------------------------------
 @pytest.mark.parametrize("behavior", BEHAVIORS)
-def test_a_gated_line_rests_on_its_anchors_before_the_gate_and_matches_the_ungated_one_after_the_ramp(behavior):
-    gate = 10.0
-    free, gated = make(behavior, params=dict(trails=True)), make(behavior, params=dict(trails=True), gate_s=gate)
-    for k in range(0, 80):
-        t = 8.6 + k / 60  # up to the gate
-        if t >= gate:
-            break
-        f = gated.state_at(t)
-        assert np.array_equal(f.x, gated.hx) and np.array_equal(f.y, gated.hy) and not f.rotation.any() and not f.flash.any()
-        assert (f.scale_x == 1.0).all() and (f.scale_y == 1.0).all() and (f.alpha == 1.0).all() and not f.split_sep.any()
-        assert f.n_ghost == 0 or (f.ghost_alpha[: f.n_ghost] == 0).all()
+def test_a_gated_word_rests_on_its_anchors_until_its_own_enter_and_then_matches_the_ungated_line(behavior):
+    free, gated = make(behavior, params=dict(trails=True)), make(behavior, params=dict(trails=True), gate=True)
+    for w, (_, b, _e) in enumerate(SPANS):
+        sel = gated.wi == w
+        for k in range(0, 200):
+            t = 8.6 + k / 60
+            if t >= b - 0.6:
+                break
+            f = gated.state_at(t)
+            assert np.array_equal(f.x[sel], gated.hx[sel]) and np.array_equal(f.y[sel], gated.hy[sel]) and not f.rotation[sel].any()
+            assert (f.scale_x[sel] == 1.0).all() and (f.scale_y[sel] == 1.0).all() and (f.alpha[sel] == 1.0).all()
+            assert not f.flash[sel].any() and not f.split_sep[sel].any()
     for k in range(0, 200, 7):
-        t = 10.6 + k / 60  # past the ramp and the span of the trail
-        a, b = gated.state_at(t), free.state_at(t)  # same simulation once the ramp is over (echo ghosts born while gated start from the anchors)
+        t = 12.3 + k / 60  # past the last word's ramp and the span of the trail
+        a, b = gated.state_at(t), free.state_at(t)  # same simulation once the ramps are over (echo ghosts born while gated start from the anchors)
         for name in ("x", "y", "rotation", "scale_x", "scale_y", "alpha", "split_sep", "flash"):
             assert np.array_equal(getattr(a, name), getattr(b, name)), name
 
 
 def test_a_gated_line_is_deterministic_and_seeking_equals_stepping():
-    a, b = make("fragment", gate_s=10.0), make("fragment", gate_s=10.0)
+    a, b = make("fragment", gate=True), make("fragment", gate=True)
     ts = [8.7 + k / 30 for k in range(150)]
     seq = [snap(a.state_at(t)).copy() for t in ts]
     for i in (140, 30, 99, 10, 120, 100):

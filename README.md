@@ -372,7 +372,7 @@ designing the motion, to the sidebar.
 - **Assign:** the **Assign** tab sets which preset each WordFX category uses (or *None*), and a preset for each line or word of the open song.
   A preset on a line moves all its words; one on a single word wins over the line's. Assignments are saved in your presets file and in the
   song's overrides file (see [`docs/wordfx.md`](docs/wordfx.md)); the Editor picks them up on its own.
-- **Only when the verse starts (Editor → Style):** keeps the surprise by leaving the letters of upcoming verses still; the motion fades in (0.2 s) when the verse is sung. Off by default.
+- **Only when the word starts (Editor → Style):** keeps the surprise by leaving each word's letters still until its turn comes; the motion fades in (0.2 s) as the word's animation starts. Off by default.
 - **Limits:** background vocals, the Album and loop mode (Corrientes) do not use it. A broken presets file is shown and never overwritten.
 
 ## 🌐 Localization
