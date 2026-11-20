@@ -109,3 +109,31 @@ def test_whole_line_override_does_not_disturb_the_matches():
     km = kinetic_map([Override(line=1, kinetic="heartbeat"), Override(line=1, word=2, kinetic="x"), Override(lemma="mar", kinetic="y")], ly, raw)
     assert km[(1, 2)] == "x" and km[(1, 0)] == "heartbeat" and km[(1, 6)] == "heartbeat"  # the line beats the lemma
     assert kinetic_map([Override(line=999, kinetic="x")], ly, raw) == {}
+
+
+def test_save_kinetic_replaces_only_pure_kinetic_entries_and_round_trips(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(songs, "path_for", lambda tid: tmp_path / f"{tid}.json")
+    hand = {"line": 1, "word": 0, "categories": ["sadness"], "kinetic": "heartbeat"}  # hand-written: also carries a category
+    (tmp_path / "t.json").write_text(json.dumps({"profile": {"x": 1}, "overrides": [
+        {"lemma": "tiempo", "disable": True}, hand, {"line": 2, "kinetic": "old"}, {"lemma": "mar", "kinetic": "none"}]}), encoding="utf-8")
+    new = [Override(line=3, kinetic="bass-drop"), Override(line=4, word=1, kinetic="none"), Override(lemma="luz", kinetic="heartbeat")]
+    songs.save_kinetic("t", new)
+    raw = json.loads((tmp_path / "t.json").read_text(encoding="utf-8"))
+    assert raw["profile"] == {"x": 1} and {"lemma": "tiempo", "disable": True} in raw["overrides"] and hand in raw["overrides"]
+    assert {"line": 2, "kinetic": "old"} not in raw["overrides"]
+    got = [(o.line, o.word, o.lemma, o.kinetic) for o in songs.load("t") if not o.categories and not o.disable]
+    assert got == [(3, None, "", "bass-drop"), (4, 1, "", "none"), (None, None, "luz", "heartbeat")]
+    songs.save_kinetic("t", [])  # clearing leaves the hand-written ones alone
+    assert hand in json.loads((tmp_path / "t.json").read_text(encoding="utf-8"))["overrides"]
+
+
+def test_save_kinetic_never_overwrites_a_broken_file_or_writes_something_unreadable(tmp_path, monkeypatch):
+    monkeypatch.setattr(songs, "path_for", lambda tid: tmp_path / f"{tid}.json")
+    (tmp_path / "bad.json").write_text("{nope", encoding="utf-8")
+    with pytest.raises(SongError):
+        songs.save_kinetic("bad", [Override(line=0, kinetic="x")])
+    assert (tmp_path / "bad.json").read_text(encoding="utf-8") == "{nope"
+    with pytest.raises(SongError):
+        songs.save_kinetic("fresh", [Override(line=-1, kinetic="x")])
+    assert not (tmp_path / "fresh.json").exists()

@@ -122,6 +122,34 @@ def save_profile(track_id: str, profile) -> Path:
     return p
 
 
+_KINETIC_KEYS = {"line", "word", "lemma", "kinetic"}
+
+
+def save_kinetic(track_id: str, entries: list[Override]) -> Path:
+    """Replace the song's pure kinetic assignments (entries with only line/word/lemma + `kinetic`) by `entries`; the profile and every
+    other override, including hand-written ones that also carry categories or a vector, are kept as they are. A broken file raises
+    SongError and is not overwritten."""
+    raw = _read(track_id)
+    items = raw.get("overrides", [])
+    if not isinstance(items, list):
+        raise SongError(f"{path_for(track_id).name}: `overrides` must be a list.")
+    kept = [d for d in items if not (isinstance(d, dict) and d.get("kinetic") and set(d) <= _KINETIC_KEYS)]
+    fresh = []
+    for o in entries:
+        if not o.kinetic:
+            continue
+        d = {k: v for k, v in (("line", o.line), ("word", o.word), ("lemma", o.lemma)) if v not in (None, "")}
+        fresh.append({**d, "kinetic": o.kinetic})
+    parse({"overrides": fresh})  # same validation as loading: never write what could not be read back
+    raw["overrides"] = kept + fresh
+    p = path_for(track_id)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(p)
+    return p
+
+
 def apply(matches: dict[tuple[int, int], Match], lyrics: Lyrics, lib: Library, overrides: list[Override]):
     """-> (matches, vector_overrides, intensity_mult), los dos últimos por clave (verso, palabra). Las más específicas
     (verso+palabra) ganan a las de `lemma`, y dentro del mismo tipo gana la última del archivo."""
