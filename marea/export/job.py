@@ -48,6 +48,7 @@ class ExportJob:
     params: Params = field(default_factory=Params)
     style: Style = field(default_factory=Style)
     prefer_gpu: bool = True
+    require_gpu: bool = False  # Settings «GPU»: no silent fallback to the CPU raster
     audio_path: Path | None = None  # WAV ya recortado al tramo (con fundidos); el pitido solo aplica sin audio
     cinematic: CinematicConfig = field(default_factory=CinematicConfig)
     wordfx: object | None = None  # marea.wordfx.plan.FxPlan (experimental) ya compuesto: el mismo plan que vio la preview
@@ -96,7 +97,7 @@ def raw_input_format(job: ExportJob, ctx) -> str:
 def render_frames(job: ExportJob, ctx=None, *, include_loop_endpoint: bool = False, yuv: bool = False) -> Iterator[np.ndarray]:
     """Frames RGBA (alto, ancho, 4) del clip, o con `yuv=True` yuv420p planar (1.5·alto, ancho) hecho en la GPU. Paso fijo de 1/fps: mismo trabajo => mismos píxeles."""
     own = ctx is None
-    ctx = ctx or make_context(job.prefer_gpu)
+    ctx = ctx or make_context(job.prefer_gpu, job.require_gpu)
     read = ctx.read_yuv420 if yuv else ctx.read_rgba
     scene = None
     try:
@@ -134,7 +135,7 @@ def render_frames(job: ExportJob, ctx=None, *, include_loop_endpoint: bool = Fal
 def run_export(job: ExportJob, progress: Callable[[int, int, float], None] | None = None,
                cancelled: Callable[[], bool] | None = None) -> Path:
     """Renderiza y codifica con pipeline render/escritura en paralelo y ETA móvil."""
-    ctx = make_context(job.prefer_gpu)
+    ctx = make_context(job.prefer_gpu, job.require_gpu)
     total = job.frames
     frame_q: queue.Queue[np.ndarray | None] = queue.Queue(maxsize=3)
     writer_err: list[BaseException] = []

@@ -8,6 +8,8 @@ import traceback
 
 from PySide6.QtWidgets import QApplication
 
+from marea import accel
+from marea.async_util import run_async
 from marea.demo_cover import demo_cover
 from marea.paths import app_data, make_settings
 from marea.ui import lang, theme
@@ -59,6 +61,7 @@ def main() -> int:
     multiprocessing.freeze_support()  # el export corre en un proceso aparte; imprescindible en el .exe empaquetado
     logging.basicConfig(filename=app_data() / "marea.log", level=logging.WARNING, encoding="utf-8",
                         format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("marea.accel").setLevel(logging.INFO)  # which render/encode path was chosen goes to marea.log
     set_app_id()  # antes de crear cualquier ventana
     app = QApplication(sys.argv)
     app.setApplicationName("ZH3 Marea")
@@ -69,6 +72,9 @@ def main() -> int:
     settings = make_settings()
     theme.apply(app, theme.saved_name(settings))
     lang.apply_preference(os.environ.get("MAREA_LANG") or settings.value("language", "system"))  # MAREA_LANG: dev/QA override
+    accel.set_eco(settings.value("preview/quality", "normal") == "eco")
+    accel.set_mode(accel.mode(settings))
+    run_async(lambda: accel.log_startup(settings), lambda _: None, lambda e: log.warning("encoder detection failed: %s", e))  # probes ffmpeg: off the UI thread
     win = MainWindow(settings, cover=qimage_from_skia(demo_cover()))  # portada demo hasta tener reproducción real
     install_error_handler(win)
     set_class_icon(int(win.winId()))  # before show(): the taskbar reads it the moment the window appears

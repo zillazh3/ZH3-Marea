@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from marea import library
+from marea import accel, library
 from marea.async_util import run_async
 from marea.audio import align, local
 from marea.engine.engine import Params
@@ -1087,9 +1087,10 @@ class EditorPage(QWidget):
 
     def _resolve_encoder(self) -> tuple[str, str]:
         """(backend, códec) del export según Ajustes y el menú; avisa una vez si la GPU elegida no puede con el códec."""
-        want_backend = self.settings.value("export/encoder", "auto")
+        want_backend = accel.backend(accel.mode(self.settings), self.settings.value("export/encoder", "auto"))
         want_codec = self.settings.value("export/codec", "h264")
         backend, codec = ffmpeg.resolve_encoder(want_backend, want_codec)
+        accel.log.info("export: mode=%s encoder=%s/%s", accel.mode(self.settings), backend, codec)
         if (want_backend not in ("auto", backend)) or (want_codec != codec):
             key = (want_backend, want_codec, backend, codec)
             if key not in self._encoder_warned:
@@ -1134,6 +1135,8 @@ class EditorPage(QWidget):
             end_ms,
             size=(preset[1], preset[2]),
             fps=60,
+            prefer_gpu=accel.prefer_gpu(accel.mode(self.settings)),
+            require_gpu=accel.require_gpu(accel.mode(self.settings)),
             encoder=encoder,
             codec=codec,
             marker=self.settings.value("export/marker", "none"),

@@ -535,7 +535,7 @@
     "writeFailed": "No puedo escribir «{name}»: ya existe o la carpeta no lo permite."
   },
   "exportBar": {
-    "alphaTip": "Exporta sin fondo y con canal alfa: al elegirlo, el fondo cambia a «Transparente».",
+    "alphaTip": "Exporta sin fondo y con canal alfa: al elegirlo, el fondo cambia a «Transparente». Se codifica en la CPU: NVENC no puede codificar transparencia.",
     "alphaWatermark": "Marca de agua en exports con transparencia",
     "codec": {
       "av1Tip": "El más eficiente, pero no todas las apps y reproductores lo aceptan.",
@@ -1027,6 +1027,11 @@
       "loopNote": "Agrega al Editor un interruptor de loop para las exportaciones de versos seleccionados."
     },
     "export": {
+      "accel": "Aceleración por hardware",
+      "accelAuto": "Automática (GPU si está disponible)",
+      "accelCpu": "Solo CPU (más lenta)",
+      "accelGpu": "GPU (error si no hay)",
+      "accelNote": "Automática dibuja en la GPU y usa el mejor codificador por hardware, y cae a la CPU si no hay. Los exports con transparencia (WebM, ProRes, secuencia PNG) siempre se codifican en la CPU: NVENC no puede codificar transparencia.",
       "change": "Cambiar…",
       "detecting": "{label} · detectando…",
       "encoder": "Codificador",
@@ -1035,6 +1040,9 @@
       "noteGpu": "GPU detectada: {gpus}. El códec (H.264 por defecto, HEVC o AV1) se elige en el menú ⋯ del Editor; si la GPU no lo soporta, se usa la CPU.",
       "noteNoGpu": "No se detectó una GPU compatible (NVIDIA, AMD o Intel): se usa la CPU. El códec (H.264 por defecto, HEVC o AV1) se elige en el menú ⋯ del Editor; si la GPU no lo soporta, se usa la CPU.",
       "outDir": "Carpeta de salida",
+      "previewEco": "Eco (30 fps, usa menos CPU)",
+      "previewNormal": "Normal (60 fps)",
+      "previewQuality": "Calidad de la vista previa",
       "searching": "Buscando GPU compatible…"
     },
     "keys": {

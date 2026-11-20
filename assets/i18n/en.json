@@ -535,7 +535,7 @@
     "writeFailed": "Can't write “{name}”: it already exists or the folder doesn't allow it."
   },
   "exportBar": {
-    "alphaTip": "Exports with no background and an alpha channel: picking it switches the background to “Transparent”.",
+    "alphaTip": "Exports with no background and an alpha channel: picking it switches the background to “Transparent”. It is encoded on the CPU: NVENC cannot encode transparency.",
     "alphaWatermark": "Watermark on exports with transparency",
     "codec": {
       "av1Tip": "The most efficient, but not every app and player supports it.",
@@ -1027,6 +1027,11 @@
       "loopNote": "Adds a seamless loop switch to the Editor for exports of selected verses."
     },
     "export": {
+      "accel": "Hardware acceleration",
+      "accelAuto": "Automatic (GPU when available)",
+      "accelCpu": "CPU only (slower)",
+      "accelGpu": "GPU (error if there is none)",
+      "accelNote": "Automatic draws on the GPU and uses the best hardware encoder, falling back to the CPU when there is none. Transparent exports (WebM, ProRes, PNG sequence) are always encoded on the CPU: NVENC cannot encode transparency.",
       "change": "Change…",
       "detecting": "{label} · detecting…",
       "encoder": "Encoder",
@@ -1035,6 +1040,9 @@
       "noteGpu": "GPU detected: {gpus}. The codec (H.264 by default, HEVC or AV1) is chosen in the Editor's ⋯ menu; if the GPU doesn't support it, the CPU is used.",
       "noteNoGpu": "No compatible GPU detected (NVIDIA, AMD or Intel): the CPU is used. The codec (H.264 by default, HEVC or AV1) is chosen in the Editor's ⋯ menu; if the GPU doesn't support it, the CPU is used.",
       "outDir": "Output folder",
+      "previewEco": "Eco (30 fps, uses less CPU)",
+      "previewNormal": "Normal (60 fps)",
+      "previewQuality": "Preview quality",
       "searching": "Looking for a compatible GPU…"
     },
     "keys": {

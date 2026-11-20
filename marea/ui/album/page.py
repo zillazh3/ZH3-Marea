@@ -9,6 +9,7 @@ from PySide6.QtCore import QSettings, Qt, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
                                QLineEdit, QMenu, QProgressBar, QStackedWidget, QTableView, QVBoxLayout, QWidget)
 
+from marea import accel
 from marea.album import audio as album_audio
 from marea.album.markers import chapters_problems, chapters_txt, resolve_edl
 from marea.album.metadata import apply_resolution, resolve_track
@@ -410,7 +411,7 @@ class AlbumPage(QWidget):
         if not path:
             return
         self._remember_dir(path)
-        want = (self.settings.value("export/encoder", "auto"), self.settings.value("export/codec", "h264"))
+        want = (accel.backend(accel.mode(self.settings), self.settings.value("export/encoder", "auto")), self.settings.value("export/codec", "h264"))
         album = self.album
         run_async(lambda: ffmpeg.resolve_encoder(*want),  # the first call probes the encoders: off the UI thread
                   lambda enc: self._enqueue_video(album, opts, Path(path), *enc), self._failed)
@@ -418,8 +419,11 @@ class AlbumPage(QWidget):
     def _enqueue_video(self, album: AlbumProject, opts, path: Path, backend: str, codec: str):
         if album is not self.album or self.queue is None:
             return
+        mode = accel.mode(self.settings)
+        accel.log.info("album export: mode=%s encoder=%s/%s", mode, backend, codec)
         job = AlbumJob(album_to_dict(album), path, size=self.canvas(), encoder=backend, codec=codec, container=opts.container,
-                       transition_ms=opts.transition_ms, workers=opts.workers, prefer_gpu=self.prefer_gpu)
+                       transition_ms=opts.transition_ms, workers=opts.workers,
+                       prefer_gpu=self.prefer_gpu and accel.prefer_gpu(mode), require_gpu=accel.require_gpu(mode))
         first = next((t.clip for t in album.tracks if t.clip is not None), None)
         cover = first.cover_png() if first is not None else bytes(demo_cover().encodeToData())
         self.queue.add(QueueItem(album.title or self._base_name(), album.artist, cover, job))

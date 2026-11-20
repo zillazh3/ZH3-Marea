@@ -3,6 +3,7 @@
 La preview dentro de la app usará el contexto de su propio widget; esto es para renderizar sin ventana.
 Llamar a `close()` antes de salir: si no, el proceso puede colgarse al destruir el contexto GL.
 """
+import logging
 import struct
 
 import numpy as np
@@ -41,6 +42,7 @@ float4 main(float2 p) {
 }
 """
 _yuv_effect: skia.RuntimeEffect | None = None
+log = logging.getLogger("marea.accel")
 
 
 def _yuv_shader_effect() -> skia.RuntimeEffect:
@@ -71,13 +73,19 @@ class CpuContext:
         pass
 
 
-def make_context(prefer_gpu: bool = True):
-    """GpuContext si hay OpenGL 3.3; si no, CpuContext."""
+def make_context(prefer_gpu: bool = True, require: bool = False):
+    """GpuContext si hay OpenGL 3.3; si no, CpuContext. `require`: sin GPU lanza el error en vez de caer a la CPU (modo «GPU»)."""
     if prefer_gpu:
         try:
-            return GpuContext()
-        except RuntimeError:
-            pass
+            ctx = GpuContext()
+            log.info("render context: GPU (OpenGL 3.3 + skia)")
+            return ctx
+        except RuntimeError as e:
+            if require:
+                raise
+            log.warning("render context: no GPU (%s); using the CPU raster fallback", e)
+    else:
+        log.info("render context: CPU (by choice)")
     return CpuContext()
 
 

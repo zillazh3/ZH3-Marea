@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from marea import accel
 from marea.async_util import run_async
 from marea.audio.loopback import AudioError
 from marea.export.ffmpeg import BACKENDS, CODECS, HW_ORDER, detect_encoders
@@ -233,6 +234,21 @@ class SettingsBody(QWidget):
         pick = make_button("", "Ghost", self._choose_folder)
         lang.bind(pick, "settings.export.change")
         self._row(lay, "settings.export.outDir", self.out_dir, pick)
+        self.accel = QComboBox()
+        lang.bind_items(self.accel, [("settings.export.accelAuto", "auto"), ("settings.export.accelGpu", "gpu"), ("settings.export.accelCpu", "cpu")])
+        self.accel.setCurrentIndex(max(0, self.accel.findData(accel.mode(settings))))
+        self.accel.currentIndexChanged.connect(self._accel_chosen)
+        self._row(lay, "settings.export.accel", self.accel)
+        accel_note = QLabel()
+        lang.bind(accel_note, "settings.export.accelNote")
+        accel_note.setObjectName("Caption")
+        accel_note.setWordWrap(True)
+        lay.addWidget(accel_note)
+        self.preview_quality = QComboBox()
+        lang.bind_items(self.preview_quality, [("settings.export.previewNormal", "normal"), ("settings.export.previewEco", "eco")])
+        self.preview_quality.setCurrentIndex(max(0, self.preview_quality.findData(settings.value("preview/quality", "normal"))))
+        self.preview_quality.currentIndexChanged.connect(self._preview_quality_chosen)
+        self._row(lay, "settings.export.previewQuality", self.preview_quality)
         self.encoder = QComboBox()
         self._enc_found: dict[str, tuple[str, ...]] | None = None  # None while detecting
         for data in ("auto", *BACKENDS):
@@ -247,6 +263,14 @@ class SettingsBody(QWidget):
         self.encoder_note.setWordWrap(True)
         lay.addWidget(self.encoder_note)
         run_async(detect_encoders, self._encoders_detected, lambda e: None)
+
+    def _accel_chosen(self):
+        self.settings.setValue("render/accel", self.accel.currentData())
+        accel.set_mode(self.accel.currentData())
+
+    def _preview_quality_chosen(self):
+        self.settings.setValue("preview/quality", self.preview_quality.currentData())
+        accel.set_eco(self.preview_quality.currentData() == "eco")
 
     def _relabel_encoders(self):
         """Item texts from the detection state, so they follow both the language and the detection result."""

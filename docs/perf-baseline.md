@@ -91,3 +91,15 @@ Two things this step found and fixed on the way:
 |---|---|---|---|---|---|---|---|
 | baseline | 1080x1920 NVENC | 27.8 s | 1.03 | 0.71 | 20.8 | 21.5 | 9.9 / 4.0 |
 | step 2 (A/B, loaded machine) | 1080x1920 NVENC | n/a (see A/B above) | 1.40 vs 1.70 | 0.19 vs 0.90 | n/a | n/a | n/a |
+
+### Step 3: trimming the Python hot path (no change)
+
+The profile points at `word_letter_states` (106 letter states per frame, each from a different envelope sample). The one exact cut I found was to skip evaluating ghost-trail letters that are never drawn. Counted over 600 frames of the demo, it removed **0** of the 63,509 `_letter_state_with_ctx` calls (every letter of a word with a trail is already sung when its ghosts are drawn), so I reverted it instead of keeping dead code. The rest is inherent per-letter work and the golden tests pin its output, so nothing else was changed here. The measured per-frame `draw` time (7.5 ms, the same at 540x960) is skia-python call overhead on one thread and cannot be moved to the GPU.
+
+### Steps 4 and 5: preview and settings
+
+- **Hardware acceleration** (Settings, Export card): Automatic (default), GPU or CPU only. Automatic is the previous behaviour (GPU with a CPU raster fallback, best detected encoder). GPU makes a missing OpenGL 3.3 an error for exports instead of a silent 50x slower CPU raster (the preview still opens, on the CPU). CPU only forces the CPU raster and the software encoder. It applies to the preview, the Editor export and the Album export. The choice is logged to `marea.log` (`marea.accel` logger): the mode and the encoders found at startup, the render context of each preview, and the encoder of each export.
+- **Transparent exports** (WebM VP9, ProRes 4444, PNG sequence) always use the CPU encoders because NVENC cannot encode alpha; the Settings note and the tooltip of those targets in the Editor say so, in English and Spanish.
+- **Preview Eco** (Settings): while playing, the preview draws every other 60 Hz simulation step (30 fps on screen). The simulation and the audio sync still run at 60 Hz, so lyrics stay frame-accurate; paused and scrubbing still draw every step. From the measured stage times at 540x960 (sim 0.3 ms, draw 7.8 ms, read 2.4 ms) this should roughly halve the preview's CPU, from about 10.5 ms of every 16.7 ms to about 5.4 ms. That is an estimate from the benchmark's stage times, not a measurement of the widget.
+- The 700 ms presets "modified" poll now only runs while the Editor is visible. The 8 ms preview timer stays: a 16 ms timer makes the scroll stutter (see the comment on `TICK_MS`), and each idle wake-up costs microseconds. Minimizing the window already stops playback through `hideEvent`.
+- A preview-resolution toggle was not added: `draw` costs the same at 540x960 as at 1080x1920, so lowering the resolution would save little CPU. Eco saves more.

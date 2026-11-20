@@ -122,7 +122,7 @@ class PresetsController:
 
         self._watch = WordFXWatcher(self.refresh_list, ed)
         self._modified_timer = QTimer(ed, interval=700)
-        self._modified_timer.timeout.connect(self.update_modified)
+        self._modified_timer.timeout.connect(lambda: ed.isVisible() and self.update_modified())  # the poll only matters while the Editor is on screen
         self._modified_timer.start()
         self.refresh_list()
         self._selection_changed()

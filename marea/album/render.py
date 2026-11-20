@@ -61,6 +61,7 @@ class AlbumJob:
     params: Params = field(default_factory=Params)
     style: Style = field(default_factory=Style)
     prefer_gpu: bool = True
+    require_gpu: bool = False  # Settings «GPU»: no silent fallback to the CPU raster
     cache_root: Path | None = None  # default: app data / album_cache
     # what the export queue expects of any job
     loop = None
@@ -187,7 +188,7 @@ def worker_main(job: AlbumJob, folder: Path, todo, results, cancel):
     ctx = None
     try:
         project = album_from_dict(job.album)
-        ctx = make_context(job.prefer_gpu)
+        ctx = make_context(job.prefer_gpu, job.require_gpu)
         while (c := todo.get()) is not None:
             if cancel.is_set():
                 break

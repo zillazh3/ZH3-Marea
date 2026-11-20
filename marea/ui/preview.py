@@ -11,6 +11,7 @@ from marea.audio.player import PreviewAudioPlayer
 from marea.engine.engine import Params
 from marea.export.ffmpeg import ALPHA_TARGETS
 from marea.model.loop import HZ, LoopSpec
+from marea import accel
 from marea.render.gpu import make_context
 from marea.render.scene import Scene, Style
 from marea.ui import theme
@@ -70,6 +71,7 @@ class PreviewWidget(QWidget):
         self._seam_only = False
         self._loop_cursor = 0
         self.ctx, self.scene, self._surface = None, None, None
+        self._accel_mode, self._eco_phase = None, 0
         self._project, self._style, self._params = None, Style(), Params()
         self._range = (0.0, 1.0)
         self._wordfx, self._wordfx_debug = None, False  # experimental: plan de efectos por palabra y su depuración (solo preview)
@@ -238,8 +240,17 @@ class PreviewWidget(QWidget):
         offset = offset_ms if offset_ms is not None else (self.scene.engine.t * 1000 - self._range[0] if self.scene else 0.0)
         if self.scene is not None:
             self.scene.close()
+        mode = accel.current
+        if self.ctx is not None and mode != self._accel_mode:  # «Hardware acceleration» changed in Settings: new context
+            self.ctx.close()
+            self.ctx = None
         if self.ctx is None:
-            self.ctx = make_context(self._prefer_gpu)
+            self._accel_mode = mode
+            try:
+                self.ctx = make_context(self._prefer_gpu and accel.prefer_gpu(mode), accel.require_gpu(mode))
+            except RuntimeError as e:  # «GPU» without OpenGL: the preview still works (the export is the one that reports it)
+                accel.log.warning("preview: GPU required but unavailable (%s); using the CPU", e)
+                self.ctx = make_context(False)
         size = proxy_size(self._canvas, self.ctx.gpu)
         if self._scene_factory is not None:
             self.scene = self._scene_factory(self.ctx, size, self._async_video, self._video_frame_ready.emit)
@@ -422,7 +433,7 @@ class PreviewWidget(QWidget):
             if self._lag0 is None:
                 self._lag0 = (perf_counter(), e.t - steps * DT)
             self._settle = SETTLE_MS
-            self._render()
+            self._draw()
             self.position.emit(e.t * 1000 - self._range[0], self.duration)
             return
 
@@ -441,7 +452,7 @@ class PreviewWidget(QWidget):
             self.seek(0)  # el clip se repite
             return
         self._settle = SETTLE_MS if self.playing else self._settle - steps * DT * 1000
-        self._render()
+        self._draw()
         self.position.emit(e.t * 1000 - self._range[0], self.duration)
         if not self.playing and (self._settle <= 0 or e.is_settled()):
             self._timer.stop()
@@ -476,6 +487,12 @@ class PreviewWidget(QWidget):
     def toggle_debug(self):
         self._debug = not self._debug
         self.update()
+
+    def _draw(self):
+        """Eco: while playing, draw every other step (the simulation and the audio sync keep running at 60 Hz, so nothing drifts)."""
+        self._eco_phase ^= 1
+        if not (accel.eco and self.playing and self._eco_phase):
+            self._render()
 
     def _render(self):
         t0 = perf_counter()
