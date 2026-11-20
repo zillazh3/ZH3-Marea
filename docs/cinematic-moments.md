@@ -109,7 +109,7 @@ the clip under a moment) is 22 / 35 / 50 %.
 |---|---|---|
 | Camera push-in on the background | +6 % | always |
 | Camera push-in on the lyrics | +2.5 %, capped so nothing leaves the lyric stage | always |
-| Time dilation of the background | loses 65 % of its speed (never runs backwards) | *Slow motion* |
+| Time dilation of the background | loses 65 % of its speed for the first 8 s of the sustain, then eases back to 35 % of that (never runs backwards) | *Slow motion* |
 | Focus pull | non-active lines ×0.45 opacity, +4 blur; active line +4 % | always |
 | Glow | ×1.6, breathing with the vocal energy (25 %) | always |
 | Colour grade + vignette | saturation and a soft-light tint in the emotion colour (0.35), vignette 0.45 | *Colour grade* |
@@ -232,6 +232,7 @@ Change these in `marea/model/moments.py`; run `tools/moments_report.py` and the 
 | `tier_depth` / `intensity_range` / `depth_max` | (.45, .70, 1) / (0.5, 1.5) / 1.5 | overall strength | everything is too dramatic or too subtle |
 | `bg_zoom` / `lyric_zoom` | 0.06 / 0.025 | camera push-in | the push is too strong (first thing to lower) |
 | `dilation` | 0.65 | background speed lost | slow motion is too noticeable |
+| `dilation_hold_s`, `dilation_ease_s`, `dilation_floor` | 8, 4, 0.35 | how long the full slow motion lasts, how long it takes to ease back and how much of it stays | a 30 s stanza moment still crawls (lower `hold_s` / `floor`) or the slow motion fades too soon (raise them) |
 | `inactive_opacity` / `focus_blur` / `line_scale` | 0.45 / 4 / 0.04 | focus pull | neighbouring lines are too dim or too blurred |
 | `glow` / `breath` | 0.60 / 0.25 | glow gain and its breathing with the voice | the glow is too hot or flat |
 | `grade` / `vignette` / `letterbox` | 0.35 / 0.45 / 0.07 | grade strength, vignette, bar height | the look is too heavy |

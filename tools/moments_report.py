@@ -64,6 +64,8 @@ def main(argv=None) -> int:
     for field, v in (("frequency", a.frequency), ("intensity", a.intensity), ("min_duration_s", a.min_duration), ("length", a.length)):
         if v is not None:
             setattr(st, field, v)
+    was_off = not st.enabled
+    st.enabled = True  # a diagnostic: show what the moments would be even when the project has them switched off
     st = st.clamped()
     rng = None
     if a.range:
@@ -90,7 +92,8 @@ def main(argv=None) -> int:
 
     print(f"{project.title or a.source}: {len(lyrics.lines)} lines, {ts(song_ms)}"
           f"{'  range ' + ts(rng[0]) + '-' + ts(rng[1]) if rng else ''}")
-    print(f"settings: length={st.length} frequency={st.frequency} intensity={st.intensity} min_duration={st.min_duration_s}s marks={len(st.marks)}")
+    print(f"settings: length={st.length} frequency={st.frequency} intensity={st.intensity} min_duration={st.min_duration_s}s marks={len(st.marks)}"
+          f"{'  (moments are switched off in this project; shown anyway)' if was_off else ''}")
     print(f"audio: {'analysed (energy + beat grid)' if analysis is not None else 'none (no energy signal, no bar snapping)'};"
           f" emotion: {'yes' if matches is not None else 'no (wordfx library unavailable)'}")
     missing = [ABBR[k] for k in SIGNALS if all(s[k] is None for s in sigs)]

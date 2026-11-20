@@ -20,7 +20,7 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
   moment is always released before a track change and the shared background never jumps. Tunables live in `marea/model/moments.py::MomentTuning`.
 - **Emotional moments, second pass:** peak moments get a **breath beat** (the background all but stops and the glow hushes for ~0.45 s, then the key
   word lands with a bloom spike), **held notes** keep their glow alive after the word ends (as long as the voice stays strong when there is audio),
-  the sung line's letters open a little (tracking; a held word opens a bit more while it is held, and neighbours are pushed, never overlapped), and peaks add faint **light leaks** in the emotion colour. **Manual marking:** right-click a verse to force a
+  the sung line's letters open a little (tracking; a held word opens a bit more while it is held, and neighbours are pushed, never overlapped), the background slow motion eases back on long moments, and peaks add faint **light leaks** in the emotion colour. **Manual marking:** right-click a verse to force a
   moment there, silence it, or go back to automatic (a dot on the verse shows it; marks are saved with the project and honoured by the Album).
   A **moments timeline** overlay (Cinematic tab, preview only) draws every moment, tier and envelope under the preview for tuning.
 - **Emotional moments, third pass:** the plan is made **per exported clip**: it is rebuilt when the verse selection or the loop changes and every

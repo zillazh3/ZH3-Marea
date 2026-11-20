@@ -145,6 +145,21 @@ def test_limits_keep_every_envelope_inside_them():
     assert build_moments(ly, MomentSettings(enabled=False)).moments == []
 
 
+def test_a_long_sustain_eases_the_slow_motion_back_but_a_short_one_keeps_it():
+    from marea.model.moments import TUNING as T
+    rate = lambda plan, t_ms: (plan.lost_at(t_ms / 1000 + 0.25) - plan.lost_at(t_ms / 1000 - 0.25)) / 0.5
+    long_m = Moment(start_ms=5000.0, end_ms=40_000.0, pre_ms=1200.0, attack_ms=1300.0, release_ms=2500.0, tier="medium", depth=1.0)
+    plan = MomentPlan([long_m])
+    a0 = long_m.start_ms + long_m.pre_ms + long_m.attack_ms
+    assert rate(plan, a0 + 2000.0) == pytest.approx(T.dilation, rel=0.02)  # full slow motion at first
+    late = a0 + (T.dilation_hold_s + T.dilation_ease_s + 3.0) * 1000.0
+    assert rate(plan, late) == pytest.approx(T.dilation * T.dilation_floor, rel=0.02)  # then it eases back to the floor, still slowing
+    lost = np.array([plan.lost_at(x) for x in np.arange(0.0, 50.0, 0.01)])
+    assert np.all(np.diff(lost) >= 0.0) and plan.total_lost_s < T.dilation * (long_m.end_ms - a0) / 1000.0
+    short = MomentPlan([Moment(start_ms=5000.0, end_ms=12_000.0, pre_ms=1200.0, attack_ms=1300.0, release_ms=2500.0, tier="medium", depth=1.0)])
+    assert rate(short, 5000.0 + 1200.0 + 1300.0 + 3000.0) == pytest.approx(T.dilation, rel=0.02)  # a phrase-length sustain never reaches the ease
+
+
 def test_time_dilation_only_ever_slows_and_never_runs_backwards():
     plan = build_moments(song(), MomentSettings())
     t = np.arange(0.0, 200.0, 0.01)

@@ -86,6 +86,9 @@ class MomentTuning:
     bg_zoom: float = 0.06
     lyric_zoom: float = 0.025
     dilation: float = 0.65            # fraction of the background speed that is lost
+    dilation_hold_s: float = 8.0      # full slow motion this long after the attack; a longer sustain (stanza moments) eases it back ...
+    dilation_ease_s: float = 4.0      # ... over this long ...
+    dilation_floor: float = 0.35      # ... down to this share of it, so a 30 s moment is not a 30 s crawl
     inactive_opacity: float = 0.45    # opacity multiplier of non-active lines
     focus_blur: float = 4.0           # extra blur sigma of non-active lines (design px, times the scene scale)
     line_scale: float = 0.04
@@ -382,9 +385,11 @@ def _build_lost(moments: list[Moment]) -> np.ndarray:
     rate = np.zeros(n)
     step_ms = 1000.0 / LOST_RATE
     for m in moments:
+        ease_from = m.start_ms + m.pre_ms + m.attack_ms + TUNING.dilation_hold_s * 1000.0
         for k in range(max(0, int(m.start_ms / step_ms)), min(n, int(m.fade_end_ms / step_ms) + 1)):
             env = m.envelope_at(k * step_ms)
-            rate[k] = min(0.97, TUNING.dilation * m.depth * env + TUNING.breath_time_stop * m.hush_at(k * step_ms) * env)
+            keep = 1.0 - (1.0 - TUNING.dilation_floor) * smoothstep((k * step_ms - ease_from) / (TUNING.dilation_ease_s * 1000.0))  # long sustain: the slow motion eases back
+            rate[k] = min(0.97, TUNING.dilation * keep * m.depth * env + TUNING.breath_time_stop * m.hush_at(k * step_ms) * env)
     return np.concatenate([[0.0], np.cumsum(rate[:-1])]) / LOST_RATE  # non-decreasing; the rate is capped under 1 so the background clock always moves on
 
 

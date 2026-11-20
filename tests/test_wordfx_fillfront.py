@@ -96,6 +96,19 @@ def test_scene_carrier_word_sync_matches_engine(lib):
     assert len(cw.letters) == len("tiempo")
 
 
+def test_the_carrier_fill_front_follows_the_tracked_letters(lib):
+    syls = [Syllable("Fue", 1000, 1300, word_end=True), Syllable("tiempo", 1300, 2500, word_end=False)]
+    lyrics = Lyrics([Line(1000, 2500, syllables=syls)])
+    scene = Scene(lyrics, demo_cover(), (270, 480), style=Style(), wordfx=build_plan(lyrics, lib, track_id="sync", overrides=[]))
+    scene.engine.warmup(1600)  # inside the word: the front is part-way
+    L = [item for item in scene.engine.items if not item.is_gap and not item.is_credit][0]
+    w, gap = L.words[1], 4.0
+    cw, front_u = scene._carrier_word(L, w, scene.size, gap)
+    tracked = [scene.fonts.text(u.text, scene.size)[1] + len(u.text) * gap for u in w.parts]
+    assert front_u == pytest.approx(sum(t * u.p for t, u in zip(tracked, w.parts)) / sum(tracked), abs=1e-6)
+    assert 0.0 < front_u < 1.0 and scene._carrier_word(L, w, scene.size)[1] != pytest.approx(front_u, abs=1e-9)  # the gap really moves the front
+
+
 def test_unsung_carrier_letters_stay_aligned_on_baseline(lib):
     # Words like "recordar" (memory -> mask_reveal/letter_offset) and "día" (time) must stay on baseline when unsung
     syls = [

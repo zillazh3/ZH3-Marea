@@ -239,6 +239,7 @@ def test_a_different_set_of_moment_plans_starts_the_chunks_afresh(tmp_path):
     from marea.model.moments import Moment, MomentPlan
     m = Moment(start_ms=0.0, end_ms=1000.0, pre_ms=100.0, attack_ms=100.0, release_ms=100.0, tier="peak", depth=1.0)
     assert R.moments_digest({0: MomentPlan([m]), 1: None}) == R.moments_digest({0: MomentPlan([m])}) != R.moments_digest({})
+    assert R.moments_digest({0: MomentPlan([m])}) != R.moments_digest({0: MomentPlan([m], time_dilation=False)})  # the background timing is part of what a chunk was drawn with
 
 
 def test_the_bridge_option_decides_the_plans_the_export_builds(tmp_path, monkeypatch):

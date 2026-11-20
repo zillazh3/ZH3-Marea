@@ -134,7 +134,7 @@ def job_key(job: AlbumJob, project: AlbumProject) -> str:
 
 def moments_digest(plans: dict) -> str:
     """What the moments of every song look like (they depend on the audio analysis and the word library, which `job_key` cannot see)."""
-    body = [[i, [(m.start_ms, m.end_ms, m.pre_ms, m.release_ms, m.tier, m.depth, m.rgb, m.settle_ms) for m in p.moments]] for i, p in sorted(plans.items()) if p]
+    body = [[i, [(m.start_ms, m.end_ms, m.pre_ms, m.release_ms, m.tier, m.depth, m.rgb, m.settle_ms) for m in p.moments], round(p.total_lost_s, 3)] for i, p in sorted(plans.items()) if p]
     return hashlib.sha1(json.dumps(body, default=str).encode()).hexdigest()
 
 

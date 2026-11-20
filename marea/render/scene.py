@@ -836,14 +836,14 @@ class Scene:
                     _, debug_mod, _, _ = self._get_wfx_mods()
                     debug_mod.draw_label(canvas, self.fonts, word.fx, x0 + wx, ww, lt + self.fonts.baseline(size), size)
 
-    def _carrier_word(self, L, word, size: float):
-        """Read-only snapshot of base renderer carrier state for `word` and its parent line `L` (untracked widths: it only feeds ratios, fill front and drift)."""
+    def _carrier_word(self, L, word, size: float, gap: float = 0.0):
+        """Read-only snapshot of base renderer carrier state for `word` and its parent line `L`. `gap`: the moment's tracking, so the fill front follows the tracked letters."""
         _, _, CarrierLetter, CarrierWord = self._get_wfx_mods()
         c_letters = []
         filled = 0.0
         total_w = 0.0
         for u in word.parts:
-            pw = self.fonts.text(u.text, size)[1]
+            pw = self.fonts.text(u.text, size)[1] + len(u.text) * gap
             filled += pw * u.p
             total_w += pw
             k = max(1, len(u.text))
@@ -856,6 +856,7 @@ class Scene:
                 cx = 0.0
                 grow = (u.scale - 1.0) / size  # base renderer scales the whole syllable about its centre: each letter drifts by this share of its offset
                 for j, cw in enumerate(_part_char_widths(self.fonts, u.text, size)):
+                    cw += gap
                     lp = min(1.0, max(0.0, (front_px - cx) / max(1.0, cw)))
                     dy = u.y + (u.wdy[j] if u.wdy else 0.0)
                     sc = u.scale * (1.0 + (u.wds[j] if u.wds else 0.0))
@@ -873,7 +874,7 @@ class Scene:
         p_fx = fx_use.params
         pad = TUNING.glow_pad_em * size  # a layer smaller than the widest halo clips it into a visible box
         bounds = skia.Rect.MakeLTRB(x - pad, line_top - pad, x + ww + pad, line_top + LINE_H * size + pad)
-        carrier, front_u = self._carrier_word(L, word, size)
+        carrier, front_u = self._carrier_word(L, word, size, gap)
         t_now = self.engine.t
         strain_val = self.wordfx.strain_at(t_now) if strain is None else strain
         oy = line_top + (ORIGIN_CH if word.emph else ORIGIN_SYL) * size
