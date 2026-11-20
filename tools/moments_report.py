@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 
 from marea.album.moments import _wordfx_library, track_analysis  # noqa: E402
 from marea.model.moments import (  # noqa: E402
-    FREQUENCIES, SIGNALS, TIERS, TUNING, MomentSettings, _combine, _line_signals, build_moments, score_lines)
+    FREQUENCIES, LENGTHS, SIGNALS, TIERS, TUNING, MomentSettings, _combine, _line_signals, build_moments, score_lines)
 from marea.project import demo_project, load_project_file, project_from_ttml  # noqa: E402
 
 TIER_RGB = {"soft": (120, 170, 255), "medium": (255, 190, 90), "peak": (255, 90, 120)}
@@ -48,6 +48,7 @@ def main(argv=None) -> int:
     ap.add_argument("--audio", help="audio file for the energy and the beat grid (default: the project's own)")
     ap.add_argument("--range", help="clip START-END in seconds (default: the whole song)")
     ap.add_argument("--frequency", choices=FREQUENCIES)
+    ap.add_argument("--length", choices=LENGTHS, help="phrase = the strong line and its tail; stanza = the whole emotional stanza")
     ap.add_argument("--intensity", type=float)
     ap.add_argument("--min-duration", type=float)
     ap.add_argument("--png", help="write a timeline image here")
@@ -60,7 +61,7 @@ def main(argv=None) -> int:
         print("no lyric lines")
         return 1
     st = MomentSettings.from_dict(project.cinematic.moments.to_dict()).clamped()
-    for field, v in (("frequency", a.frequency), ("intensity", a.intensity), ("min_duration_s", a.min_duration)):
+    for field, v in (("frequency", a.frequency), ("intensity", a.intensity), ("min_duration_s", a.min_duration), ("length", a.length)):
         if v is not None:
             setattr(st, field, v)
     st = st.clamped()
@@ -89,7 +90,7 @@ def main(argv=None) -> int:
 
     print(f"{project.title or a.source}: {len(lyrics.lines)} lines, {ts(song_ms)}"
           f"{'  range ' + ts(rng[0]) + '-' + ts(rng[1]) if rng else ''}")
-    print(f"settings: frequency={st.frequency} intensity={st.intensity} min_duration={st.min_duration_s}s marks={len(st.marks)}")
+    print(f"settings: length={st.length} frequency={st.frequency} intensity={st.intensity} min_duration={st.min_duration_s}s marks={len(st.marks)}")
     print(f"audio: {'analysed (energy + beat grid)' if analysis is not None else 'none (no energy signal, no bar snapping)'};"
           f" emotion: {'yes' if matches is not None else 'no (wordfx library unavailable)'}")
     missing = [ABBR[k] for k in SIGNALS if all(s[k] is None for s in sigs)]

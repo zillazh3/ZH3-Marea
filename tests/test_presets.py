@@ -258,7 +258,7 @@ def test_render_thumb_writes_a_png_of_the_thumb_size(tmp_path):
 
 
 # ---- the cinematic moments settings travel with a Corriente (the song's marks never do)
-MOM_KEYS = ("mom_enabled", "mom_intensity", "mom_frequency", "mom_min_duration_s", "mom_letterbox", "mom_time_dilation", "mom_grade")
+MOM_KEYS = ("mom_enabled", "mom_intensity", "mom_frequency", "mom_min_duration_s", "mom_letterbox", "mom_time_dilation", "mom_grade", "mom_length")
 
 
 def test_moments_settings_are_their_own_section_and_round_trip():

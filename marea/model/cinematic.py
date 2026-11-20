@@ -13,7 +13,7 @@ from marea.audio import analysis as _audio_analysis_mod
 from marea.audio.analysis import _ANALYSIS_CACHE, AudioAnalysis, analyze_audio, cached_audio_analysis
 from marea.engine.curves import clamp, clamp01, smoothstep
 from marea.i18n import t
-from marea.model.moments import MomentSettings
+from marea.model.moments import MomentSettings, default_moments
 from marea.sysutil import is_local_path
 
 SCHEMA = "marea.cinematic"
@@ -23,6 +23,7 @@ MIN_INTERVAL_MS = 800.0
 DEFAULT_INTERVAL_MS = 4500.0
 MIN_GAP_MS = 1600.0
 MAX_COVERAGE = 0.45
+WHOLE_FADE_IN_MS = 500.0  # "whole video as the background": a short ease-in from the cover at the clip start (the fade-out is the interval default)
 
 
 class CinematicError(ValueError):
@@ -164,11 +165,42 @@ class CinematicConfig:
     intervals: list[CinematicInterval] = field(default_factory=list)
     opening_trim_ms: float = 0.0
     auto_opening_trim: bool = True
-    moments: MomentSettings = field(default_factory=MomentSettings)  # lyric-driven emotional moments (see marea.model.moments)
+    moments: MomentSettings = field(default_factory=default_moments)  # lyric-driven emotional moments (see marea.model.moments)
+    whole_video: bool = False  # the primary video plays behind the whole clip (from the opening trim to `video_end_ms`) instead of the memory intervals
+    video_end_ms: float = 0.0  # where the whole video is cut (credits); 0 = until its usable end
 
     @property
     def primary_video(self) -> VideoResource | None:
         return self.resources.get(self.primary_video_id)
+
+    def usable_end_ms(self) -> float:
+        """Where the primary video's usable picture ends (the probe already leaves out a black or frozen tail), 0 without a video."""
+        res = self.primary_video
+        return float(res.active_bounds_ms[1]) if res is not None and res.duration_ms > 0 else 0.0
+
+    def whole_video_bounds(self) -> tuple[float, float]:
+        """(start, end) in video ms that "whole video" plays: the opening trim to the user's end cut (0 = the usable end), kept at least
+        `MIN_INTERVAL_MS` long and inside the video."""
+        end = self.usable_end_ms()
+        v0 = clamp(float(self.opening_trim_ms), 0.0, max(0.0, end - MIN_INTERVAL_MS))
+        v1 = end if self.video_end_ms <= 0 else clamp(float(self.video_end_ms), min(end, v0 + MIN_INTERVAL_MS), end)
+        return v0, v1
+
+    def resolved(self, clip_start_ms: float, clip_end_ms: float) -> "CinematicConfig":
+        """The config the renderer should see for a clip `[clip_start_ms, clip_end_ms]` of the song: itself, unless `whole_video` is on and a
+        video is loaded; then a copy whose only interval plays the video from the clip start at normal speed (never stretched) up to the
+        end cut, fading into the cover there when the clip is longer. The project's own intervals stay untouched and are ignored meanwhile."""
+        res = self.primary_video
+        if not (self.whole_video and res is not None and res.path and res.duration_ms > 0):
+            return self
+        v0, v1 = self.whole_video_bounds()
+        span = min(max(MIN_INTERVAL_MS, float(clip_end_ms) - float(clip_start_ms)), v1 - v0)
+        start = max(0.0, float(clip_start_ms))
+        out = copy.copy(self)
+        out.intervals = [CinematicInterval("whole", round(start, 1), round(start + span, 1), round(v0, 1), round(v0 + span, 1),
+                                           fade_in_ms=WHOLE_FADE_IN_MS, treatment=copy.copy(self.default_treatment).clamped(),
+                                           video_id=res.id, kind="whole")]
+        return out
 
     def video_for(self, interval: CinematicInterval) -> VideoResource | None:
         vid = interval.video_id or self.primary_video_id
@@ -201,6 +233,8 @@ class CinematicConfig:
         max_ms = float(resource.duration_ms) if resource.duration_ms > 0 else 0.0
         if max_ms > 0:
             self.opening_trim_ms = round(clamp(self.opening_trim_ms, 0.0, max(0.0, max_ms - MIN_INTERVAL_MS)), 1)
+            if self.video_end_ms > max_ms:
+                self.video_end_ms = 0.0  # the end cut of the previous video does not fit this one
         for iv in self.intervals:
             if not iv.video_id or iv.video_id == old_id:
                 iv.video_id = resource.id
@@ -302,6 +336,8 @@ def to_dict(config: CinematicConfig) -> dict:
         "primary_video_id": config.primary_video_id,
         "opening_trim_ms": round(max(0.0, float(config.opening_trim_ms)), 1),
         "auto_opening_trim": bool(config.auto_opening_trim),
+        "whole_video": bool(config.whole_video),
+        "video_end_ms": round(max(0.0, float(config.video_end_ms)), 1),
         "moments": config.moments.to_dict(),
         "default_treatment": asdict(config.default_treatment.clamped()),
         "resources": {k: asdict(r) for k, r in config.resources.items()},
@@ -375,6 +411,8 @@ def from_dict(raw: dict | None) -> CinematicConfig:
         intervals=intervals,
         opening_trim_ms=max(0.0, round(float(d.get("opening_trim_ms", 0.0) or 0.0), 1)),
         auto_opening_trim=bool(d.get("auto_opening_trim", True)),
+        whole_video=bool(d.get("whole_video", False)),
+        video_end_ms=max(0.0, round(float(d.get("video_end_ms", 0.0) or 0.0), 1)),
         # a project saved before the moments existed opens with them off: its re-export must look as it did (new projects default to on)
         moments=MomentSettings.from_dict(d["moments"]) if "moments" in d else MomentSettings(enabled=False),
     )

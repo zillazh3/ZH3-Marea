@@ -244,7 +244,7 @@ class AlbumScene:
             clip = self._clip(i)
             at = self.album.tracks[i]
             style = Style(**{**vars(self.style), "title": at.title, "artist": at.artist})
-            cin = self._soften_edges(i, clip.cinematic) if clip.cinematic.enabled else None
+            cin = self._soften_edges(i, clip.cinematic.resolved(0.0, self.timing.duration_ms(i) - self.offset_ms(i))) if clip.cinematic.enabled else None
             sc = Scene(clip.lyrics, clip.cover, (self.w, self.h), self.params, style, gpu=self.gpu, cinematic=cin,
                        async_video=self.async_video, on_video_frame=self.on_video_frame, moments=self._moment_plan(i))
             key = self._cover_key(i)

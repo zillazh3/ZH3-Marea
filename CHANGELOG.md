@@ -45,6 +45,16 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
   song, so a strong last line is not shortened or dropped. Moments still never start before the transition into their song has finished. Preview and
   export follow the same setting. While a moment shows over a shared cover the backgrounds are mixed instead of drawing only the outgoing song's.
 
+- **Moments by stanza:** a new **Length** control (Phrase / Stanza) in the Cinematic tab. With **Stanza** (the default for new projects and the four
+  bundled Corrientes; saved projects keep Phrase) a moment covers the emotional run of its stanza instead of growing forward from one line: it starts
+  before the stanza's first emotional line, keeps going while the music stays strong, and the intensity **eases off as the emotion dissipates**
+  before the release. Stanzas are found from line gaps, audio pauses and repeated blocks. New Corriente field `mom_length`; the Album plans honour
+  it; `tools/moments_report.py --length`. Tunables in `MomentTuning` (`stanza_*`, `decay_*`, `settle_*`).
+- **Cinematic · whole video as the background:** a new **Use the whole video as the background** checkbox in the Cinematic tab plays the loaded video behind
+  the whole clip, from the opening trim and in sync with the clip start, at normal speed (never stretched). **Video end** cuts it where you say, to leave out
+  the credits (Auto = the video's usable end); after the cut the cover background takes over with a fade. Your separate moments are kept and ignored while
+  it is on; the automatic opening trim is not applied then. Works in the preview, the export and the Album. Projects saved before open with it off.
+
 ### Changed
 
 - **Preview from the GPU texture:** on a machine with OpenGL the preview shows the render context's texture directly (a GL view that blits it, with the

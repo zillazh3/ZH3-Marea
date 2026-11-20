@@ -79,6 +79,26 @@ start to end, with the release on top.
 | sustain | until the phrase ends (+900 ms after the last word, up to 4 s into a following instrumental break for medium and peak) | 1 |
 | release | 2000 ms (peak 2500 ms) | smoothstep 1 → 0 |
 
+### Length: phrase or stanza
+
+The Cinematic tab has a **Length** control. **Phrase** is the behaviour described above: the moment grows *forward* from the best line. **Stanza**
+(the default for new projects and the four bundled Corrientes; anything saved before it keeps Phrase) makes a moment cover the emotional run of
+its stanza, so it is longer and it also starts earlier:
+
+1. `_stanza_bounds` cuts the lines into stanzas, because the lyrics model has no stanza structure: a cut falls between two lines when the gap is at
+   least `stanza_gap_ms` (2.5 s), an audio pause crosses the gap, or one line is inside a repeated block (a chorus) and the other is not; a run
+   with no cut is split after 8 lines or 40 s. It depends only on the lyrics and the analysis, so preview and export agree.
+2. The trigger is still the best-scoring line (usually the last line of a chorus). The moment spans the stanza's first to last line that scores at
+   least `stanza_line_score` (0.28), never across a line the user muted, and starts its anticipation before the first of them.
+3. **Dissipation:** with audio, the sustain continues after the last strong line while the energy stays above `decay_ratio` (60 %) of the run's
+   peak, for at most `decay_max_ms`, never into a pause or the next line's anticipation (this replaces the fixed hold into a break). Without audio
+   it holds the usual 0.9 s tail and the break hold.
+4. **Intensity arc:** the sustain is not flat any more. From the last strong line the intensity eases from 1 to `settle_level` (0.6) over the
+   dissipation tail (`Moment.settle_ms`, at most 4 s), and the release then goes on from that level to 0, so the picture follows the emotion
+   fading instead of staying at full strength and then dropping.
+5. A stanza moment is long, so the coverage budget grows by `stanza_budget_factor` (1.4); the cooldown and the peak quota do not change. Limits
+   (an Album track change or a clip range) shrink a stanza moment to fit instead of dropping it unless less than the minimum is left.
+
 Lines closer than 1.5 s merge into one moment; a line within 2.5 s extends the moment until the minimum is reached. Moments never overlap: the
 **cooldown** (silence between a release and the next anticipation) is 18 / 10 / 5 s for *rare / balanced / frequent*, and the coverage budget (share of
 the clip under a moment) is 22 / 35 / 50 %.
@@ -121,12 +141,12 @@ engine and the word effects (colour, opacity and steady glow stay; movement goes
 
 ## Corrientes (look presets)
 
-A Corriente can carry the moments settings (enabled, intensity, frequency, minimum length, letterbox, slow motion, grade) in its own section,
+A Corriente can carry the moments settings (enabled, intensity, frequency, length, minimum length, letterbox, slow motion, grade) in its own section,
 **Cinematic moments**, next to Typography, Color, Background, Effects and Watermark. It follows the usual preset rules: a preset file without the
 section changes nothing, *Apply only to…* can leave it out, and the *modified* indicator compares it too. The song's marks are never part of a
 preset (they belong to the song). Applying a Corriente stores its values in the project's cinematic settings and updates the controls; an A/B
 variant export plans the moments with the Corriente's values on a copy, and the project keeps its own. The moments still render only while the
-Cinematic mode itself is on, and the four bundled Corrientes do not set them.
+Cinematic mode itself is on, and the four bundled Corrientes set them (Bajamar is the default look; all four use the Stanza length).
 
 ## Loops
 
@@ -196,6 +216,11 @@ Change these in `marea/model/moments.py`; run `tools/moments_report.py` and the 
 | `release_ms` / `release_peak_ms` | 2000 / 2500 | fall back to normal | the picture snaps back (raise) |
 | `merge_gap_ms` | 1500 | lines closer than this merge | moments fragment (raise) or swallow too much (lower) |
 | `phrase_gap_ms` | 2500 | a related line this close extends a short moment | short phrases give moments that are too short |
+| `stanza_gap_ms` / `stanza_max_lines` / `stanza_max_s` | 2500 / 8 / 40 | where a stanza ends (Stanza length) | stanzas are cut too often (raise the gap) or merge a verse and a chorus |
+| `stanza_line_score` | 0.28 | a stanza line scoring at least this joins the moment's run | the run swallows weak lines (raise) or misses the start of the stanza (lower) |
+| `decay_ratio` / `decay_max_ms` | 0.6 / 4000 | the sustain holds while the energy stays above this share of the peak, for at most this long | moments let go too early (lower the ratio) or hang on too long (raise it) |
+| `settle_level` / `settle_max_ms` | 0.6 / 4000 | how far the intensity eases off while the emotion dissipates, and over how long | the fade-out feels abrupt (lower the level) or the moment never feels at full strength (raise it) |
+| `stanza_budget_factor` | 1.4 | coverage budget multiplier for Stanza length | long moments keep being dropped by `coverage` (raise) |
 | `tail_hold_ms` / `break_hold_cap_ms` / `break_ms` | 900 / 4000 / 2000 | how long a moment holds after the last word and into a break | moments end too soon after the voice |
 | `bar_snap_start` | (0.25, 1.25) | bars before the line where the start may snap | snapped starts feel too early or too late |
 | `cooldown_s` | (18, 10, 5) | silence between moments (rare / balanced / frequent) | too many moments in a row |

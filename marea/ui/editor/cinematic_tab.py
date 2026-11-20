@@ -98,6 +98,7 @@ class CinematicController:
 
     def reset_generation(self):
         self._suggest_gen = 0
+        self._auto_trim_before = None  # (id of the project, whether its opening trim was automatic) when "whole video" was switched on
 
     def build_tab(self) -> QWidget:
         ed = self.editor
@@ -121,6 +122,16 @@ class CinematicController:
         ed.lb_video_info.setObjectName("Caption")
         ed.lb_video_info.setWordWrap(True)
         lay.addWidget(ed.lb_video_info)
+
+        ed.cb_whole = QCheckBox()
+        lang.bind(ed.cb_whole, "cinematic.whole")
+        lang.bind(ed.cb_whole, "cinematic.wholeTip", "setToolTip")
+        ed.cb_whole.toggled.connect(self.whole_toggled)
+        lay.addWidget(ed.cb_whole)
+        ed.lb_whole_info = QLabel()
+        ed.lb_whole_info.setObjectName("Caption")
+        ed.lb_whole_info.setWordWrap(True)
+        lay.addWidget(ed.lb_whole_info)
 
         actions = QHBoxLayout()
         actions.setSpacing(theme.SPACE[2])
@@ -160,6 +171,18 @@ class CinematicController:
         open_row.addWidget(ed.sp_open_trim, 1)
         open_row.addWidget(ed.btn_open_auto)
         form_row(form, "cinematic.openTrim", open_row)
+
+        ed.sp_whole_end = _dspin(0, 36000, 0)
+        lang.bind(ed.sp_whole_end, "cinematic.wholeEndTip", "setToolTip")
+        ed.sp_whole_end.valueChanged.connect(self.whole_end_edited)
+        ed.btn_whole_end_auto = make_button("", "Ghost", self.whole_end_auto)
+        lang.bind(ed.btn_whole_end_auto, "cinematic.wholeEndAuto")
+        lang.bind(ed.btn_whole_end_auto, "cinematic.wholeEndAutoTip", "setToolTip")
+        end_row = QHBoxLayout()
+        end_row.setSpacing(theme.SPACE[1])
+        end_row.addWidget(ed.sp_whole_end, 1)
+        end_row.addWidget(ed.btn_whole_end_auto)
+        form_row(form, "cinematic.wholeEnd", end_row)
 
         ed.sp_iv_start, ed.sp_iv_end = _dspin(0, 36000, 0), _dspin(0.2, 36000, 4.5)
         ed.sp_vid_start, ed.sp_vid_end = _dspin(0, 36000, 0), _dspin(0, 36000, 4.5)
@@ -238,6 +261,11 @@ class CinematicController:
                                        ("cinematic.moments.freq.frequent", "frequent")])
         ed.cmb_mom_freq.currentIndexChanged.connect(self.moments_edited)
         form_row(form, "cinematic.moments.frequency", ed.cmb_mom_freq)
+        ed.cmb_mom_length = QComboBox()
+        lang.bind_items(ed.cmb_mom_length, [("cinematic.moments.lengthOpt.phrase", "phrase"), ("cinematic.moments.lengthOpt.stanza", "stanza")])
+        lang.bind(ed.cmb_mom_length, "cinematic.moments.lengthTip", "setToolTip")
+        ed.cmb_mom_length.currentIndexChanged.connect(self.moments_edited)
+        form_row(form, "cinematic.moments.length", ed.cmb_mom_length)
         ed.sp_mom_min = _dspin(3, 15, 6, 0.5)
         lang.bind(ed.sp_mom_min, "cinematic.moments.minDurationTip", "setToolTip")
         ed.sp_mom_min.valueChanged.connect(self.moments_edited)
@@ -280,8 +308,8 @@ class CinematicController:
     def sync_auto_opening_trim(self):
         ed = self.editor
         p = ed.project
-        if not p or not p.cinematic.primary_video or not p.cinematic.auto_opening_trim:
-            return
+        if not p or not p.cinematic.primary_video or not p.cinematic.auto_opening_trim or p.cinematic.whole_video:
+            return  # the whole video starts where the user says and is cut by "Video end": the trim that ends it with the song would fight that
         res = p.cinematic.primary_video
         p.cinematic.opening_trim_ms = compute_opening_trim_ms(res.duration_ms, ed._song_duration_ms(), resource=res)
 
@@ -295,6 +323,50 @@ class CinematicController:
         p.cinematic.auto_opening_trim = False
         p.cinematic.opening_trim_ms = min(max_open, max(0.0, round(ed.sp_open_trim.value() * 1000.0, 1)))
         self.refresh()
+
+    def whole_toggled(self, on: bool):
+        ed = self.editor
+        p = ed.project
+        if not p or not p.cinematic.primary_video:
+            return
+        cfg = p.cinematic
+        if on:
+            self._auto_trim_before = (id(p), cfg.auto_opening_trim)
+            if cfg.auto_opening_trim:  # the automatic trim aims the video's END at the song's end: from the start is what "whole video" means
+                cfg.auto_opening_trim, cfg.opening_trim_ms = False, 0.0
+            cfg.enabled = True
+        elif self._auto_trim_before == (id(p), True):
+            cfg.auto_opening_trim = True
+        cfg.whole_video = on
+        if not on:
+            self.sync_auto_opening_trim()
+        self.refresh()
+        ed.preview.update_cinematic()
+
+    def whole_end_edited(self, *_):
+        ed = self.editor
+        p = ed.project
+        if not p or not p.cinematic.primary_video:
+            return
+        p.cinematic.video_end_ms = max(0.0, round(ed.sp_whole_end.value() * 1000.0, 1))
+        self.refresh()
+        ed.preview.update_cinematic()
+
+    def whole_end_auto(self):
+        ed = self.editor
+        if ed.project and ed.project.cinematic.primary_video:
+            ed.project.cinematic.video_end_ms = 0.0
+            self.refresh()
+            ed.preview.update_cinematic()
+
+    def _whole_info(self) -> str:
+        """Caption of the whole-video option: what plays, over what clip, and what happens when they differ in length."""
+        ed = self.editor
+        cfg = ed.project.cinematic
+        v0, v1 = cfg.whole_video_bounds()
+        c0, c1 = ed._clip_range()
+        tail = lang.t("cinematic.wholeTailFade" if c1 - c0 > v1 - v0 + 50.0 else "cinematic.wholeTailClip")
+        return lang.t("cinematic.wholeInfo", start=fmt_ms(v0, tenths=True), end=fmt_ms(v1, tenths=True), clip=fmt_ms(c1 - c0, tenths=True), tail=tail)
 
     def auto_opening_trim(self):
         ed = self.editor
@@ -347,8 +419,24 @@ class CinematicController:
                 ed.iv_list.setCurrentRow(sel_row)
 
         has_video = res is not None
-        for w in (ed.btn_suggest, ed.btn_add_iv, ed.sp_open_trim, ed.btn_open_auto):
-            w.setEnabled(has_video)
+        whole = has_video and cfg.whole_video
+        for w in (ed.btn_suggest, ed.btn_add_iv):
+            w.setEnabled(has_video and not whole)  # the separate moments are ignored while the whole video plays
+        ed.iv_list.setEnabled(not whole)
+        ed.sp_open_trim.setEnabled(has_video)
+        ed.btn_open_auto.setEnabled(has_video and not whole)
+        for w in (ed.sp_whole_end, ed.btn_whole_end_auto):
+            w.setEnabled(whole)
+        ed.cb_whole.setEnabled(has_video)
+        with blocked_signals(ed.cb_whole):
+            ed.cb_whole.setChecked(whole)
+        end_max = max(0.2, cfg.usable_end_ms() / 1000.0) if has_video else 36000.0
+        with blocked_signals(ed.sp_whole_end):
+            ed.sp_whole_end.setMaximum(end_max)
+            ed.sp_whole_end.setValue(min(cfg.video_end_ms / 1000.0, end_max) if has_video else 0.0)
+        ed.lb_whole_info.setVisible(whole)
+        if whole:
+            lang.bind_fn(ed.lb_whole_info, "setText", lambda: ed.lb_whole_info.setText(self._whole_info()))
         max_open_s = max(0.0, (res.duration_ms - MIN_INTERVAL_MS) / 1000.0) if (res and res.duration_ms > 0) else 36000.0
         with blocked_signals(ed.sp_open_trim):
             ed.sp_open_trim.setMaximum(max(0.2, max_open_s))
@@ -362,9 +450,10 @@ class CinematicController:
         p = ed.project
         iv = self.selected_interval()
         has_iv = iv is not None
-        ed.btn_del_iv.setEnabled(has_iv)
+        whole = bool(p and p.cinematic.whole_video and p.cinematic.primary_video)
+        ed.btn_del_iv.setEnabled(has_iv and not whole)
         for sp in (ed.sp_iv_start, ed.sp_iv_end, ed.sp_vid_start, ed.sp_vid_end, ed.sp_fade_in, ed.sp_fade_out):
-            sp.setEnabled(has_iv)
+            sp.setEnabled(has_iv and not whole)
         res = p.cinematic.video_for(iv) if (p and iv) else (p.cinematic.primary_video if p else None)
         max_v = res.duration_ms / 1000.0 if (res and res.duration_ms > 0) else 36000.0
         if iv is not None:
@@ -595,6 +684,7 @@ class CinematicController:
             time_dilation=ed.cb_mom_dilation.isChecked(),
             grade=ed.cb_mom_grade.isChecked(),
             marks=dict(ed.project.cinematic.moments.marks),  # the controls never own the marks
+            length=ed.cmb_mom_length.currentData() or "phrase",
         ).clamped()
         ed.lb_mom_intensity.setText(f"{ed.sl_mom_intensity.value()} %")
         self._mark_presets()
@@ -656,13 +746,14 @@ class CinematicController:
         if not ed.project:
             return
         ms = ed.project.cinematic.moments
-        widgets = (ed.cb_moments, ed.sl_mom_intensity, ed.cmb_mom_freq, ed.sp_mom_min,
+        widgets = (ed.cb_moments, ed.sl_mom_intensity, ed.cmb_mom_freq, ed.cmb_mom_length, ed.sp_mom_min,
                    ed.cb_mom_letterbox, ed.cb_mom_dilation, ed.cb_mom_grade)
         for w in widgets:
             w.blockSignals(True)
         ed.cb_moments.setChecked(ms.enabled)
         ed.sl_mom_intensity.setValue(round(ms.intensity * 100))
         ed.cmb_mom_freq.setCurrentIndex(max(0, ed.cmb_mom_freq.findData(ms.frequency)))
+        ed.cmb_mom_length.setCurrentIndex(max(0, ed.cmb_mom_length.findData(ms.length)))
         ed.sp_mom_min.setValue(ms.min_duration_s)
         ed.cb_mom_letterbox.setChecked(ms.letterbox)
         ed.cb_mom_dilation.setChecked(ms.time_dilation)
@@ -681,7 +772,7 @@ class CinematicController:
         """The project's moments settings with the look's `mom_*` values on top (its marks stay: they belong to the song)."""
         return MomentSettings(
             enabled=fx.mom_enabled, intensity=fx.mom_intensity, frequency=fx.mom_frequency, min_duration_s=fx.mom_min_duration_s,
-            letterbox=fx.mom_letterbox, time_dilation=fx.mom_time_dilation, grade=fx.mom_grade,
+            letterbox=fx.mom_letterbox, time_dilation=fx.mom_time_dilation, grade=fx.mom_grade, length=fx.mom_length,
             marks=dict(self.editor.project.cinematic.moments.marks)).clamped()
 
     def apply_look(self, fx):

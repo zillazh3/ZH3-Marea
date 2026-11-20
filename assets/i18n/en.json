@@ -208,6 +208,12 @@
       "grade": "Colour grade",
       "intensity": "Intensity",
       "intensityTip": "Subtle on the left, dramatic on the right",
+      "length": "Length",
+      "lengthOpt": {
+        "phrase": "Phrase",
+        "stanza": "Stanza"
+      },
+      "lengthTip": "Phrase: the strong line and its tail. Stanza: the whole emotional stanza, easing off as the emotion fades",
       "letterbox": "Letterbox bars",
       "mark": {
         "auto": "Automatic",
@@ -273,7 +279,16 @@
     "video": "Video",
     "videoFilter": "Video (*.mp4 *.mov *.mkv *.webm *.avi *.m4v);;All files (*.*)",
     "videoReady": "Video ready: {name} ({size}).",
-    "vignette": "Vignette"
+    "vignette": "Vignette",
+    "whole": "Use the whole video as the background",
+    "wholeEnd": "Video end",
+    "wholeEndAuto": "Auto",
+    "wholeEndAutoTip": "Play until the video's usable end (0 = no cut)",
+    "wholeEndTip": "Where the video is cut, in seconds: set it before the credits. 0 plays until the video's usable end",
+    "wholeInfo": "The video plays {start} → {end} behind the whole clip ({clip}).{tail}",
+    "wholeTailClip": " The clip ends before the video does.",
+    "wholeTailFade": " After the end it fades into the cover.",
+    "wholeTip": "The video plays from the opening trim in sync with the clip start, at normal speed, instead of the separate moments"
   },
   "common": {
     "openFolder": "Open folder"

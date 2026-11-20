@@ -17,7 +17,7 @@ from marea.engine.motion import MODES as MOTION_MODES
 from marea.i18n import t
 from marea.i18n import Labels
 from marea.model.background import FITS, LOOPS, BackgroundConfig
-from marea.model.moments import FREQUENCIES, MomentSettings
+from marea.model.moments import FREQUENCIES, LENGTHS, MomentSettings
 from marea.render.scene import Style
 
 SCHEMA = "marea.preset"
@@ -48,6 +48,7 @@ class FxSettings:
     mom_letterbox: bool = True
     mom_time_dilation: bool = True
     mom_grade: bool = True
+    mom_length: str = "stanza"  # a new look moves the moments over the whole stanza; "phrase" keeps the trigger line and its tail
 
 
 # clave -> (sección, destino, tipo, extra). destino: style | params | bg | fx. El nombre del atributo es la clave.
@@ -91,6 +92,7 @@ FIELDS: dict[str, tuple[str, str, str, object]] = {
     "mom_letterbox": ("cinematica", "fx", "bool", None),
     "mom_time_dilation": ("cinematica", "fx", "bool", None),
     "mom_grade": ("cinematica", "fx", "bool", None),
+    "mom_length": ("cinematica", "fx", "choice", LENGTHS),
     "wm_text": ("marca_de_agua", "style", "str", 60),
     "wm_side": ("marca_de_agua", "style", "choice", ("left", "right")),
     "wm_glyph": ("marca_de_agua", "style", "bool", None),

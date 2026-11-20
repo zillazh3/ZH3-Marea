@@ -539,7 +539,7 @@ class EditorPage(QWidget):
         bg = copy.copy(self.project.background) if self.project else BackgroundConfig()
         ms = self.project.cinematic.moments if self.project else MomentSettings()
         fx = preset_schema.FxSettings(self.sl_fx.value() / 100, self.cb_fxbg.isChecked(), ms.enabled, ms.intensity, ms.frequency,
-                                      ms.min_duration_s, ms.letterbox, ms.time_dilation, ms.grade)
+                                      ms.min_duration_s, ms.letterbox, ms.time_dilation, ms.grade, ms.length)
         return replace(self.style), replace(self.params), bg, fx
 
     def set_look(self, style: Style, params: Params, bg: BackgroundConfig, fx, rebuild: bool = True):

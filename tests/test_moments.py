@@ -1056,3 +1056,125 @@ def test_the_report_tool_knows_the_new_signals(capsys):
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
     assert {"silence", "build"} <= set(tool.ABBR)
+
+
+# ---------------------------------------------------------------- stanza length: the moment spans the emotional stanza and eases off as it fades
+def _falling_energy(duration_ms, drop_at_ms):
+    """A flat grid-free analysis whose normalised RMS is strong until `drop_at_ms` and weak after it."""
+    n = int(duration_ms / 10)
+    rms = np.where(np.arange(n) * 10.0 < drop_at_ms, 0.8, 0.15).astype(np.float32)
+    return AudioAnalysis(rate=100.0, duration_ms=duration_ms, rms=rms, onset=np.zeros(n, np.float32), contrast=np.zeros(n, np.float32),
+                         pauses_ms=[], accents_ms=[], beat_period_ms=0.0, beats_ms=[])
+
+
+def _covering(plan, ly, a, b):
+    """The moment that spans lines a..b of the song, or None."""
+    return next((m for m in plan.moments if m.start_ms <= ly.lines[a].start and m.end_ms >= ly.lines[b].end), None)
+
+
+def test_a_stanza_moment_covers_the_whole_chorus_not_just_its_last_line():
+    ly = song(2)
+    phrase = build_moments(ly, MomentSettings(frequency="frequent"), song_ms=100_000.0)
+    stanza = build_moments(ly, MomentSettings(length="stanza", frequency="frequent"), song_ms=100_000.0)
+    m = _covering(stanza, ly, 4, 7)  # chorus lines 4-7 of the first section
+    assert m is not None and _covering(phrase, ly, 4, 7) is None
+    assert m.end_ms - m.start_ms > phrase.moments[0].end_ms - phrase.moments[0].start_ms + 8000.0
+    assert m.start_ms >= ly.lines[3].end and m.fade_end_ms <= 100_000.0  # inside its own stanza: the verse before it stays out
+    assert m.settle_ms > 0.0 and all(p.settle_ms == 0.0 for p in phrase.moments)
+
+
+def test_the_default_length_is_phrase_for_anything_saved_and_stanza_for_new_projects():
+    assert MomentSettings().length == "phrase" and cine_model.CinematicConfig().moments.length == "stanza"
+    assert MomentSettings.from_dict({"enabled": True, "intensity": 0.7}).length == "phrase"  # a file without the key keeps what it was made with
+    assert MomentSettings.from_dict({"length": "nonsense"}).length == "phrase"
+    for length in ("phrase", "stanza"):
+        assert MomentSettings.from_dict(MomentSettings(length=length).to_dict()).length == length
+    old = cine_model.from_dict({"enabled": True})  # saved before the moments existed
+    assert not old.moments.enabled and old.moments.length == "phrase"
+    from marea.presets.schema import FxSettings
+    assert FxSettings().mom_length == "stanza"
+
+
+def test_the_moment_eases_off_when_the_energy_falls_and_holds_while_it_stays():
+    ly = song(2)
+    last = ly.lines[7]
+    falls = build_moments(ly, MomentSettings(length="stanza", frequency="frequent"), analysis=_falling_energy(100_000.0, last.end), song_ms=100_000.0)
+    stays = build_moments(ly, MomentSettings(length="stanza", frequency="frequent"), analysis=_falling_energy(100_000.0, 10 ** 9), song_ms=100_000.0)
+    a, b = _covering(falls, ly, 4, 7), _covering(stays, ly, 4, 7)
+    assert a is not None and b is not None
+    assert a.end_ms < b.end_ms  # the emotion dissipated with the energy: the moment let go earlier
+    assert b.end_ms <= last.end + TUNING.decay_max_ms + 1.0  # and a strong tail is still bounded
+    assert a.settle_ms > 0.0
+
+
+def test_the_settled_envelope_is_continuous_and_never_snaps():
+    m = _covering(build_moments(song(2), MomentSettings(length="stanza", frequency="frequent"), song_ms=100_000.0), song(2), 4, 7)
+    s = m.end_ms - m.settle_ms
+    assert m.envelope_at(s) == pytest.approx(1.0) and m.envelope_at(m.end_ms) == pytest.approx(m.settle_level)
+    assert m.envelope_at(m.fade_end_ms) == 0.0 and m.envelope_at(m.start_ms) == 0.0
+    vals = [m.envelope_at(t) for t in np.arange(s - 50.0, m.fade_end_ms + 50.0, 10.0)]
+    assert max(abs(x - y) for x, y in zip(vals, vals[1:])) < 0.02  # smooth through the sustain -> settle -> release hand-over
+    assert all(x >= y - 1e-9 for x, y in zip(vals, vals[1:]))
+
+
+def test_a_muted_line_ends_the_run_and_a_forced_line_anchors_its_stanza():
+    from marea.model.moments import mark_keys
+    ly = song(2)
+    keys = mark_keys(ly.lines)
+    muted = build_moments(ly, MomentSettings(length="stanza", frequency="frequent", marks={keys[5]: "off"}), song_ms=100_000.0)
+    m = next(x for x in muted.moments if x.start_ms > ly.lines[3].end and x.end_ms >= ly.lines[7].end)
+    assert m.start_ms >= ly.lines[5].end  # the run could not cross the muted line backwards
+    forced = build_moments(ly, MomentSettings(length="stanza", frequency="frequent", marks={keys[4]: "on"}), song_ms=100_000.0)
+    f = next(x for x in forced.moments if x.forced)
+    assert f.start_ms < ly.lines[4].start <= ly.lines[7].end <= f.end_ms
+
+
+def test_a_stanza_moment_shrinks_to_fit_a_limit_or_a_clip_instead_of_vanishing():
+    ly = song(2)
+    tight = build_moments(ly, MomentSettings(length="stanza", frequency="frequent"), song_ms=100_000.0, end_limit_ms=44_000.0)
+    assert any(m.fade_end_ms <= 44_000.0 for m in tight.moments) and all(m.fade_end_ms <= 44_000.0 for m in tight.moments)
+    clip = build_moments(ly, MomentSettings(length="stanza", frequency="frequent"), song_ms=100_000.0, range_ms=(20_000.0, 52_000.0))
+    assert clip.moments and all(20_000.0 <= m.start_ms and m.fade_end_ms <= 52_000.0 for m in clip.moments)
+
+
+def test_stanzas_split_on_gaps_pauses_and_repeated_blocks():
+    from marea.model.moments import _stanza_bounds
+    ly = song(sections=2)
+    bounds = _stanza_bounds(ly.lines, TUNING, None, 0.0)
+    assert bounds[0] == (0, 3) and bounds[1] == (4, 7)  # verse | chorus (a repeated block), then the gap before the next section
+    long_gap = Lyrics([mk_line(1000, 2000, "alpha beta gamma"), mk_line(4000, 2000, "delta epsilon zeta"), mk_line(12_000, 2000, "eta theta iota")])
+    assert _stanza_bounds(long_gap.lines, TUNING, None, 0.0) == [(0, 1), (2, 2)]
+    pause = AudioAnalysis(rate=100.0, duration_ms=20_000.0, rms=np.full(2000, 0.5, np.float32), onset=np.zeros(2000, np.float32),
+                          contrast=np.zeros(2000, np.float32), pauses_ms=[(5800.0, 6800.0)], accents_ms=[], beat_period_ms=0.0, beats_ms=[])
+    close = Lyrics([mk_line(1000, 2000, "alpha beta gamma"), mk_line(3500, 2000, "delta epsilon zeta"), mk_line(6500, 2000, "eta theta iota")])
+    assert _stanza_bounds(close.lines, TUNING, None, 0.0) == [(0, 2)] and _stanza_bounds(close.lines, TUNING, pause, 0.0) == [(0, 1), (2, 2)]
+    many = Lyrics([mk_line(1000 + 2200 * k, 2000, f"line number {k}") for k in range(20)])
+    assert all(b - a + 1 <= TUNING.stanza_max_lines for a, b in _stanza_bounds(many.lines, TUNING, None, 0.0))
+
+
+def test_bundled_corrientes_carry_stanza_length_and_the_report_tool_accepts_it(capsys):
+    import json
+    from pathlib import Path
+    for f in sorted((Path(__file__).resolve().parent.parent / "assets" / "presets").glob("*.json")):
+        assert json.loads(f.read_text(encoding="utf-8"))["cinematica"]["mom_length"] == "stanza", f.name
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import moments_report
+    assert moments_report.main(["demo", "--length", "stanza"]) == 0 and "length=stanza" in capsys.readouterr().out
+
+
+def test_the_length_control_stores_the_choice_and_a_corriente_brings_its_own(make_window, qapp):
+    from marea.presets.schema import apply, capture
+    w = make_window()
+    w.show()
+    w.load_demo()
+    qapp.processEvents()
+    e = w.editor
+    assert e.project.cinematic.moments.length == "stanza" and e.cmb_mom_length.currentData() == "stanza"  # a new project
+    e.cmb_mom_length.setCurrentIndex(e.cmb_mom_length.findData("phrase"))
+    assert e.project.cinematic.moments.length == "phrase"
+    raw = capture(*e.look())
+    raw["cinematica"]["mom_length"] = "stanza"
+    from marea.presets.schema import validate
+    e.set_look(*apply(validate(raw).preset, *e.look()))
+    assert e.project.cinematic.moments.length == "stanza" and e.cmb_mom_length.currentData() == "stanza"

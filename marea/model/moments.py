@@ -22,6 +22,7 @@ from marea.engine.curves import clamp, clamp01, smoothstep
 FREQUENCIES = ("rare", "balanced", "frequent")
 TIERS = ("soft", "medium", "peak")
 MARKS = ("on", "off")
+LENGTHS = ("phrase", "stanza")
 LOST_RATE = 100.0  # Hz of the time-dilation table
 NEUTRAL_RGB = (128, 128, 128)  # colour of a moment whose lyrics carry no emotion
 
@@ -45,6 +46,16 @@ class MomentTuning:
     break_hold_cap_ms: float = 4000.0  # how far a strong moment may hold into the instrumental break that follows
     break_ms: float = 2000.0          # a gap this long after a line counts as an instrumental break
     bar_snap_start: tuple = (0.25, 1.25)  # the anticipation starts on the latest downbeat this many bars before the line (a window of one bar always holds one)
+    # stanza length (MomentSettings.length == "stanza"): the moment covers the emotional run of the trigger line's stanza and eases off as the emotion fades
+    stanza_gap_ms: float = 2500.0     # a gap this long between two lines ends a stanza (so does an audio pause across it, or a verse <-> repeated-block change)
+    stanza_max_lines: int = 8         # a run of lines with no cut is split after this many lines ...
+    stanza_max_s: float = 40.0        # ... or this many seconds
+    stanza_line_score: float = 0.28   # the run spans the stanza's lines that score at least this (the trigger line itself scores far higher: the last line of a chorus)
+    decay_ratio: float = 0.6          # with audio: the moment keeps holding after the last strong line while the energy stays above this share of the stanza's peak
+    decay_max_ms: float = 4000.0      # ... for at most this long
+    settle_level: float = 0.6         # the intensity eases from 1 to this level over the dissipation tail, then the release goes on to 0
+    settle_max_ms: float = 4000.0
+    stanza_budget_factor: float = 1.4  # a stanza moment is long: the coverage budget grows by this much
     # selection (indexed like FREQUENCIES)
     cooldown_s: tuple = (18.0, 10.0, 5.0)  # silence between the end of one release and the start of the next anticipation
     max_coverage: tuple = (0.22, 0.35, 0.50)
@@ -172,6 +183,7 @@ class MomentSettings:
     time_dilation: bool = True
     grade: bool = True
     marks: dict = field(default_factory=dict)  # line start ms -> "on" (force a moment there) | "off" (never one there); absent = automatic
+    length: str = "phrase"            # "phrase": the trigger line plus its tail | "stanza": its whole emotional stanza (see `default_moments`)
 
     def clamped(self) -> "MomentSettings":
         return MomentSettings(
@@ -179,13 +191,15 @@ class MomentSettings:
             frequency=self.frequency if self.frequency in FREQUENCIES else "balanced",
             min_duration_s=clamp(float(self.min_duration_s), 3.0, 15.0),
             letterbox=bool(self.letterbox), time_dilation=bool(self.time_dilation), grade=bool(self.grade),
-            marks={int(k): v for k, v in self.marks.items() if v in MARKS})
+            marks={int(k): v for k, v in self.marks.items() if v in MARKS},
+            length=self.length if self.length in LENGTHS else "phrase")
 
     def to_dict(self) -> dict:
         c = self.clamped()
         return {"enabled": c.enabled, "intensity": round(c.intensity, 3), "frequency": c.frequency,
                 "min_duration_s": round(c.min_duration_s, 2), "letterbox": c.letterbox,
-                "time_dilation": c.time_dilation, "grade": c.grade, "marks": [[k, c.marks[k]] for k in sorted(c.marks)]}
+                "time_dilation": c.time_dilation, "grade": c.grade, "marks": [[k, c.marks[k]] for k in sorted(c.marks)],
+                "length": c.length}
 
     @classmethod
     def from_dict(cls, raw) -> "MomentSettings":
@@ -196,9 +210,15 @@ class MomentSettings:
                 enabled=bool(d.get("enabled", base.enabled)), intensity=float(d.get("intensity", base.intensity)),
                 frequency=str(d.get("frequency", base.frequency)), min_duration_s=float(d.get("min_duration_s", base.min_duration_s)),
                 letterbox=bool(d.get("letterbox", base.letterbox)), time_dilation=bool(d.get("time_dilation", base.time_dilation)),
-                grade=bool(d.get("grade", base.grade)), marks=_marks_from(d.get("marks"))).clamped()
+                grade=bool(d.get("grade", base.grade)), marks=_marks_from(d.get("marks")),
+                length=str(d.get("length", base.length))).clamped()  # a file without the key keeps the phrase length it was made with
         except (TypeError, ValueError):
             return base
+
+
+def default_moments() -> MomentSettings:
+    """Settings of a NEW project or preset: stanza length. (`MomentSettings()` itself stays "phrase" so anything saved earlier re-exports the same.)"""
+    return MomentSettings(length="stanza")
 
 
 @dataclass
@@ -217,6 +237,8 @@ class Moment:
     breath_ms: float = 0.0
     holds: dict = field(default_factory=dict)  # word begin ms -> (word end s, glow-extension end s) of every held word inside the moment
     forced: bool = False                     # the user marked the line
+    settle_ms: float = 0.0                   # stanza length: the intensity eases from 1 to `settle_level` over this long before `end_ms` ...
+    settle_level: float = 0.6                # ... and the release then goes on from that level (0 settle_ms = today's flat sustain)
 
     @property
     def fade_end_ms(self) -> float:
@@ -234,8 +256,10 @@ class Moment:
         if t_ms < a1:
             return lvl + (1.0 - lvl) * smoothstep((t_ms - a0) / self.attack_ms)
         if t_ms <= self.end_ms:
+            if self.settle_ms > 0.0 and t_ms > self.end_ms - self.settle_ms:  # the emotion is dissipating
+                return 1.0 - (1.0 - self.settle_level) * smoothstep((t_ms - (self.end_ms - self.settle_ms)) / self.settle_ms)
             return 1.0
-        return 1.0 - smoothstep((t_ms - self.end_ms) / self.release_ms)
+        return (self.settle_level if self.settle_ms > 0.0 else 1.0) * (1.0 - smoothstep((t_ms - self.end_ms) / self.release_ms))
 
     def hush_at(self, t_ms: float) -> float:
         """0..1: the near-stillness before the key word (rises over `breath_ms`, lets go as the word lands)."""
@@ -519,6 +543,43 @@ def score_lines(lyrics, analysis=None, audio_offset_ms: float = 0.0, lib=None, m
 
 # ---------------------------------------------------------------- building
 
+def _stanza_bounds(lines, T, analysis, offset_ms: float) -> list[tuple[int, int]]:
+    """Stanzas as (first, last) line indexes. The lyrics model has no stanza structure, so a cut falls between two lines when the gap is long
+    (`stanza_gap_ms`), a quiet stretch of the audio crosses it, or one line is inside a repeated block and the other is not (verse <-> chorus);
+    a run with no cut is split at `stanza_max_lines` / `stanza_max_s`. A pure function of the lyrics and the analysis."""
+    n = len(lines)
+    if not n:
+        return []
+    from marea.hooks.analyze import normalize
+    block, _ = _repetition(tuple(normalize(l.text) for l in lines), T.chorus_similarity)
+    pauses = [(a - offset_ms, b - offset_ms) for a, b in (analysis.pauses_ms if analysis is not None else ())]
+    out, a = [], 0
+    for k in range(n):
+        cut = k + 1 >= n
+        if not cut:
+            g0, g1 = float(lines[k].end), float(lines[k + 1].start)
+            cut = (g1 - g0 >= T.stanza_gap_ms or bool(block[k]) != bool(block[k + 1]) or any(p0 < g1 and p1 > g0 for p0, p1 in pauses)
+                   or k + 1 - a >= T.stanza_max_lines or lines[k + 1].end - lines[a].start > T.stanza_max_s * 1000.0)
+        if cut:
+            out.append((a, k))
+            a = k + 1
+    return out
+
+
+def _dissipation_end(energy, pauses, lines, first: int, last: int, limit_ms: float, T) -> float:
+    """Where the emotion has faded after the run's last line: the moment keeps holding while the energy stays above `decay_ratio` of the
+    run's peak (at most `decay_max_ms`, never past the next line's anticipation or into a pause)."""
+    end = float(lines[last].end)
+    peak = max(energy.mean(lines[k].start, lines[k].end) for k in range(first, last + 1))
+    t, stop = end, min(end + T.decay_max_ms, limit_ms)
+    while t < stop and energy.mean(t, t + 100.0) >= T.decay_ratio * peak:
+        t += 100.0
+    for p0, _ in pauses:
+        if end <= p0 < t:
+            t = p0
+    return t
+
+
 def _emotion_color(matches, lib) -> tuple[tuple[int, int, int] | None, float]:
     if lib is None or not matches:
         return None, 1.0
@@ -619,7 +680,8 @@ def build_moments(lyrics, settings: MomentSettings | None = None, *, analysis=No
     fi = FREQUENCIES.index(st.frequency)
     rng = (float(range_ms[0]), float(range_ms[1])) if range_ms is not None and range_ms[1] > range_ms[0] else None
     span_ms = rng[1] - rng[0] if rng else song_ms  # the quota and the budget are per clip when there is one
-    cooldown_ms, budget_ms = T.cooldown_s[fi] * 1000.0, T.max_coverage[fi] * span_ms
+    stanza_mode = st.length == "stanza"
+    cooldown_ms, budget_ms = T.cooldown_s[fi] * 1000.0, T.max_coverage[fi] * span_ms * (T.stanza_budget_factor if stanza_mode else 1.0)
     peak_n = int(clamp(round(span_ms / 1000.0 * T.peak_per_s), 1, T.peak_max))
     scale = T.intensity_range[0] + st.intensity * (T.intensity_range[1] - T.intensity_range[0])
     lo = max(0.0, float(start_limit_ms), rng[0] if rng else 0.0)
@@ -636,6 +698,12 @@ def build_moments(lyrics, settings: MomentSettings | None = None, *, analysis=No
     for m in (matches or {}).values():
         by_line.setdefault(m.line, []).append(m)
 
+    stanzas, stanza_of, muted, pauses = [], {}, [k for k, ln in enumerate(lines) if st.marks.get(mkeys[k]) == "off"], []
+    if stanza_mode:
+        stanzas = _stanza_bounds(lines, T, analysis, audio_offset_ms)
+        stanza_of = {k: n for n, (a, b) in enumerate(stanzas) for k in range(a, b + 1)}
+        pauses = [(a - audio_offset_ms, b - audio_offset_ms) for a, b in (analysis.pauses_ms if analysis is not None else ())]
+
     chosen: list[Moment] = []
     peaks = 0
     covered = 0.0
@@ -646,21 +714,34 @@ def build_moments(lyrics, settings: MomentSettings | None = None, *, analysis=No
         score = real[i]
         tier = ("peak" if peaks < peak_n and score >= T.peak_score else "medium" if (score >= T.medium_score or is_forced) else "soft")
         release = T.release_peak_ms if tier == "peak" else T.release_ms
-        s_line = float(lines[i].start)
-
-        # forward span: merge qualifying neighbours, extend over related ones until the minimum, then hold the tail
-        j, end = i, float(lines[i].end)
-        while j + 1 < len(lines):
-            gap = lines[j + 1].start - end
-            merge = gap < T.merge_gap_ms and scores[j + 1] >= T.min_score
-            reach = gap < T.phrase_gap_ms and (end + T.tail_hold_ms) - (s_line - pre_nom) < min_ms
-            if not (merge or reach):
-                break
-            j += 1
-            end = max(end, float(lines[j].end))
-        end += T.tail_hold_ms
-        nxt = float(lines[j + 1].start) if j + 1 < len(lines) else song_ms
-        if tier != "soft" and nxt - lines[j].end >= T.break_ms:  # a strong line before an instrumental break: keep the mood over the music
+        first = i
+        if stanza_mode:
+            # the emotional run of the trigger line's stanza: its first to its last line that carries emotion, never across a muted line
+            a, b = stanzas[stanza_of[i]]
+            a = max([a] + [k + 1 for k in muted if k < i])
+            b = min([b] + [k - 1 for k in muted if k > i])
+            strong = [k for k in range(a, b + 1) if scores[k] >= T.stanza_line_score or k == i]
+            first, j = strong[0], strong[-1]
+            s_line, end = float(lines[first].start), float(lines[j].end)
+            nxt = float(lines[j + 1].start) if j + 1 < len(lines) else song_ms
+            end += T.tail_hold_ms
+            if energy is not None:  # keep holding while the music stays strong, never into the next line's anticipation or a pause
+                end = max(end, _dissipation_end(energy, pauses, lines, first, j, nxt - T.pre_min_ms, T))
+        else:
+            s_line = float(lines[i].start)
+            # forward span: merge qualifying neighbours, extend over related ones until the minimum, then hold the tail
+            j, end = i, float(lines[i].end)
+            while j + 1 < len(lines):
+                gap = lines[j + 1].start - end
+                merge = gap < T.merge_gap_ms and scores[j + 1] >= T.min_score
+                reach = gap < T.phrase_gap_ms and (end + T.tail_hold_ms) - (s_line - pre_nom) < min_ms
+                if not (merge or reach):
+                    break
+                j += 1
+                end = max(end, float(lines[j].end))
+            end += T.tail_hold_ms
+            nxt = float(lines[j + 1].start) if j + 1 < len(lines) else song_ms
+        if tier != "soft" and nxt - lines[j].end >= T.break_ms and not (stanza_mode and energy is not None):  # a strong line before an instrumental break: keep the mood over the music (stanza length with audio follows the energy instead)
             end = max(end, min(lines[j].end + T.tail_hold_ms + T.break_hold_cap_ms, nxt - T.pre_min_ms))
 
         # start: on the downbeat before the line when there is a grid, else a fixed anticipation
@@ -698,16 +779,18 @@ def build_moments(lyrics, settings: MomentSettings | None = None, *, analysis=No
         if pre + attack > 0.8 * (end - start):  # tiny custom minimum: keep the ramps proportional
             k = 0.8 * (end - start) / (pre + attack)
             pre, attack = pre * k, attack * k
-        rgb, sat = _emotion_color([m for li in range(i, j + 1) for m in by_line.get(li, ())], lib)
-        key = _key_word(lines, i, j, by_line, lib, start + pre + attack + T.breath_ms, end - 300.0) if tier == "peak" else None
+        rgb, sat = _emotion_color([m for li in range(first, j + 1) for m in by_line.get(li, ())], lib)
+        key = _key_word(lines, first, j, by_line, lib, start + pre + attack + T.breath_ms, end - 300.0) if tier == "peak" else None
+        settle = clamp(end - float(lines[j].end), 0.0, min(T.settle_max_ms, max(0.0, end - (start + pre + attack)))) if stanza_mode else 0.0
         chosen.append(Moment(start, end, pre, attack, release, tier, min(T.depth_max, T.tier_depth[TIERS.index(tier)] * scale),
                              rgb, sat, score, key, T.breath_ms if key is not None else 0.0,
-                             _holds(lines, start, end, fade_end, energy), is_forced))
+                             _holds(lines, start, end, fade_end, energy), is_forced, settle, T.settle_level))
         covered += fade_end - start
         peaks += tier == "peak"
         why[i] = "trigger"
-        for k in range(i + 1, j + 1):
-            why[k] = "covered"
+        for k in range(first, j + 1):
+            if k != i:
+                why[k] = "covered"
     if report is not None:
         report.extend(sorted((i, r or "below_priority") for i, r in why.items()))
     if energy is not None:

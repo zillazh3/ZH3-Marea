@@ -51,7 +51,8 @@
     "mom_min_duration_s": 6.0,
     "mom_letterbox": false,
     "mom_time_dilation": true,
-    "mom_grade": true
+    "mom_grade": true,
+    "mom_length": "stanza"
   },
   "marca_de_agua": {
     "wm_alpha": 0.4

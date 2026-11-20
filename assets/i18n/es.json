@@ -208,6 +208,12 @@
       "grade": "Gradación de color",
       "intensity": "Intensidad",
       "intensityTip": "Sutil a la izquierda, dramático a la derecha",
+      "length": "Duración",
+      "lengthOpt": {
+        "phrase": "Frase",
+        "stanza": "Estrofa"
+      },
+      "lengthTip": "Frase: la línea fuerte y su cola. Estrofa: toda la estrofa emocional, que baja a medida que la emoción se disipa",
       "letterbox": "Barras de cine",
       "mark": {
         "auto": "Automático",
@@ -273,7 +279,16 @@
     "video": "Video",
     "videoFilter": "Video (*.mp4 *.mov *.mkv *.webm *.avi *.m4v);;Todos los archivos (*.*)",
     "videoReady": "Video listo: {name} ({size}).",
-    "vignette": "Viñeta"
+    "vignette": "Viñeta",
+    "whole": "Usar todo el video como fondo",
+    "wholeEnd": "Fin del video",
+    "wholeEndAuto": "Auto",
+    "wholeEndAutoTip": "Reproducir hasta el final útil del video (0 = sin corte)",
+    "wholeEndTip": "Dónde se corta el video, en segundos: ponlo antes de los créditos. 0 reproduce hasta el final útil del video",
+    "wholeInfo": "El video se reproduce de {start} a {end} detrás de todo el clip ({clip}).{tail}",
+    "wholeTailClip": " El clip termina antes que el video.",
+    "wholeTailFade": " Después del final se desvanece hacia la portada.",
+    "wholeTip": "El video se reproduce desde el recorte inicial, sincronizado con el inicio del clip y a velocidad normal, en lugar de los momentos sueltos"
   },
   "common": {
     "openFolder": "Abrir carpeta"
