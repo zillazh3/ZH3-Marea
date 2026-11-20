@@ -90,6 +90,7 @@ class Word:
         self.p = 0.0  # progreso del wipe de toda la palabra (emph: promedio de sus letras)
         self.fx = None  # marea.wordfx.matcher.Match si la palabra lleva efecto semántico (lo asigna la escena)
         self.fx_layer = None
+        self.kin = None  # marea.wordfx.fxtypes.KineticWord when the word moves kinetically (assigned by the scene, like fx)
 
 
 class Dot:

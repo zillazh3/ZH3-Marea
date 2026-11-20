@@ -34,6 +34,7 @@ PROBE_HZ = 10
 FW_SOFT = 1.3  # borde del wipe en letra por línea (em): degradado ancho, como Spicy Lyrics sin sílabas
 ORIGIN_SYL, ORIGIN_CH = 0.81, 0.75  # transform-origin vertical (em desde el borde superior de la línea)
 BLOOM = ((0.28, 0.16), (0.06, 0.22))  # (radius em, alpha) of the two independent halos (outer soft, inner tight); x TUNING.bloom_gain
+KIN_PAD_EM = 3.0  # em of extra layer room around a line with kinetic words (same value as wordfx.kinetic_bridge.KIN_PAD_EM)
 BLOOM_STEPS = 16  # the bloom fades with L.act in this many cached levels (1/16 of its alpha is invisible)
 WHITE = skia.ColorSetARGB(255, 255, 255, 255)
 LOOP_SNAP_TICKS = 120  # loop engine snapshot spacing: a backward seek (wrap, scrub) re-simulates at most this many frames
@@ -173,6 +174,8 @@ class Scene:
         self._blur_filter_cache: dict[int, object] = {}
         self._wfx_lyrics_ref = weakref.ref(lyrics)
         self._wfx_mods: tuple | None = None
+        self._kin_lines: set[int] = set()  # id() of the items that carry kinetic words (their layers get extra room)
+        self._kin = None  # marea.wordfx.kinetic_bridge.KineticLines, created the first time a kinetic word is drawn
         credit = lyrics.credit_lines() if self.style.credit and loop is None else []
         self._credit_rows, self._credit_size, credit_h = layout_credit(
             credit, self.fonts, self.size, stage_w - PAD_L * self.size - PAD_R * stage_w)
@@ -315,6 +318,8 @@ class Scene:
         self._wfx_lyrics_ref = weakref.ref(lyrics)
         by_src = {id(l): i for i, l in enumerate(lyrics.lines)}
         has_word_fx = plan is not None and hasattr(plan, "word_fx")
+        kinetic = (getattr(plan, "kinetic", None) or {}) if self.loop is None else {}  # kinetic motion is not part of the loop mode
+        self._kin_lines = set()
         items = self._by_line.values() if self.loop is None else (item for item in self.engine.items if not item.is_gap)
         for L in items:
             li = by_src.get(id(L.src))
@@ -322,14 +327,19 @@ class Scene:
                 for w in L.words:
                     w.fx = None
                     w.fx_layer = None
+                    w.kin = None
                 continue
             for wi, w in enumerate(L.words):
                 if plan is None:
                     w.fx = None
                     w.fx_layer = None
+                    w.kin = None
                 else:
                     w.fx = None if w.bg else plan.get(li, wi)
                     w.fx_layer = plan.word_fx(li, wi, is_bg=w.bg) if has_word_fx else w.fx
+                    w.kin = None if w.bg else kinetic.get((li, wi))
+                    if w.kin is not None:
+                        self._kin_lines.add(id(L))
 
     def _get_wfx_mods(self):
         if self._wfx_mods is None:
@@ -687,6 +697,8 @@ class Scene:
             scale *= 1.0 + mom.line_scale * L.act
         sigma = blur * k
         m = 0.6 * self.size + 3 * sigma
+        if id(L) in self._kin_lines:
+            m += KIN_PAD_EM * self.size
         if L.y.p + L.h < -m or L.y.p > self.stage.height() + m:
             return
         canvas.save()
@@ -770,6 +782,8 @@ class Scene:
         ba, da = dim + (1.0 - dim) * L.act, dim + (unsung - dim) * L.act
         bloom = self._bloom(size, L.act) if self.style.bloom else None
         m = BLOOM[0][0] * size * 2
+        if id(L) in self._kin_lines:
+            m += KIN_PAD_EM * size
         top = PAD_V * size
         lp = self._p_layer
         if bloom:
@@ -800,6 +814,12 @@ class Scene:
         t_now = self.engine.t
         strain_now = self.wordfx.strain_at(t_now) if fx_active else 0.0
         mom = self._fg_mom
+        kin_views = None
+        if id(L) in self._kin_lines and rows is lay.main:
+            if self._kin is None:
+                from marea.wordfx.kinetic_bridge import KineticLines
+                self._kin = KineticLines(self.fonts)
+            kin_views = self._kin.line_views(L, lay, rows, widths, size, t_now, self.engine.p.reduce)
         for ri, (row, rw) in enumerate(zip(rows, widths)):
             x0 = lay.width - lay.pad_r - rw if L.duet else lay.pad_l  # dueto: alineado a la derecha
             line_gap, extras, cap = 0.0, None, 0.0  # moment: the letters of the sung line open gently (a held word a bit more); the row spreads about its centre, never past its free margin
@@ -810,13 +830,15 @@ class Scene:
             for word, wx, ww, gap in track_row(row, line_gap, extras, cap):
                 lt = top + ri * LINE_H * size
                 fx_item = word.fx if word.fx is not None else getattr(word, "fx_layer", None)
+                kin = kin_views.get(id(word)) if kin_views else None
                 if not fx_active or fx_item is None:
                     self._word(canvas, word, x0 + wx, lt, ww, size, ba, da, gap)
                     continue
                 p_fx = fx_item.params
                 anti_s = TUNING.anticipation_s if p_fx.is_hero else 0.0  # same value the envelope uses to leave "idle"
                 if (
-                    word.p == 0.0
+                    kin is None  # a kinetic word already moves before its onset
+                    and word.p == 0.0
                     and not self.wordfx_debug
                     and t_now <= fx_item.match.begin_ms / 1000.0 - anti_s - 0.05
                     and p_fx.opacity_min >= 1.0
@@ -831,7 +853,7 @@ class Scene:
                     # Completely idle pre-onset word: identical to base draw without layer/envelope allocations.
                     self._word(canvas, word, x0 + wx, lt, ww, size, ba, da, gap)
                     continue
-                self._fx_word(canvas, L, word, x0 + wx, lt, ww, size, ba, da, fx_item=fx_item, strain=strain_now, gap=gap)
+                self._fx_word(canvas, L, word, x0 + wx, lt, ww, size, ba, da, fx_item=fx_item, strain=strain_now, gap=gap, kin=kin)
                 if self.wordfx_debug and word.fx is not None:
                     _, debug_mod, _, _ = self._get_wfx_mods()
                     debug_mod.draw_label(canvas, self.fonts, word.fx, x0 + wx, ww, lt + self.fonts.baseline(size), size)
@@ -866,13 +888,15 @@ class Scene:
         front_u = min(1.0, max(0.0, filled / total_w)) if total_w > 0.0 else word.p
         return CarrierWord(tuple(c_letters), front_u, L.act, L.on, L.opacity, L.blur * self.k, L.start, L.end, word.bg), front_u
 
-    def _fx_word(self, canvas, L, word, x, line_top, ww, size, ba, da, fx_item=None, strain: float | None = None, gap: float = 0.0):
+    def _fx_word(self, canvas, L, word, x, line_top, ww, size, ba, da, fx_item=None, strain: float | None = None, gap: float = 0.0, kin=None):
         """Palabra con efecto semántico (marea.wordfx): el render dibuja las letras con sus efectos y aquí se aplica el mismo
         wipe de la palabra con énfasis, así que el relleno cantado/no cantado se ve igual que en el resto de la línea."""
         render, _, _, _ = self._get_wfx_mods()
         fx_use = fx_item if fx_item is not None else word.fx
         p_fx = fx_use.params
         pad = TUNING.glow_pad_em * size  # a layer smaller than the widest halo clips it into a visible box
+        if kin is not None:
+            pad += KIN_PAD_EM * size  # the letters of a kinetic word travel
         bounds = skia.Rect.MakeLTRB(x - pad, line_top - pad, x + ww + pad, line_top + LINE_H * size + pad)
         carrier, front_u = self._carrier_word(L, word, size, gap)
         t_now = self.engine.t
@@ -900,13 +924,13 @@ class Scene:
             render.draw_word_fx(canvas, self.fonts, fx_use, letters, x, base, size, t_now, rms_now,
                                 self.engine.p.reduce, strain=strain_val, onsets=onsets,
                                 backdrop=backdrop, carrier=carrier, origin_y=oy, wipe_alpha=wipe_a,
-                                include_particles=False, adapted_params=p_adapted, dark_factor=dark_factor, track_px=gap)
+                                include_particles=False, adapted_params=p_adapted, dark_factor=dark_factor, track_px=gap, kin=kin)
         else:
             canvas.saveLayer(bounds, None)
             render.draw_word_fx(canvas, self.fonts, fx_use, letters, x, base, size, t_now, rms_now,
                                 self.engine.p.reduce, strain=strain_val, onsets=onsets,
                                 backdrop=backdrop, carrier=carrier, origin_y=oy,
-                                include_particles=False, adapted_params=p_adapted, dark_factor=dark_factor, track_px=gap)
+                                include_particles=False, adapted_params=p_adapted, dark_factor=dark_factor, track_px=gap, kin=kin)
             fw = FW * max(0.35, min(1.8, p_fx.fill_edge_softness))
             self._p_dstin.setShader(self._wipe(x, ww, front_u, ba, da, size, fw=fw))
             canvas.drawRect(bounds, self._p_dstin)

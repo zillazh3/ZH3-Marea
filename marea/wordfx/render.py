@@ -3,7 +3,7 @@ aquí se dibujan las letras en su color final, sin fondo ni máscara. Todo es fu
 import math
 import threading
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 import skia
@@ -185,6 +185,76 @@ def _enter(canvas, st: LetterState, cx, cy, size, dx_extra: float = 0.0, dy_extr
     elif st.scale != 1.0:
         canvas.scale(st.scale, st.scale)
     canvas.translate(-cx, -cy)
+
+
+def _kin_pose(st: LetterState, dx: float, dy: float, rot: float, sx: float, sy: float) -> LetterState:
+    """`st` moved, turned and squashed by a kinetic pose (offsets in em, rot in radians). The pose's (sx, sy) becomes the existing uniform
+    scale sqrt(sx*sy) plus the area-preserving stretch sqrt(sy/sx), so `_enter` reproduces it exactly."""
+    s = math.sqrt(sx * sy) if sx > 0.0 and sy > 0.0 else 0.0
+    q = math.sqrt(sy / sx) if sx > 1e-6 and sy > 0.0 else 1.0
+    return replace(st, dx=st.dx + dx, dy=st.dy + dy, rot_deg=st.rot_deg + math.degrees(rot), scale=st.scale * s,
+                   stretch=(1.0 + st.stretch) * q - 1.0)
+
+
+def _kin_states(states: list[LetterState], kin) -> list[LetterState]:
+    out = []
+    for i, st in enumerate(states):
+        p = _kin_pose(st, kin.dx[i], kin.dy[i], kin.rot[i], kin.sx[i], kin.sy[i])
+        a = 0.0 if p.scale < 0.01 else min(1.0, max(0.0, st.alpha * kin.alpha[i]))
+        f = kin.flash[i]
+        out.append(replace(p, alpha=a, color=lerp_rgb(st.color, (255, 255, 255), f * 0.7) if f > 0.03 else st.color))
+    return out
+
+
+def _body_split(canvas, blob, lx, base, size, w, color, alpha, sep_em, cut, sc: _RenderScratch):
+    """A letter broken in two halves along a line at angle `cut` through its centre; `sep_em` pushes them apart and tilts them."""
+    cx, cy = lx + w / 2, base - CENTER_Y * size
+    r = 1.4 * size
+    sc.body.setColor(_argb(color, alpha))
+    for sg in (1, -1):
+        canvas.save()
+        canvas.rotate(math.degrees(cut), cx, cy)
+        canvas.translate(0, sg * sep_em * size * 0.5)
+        canvas.rotate(math.degrees(sg * sep_em * 0.48), cx, cy)
+        sc.rect.setLTRB(cx - r, cy if sg > 0 else cy - r, cx + r, cy + r if sg > 0 else cy)
+        canvas.clipRect(sc.rect, doAntiAlias=True)
+        canvas.rotate(-math.degrees(cut), cx, cy)
+        canvas.drawTextBlob(blob, lx, base, sc.body)
+        canvas.restore()
+
+
+def _draw_kin_extras(canvas, kin, base_states, states, blobs, xs, letters, base, cy, size, wipe_alpha, sc: _RenderScratch) -> None:
+    """Kinetic trails, motion blur and echo ghosts: body-coloured copies behind the letters, at most 8 trail poses and 3 blur copies."""
+    n = len(states)
+
+    def copy(i, st, a):
+        if a >= 0.004:
+            _enter(canvas, st, xs[i] + letters[i].w / 2, cy, size)
+            sc.body.setColor(_argb(states[i].color, a))
+            canvas.drawTextBlob(blobs[i], xs[i], base, sc.body)
+            canvas.restore()
+
+    for ghost_i, gdx, gdy, grot, gscale, ga in kin.ghosts:
+        st = base_states[ghost_i]
+        pose = replace(st, dx=st.dx + gdx, dy=st.dy + gdy, rot_deg=st.rot_deg + math.degrees(grot), scale=st.scale * gscale)
+        a = ga * wipe_alpha * states[ghost_i].alpha
+        if a >= 0.004:
+            _enter(canvas, pose, xs[ghost_i] + letters[ghost_i].w / 2, cy, size)
+            sc.stroke.setColor(_argb(states[ghost_i].color, a))
+            sc.stroke.setStrokeWidth(1.4 * size / 120.0 / max(0.2, pose.scale))
+            canvas.drawTextBlob(blobs[ghost_i], xs[ghost_i], base, sc.stroke)
+            canvas.restore()
+    for tdx, tdy, tr, tsx, tsy, fade in kin.trail:
+        k = (0.22 if kin.echo else 0.13) * fade * wipe_alpha
+        for i in range(n):
+            copy(i, _kin_pose(base_states[i], tdx[i], tdy[i], tr[i], tsx[i], tsy[i]), k * states[i].alpha)
+    if kin.blur:
+        for i in range(n):
+            vx, vy = kin.vx[i], kin.vy[i]
+            if vx * vx + vy * vy > 9.0:  # faster than 3 em/s
+                for j in (1, 2, 3):
+                    copy(i, _kin_pose(base_states[i], kin.dx[i] - vx * j * 0.012, kin.dy[i] - vy * j * 0.012, kin.rot[i], kin.sx[i], kin.sy[i]),
+                         0.16 / j * wipe_alpha * states[i].alpha)
 
 
 def _star(path: skia.Path, x: float, y: float, rx: float, ry: float | None = None, waist: float = 0.0) -> None:
@@ -777,10 +847,11 @@ def draw_word_fx(canvas: skia.Canvas, fonts, fx: FxWord, letters: Sequence[Lette
                  t: float, rms: float = 0.0, reduce: bool = False, strain: float = 0.0, onsets: Sequence[float] | None = None,
                  backdrop: tuple[int, int, int] | None = None, carrier: CarrierWord | None = None,
                  origin_y: float | None = None, wipe_alpha: float = 1.0, include_particles: bool = True,
-                 *, adapted_params: FxParams | None = None, dark_factor: float | None = None, track_px: float = 0.0) -> None:
+                 *, adapted_params: FxParams | None = None, dark_factor: float | None = None, track_px: float = 0.0, kin=None) -> None:
     """`track_px`: px extra tras cada letra (tracking de los momentos, se suma al espaciado del efecto).
     `onsets`: segundo en que se canta cada letra (según las sílabas); las letras entran y destellan a ese ritmo.
-    `backdrop`: color medio del fondo detrás de la palabra; el color se corrige para que contraste con él (sin cambiar el tono)."""
+    `backdrop`: color medio del fondo detrás de la palabra; el color se corrige para que contraste con él (sin cambiar el tono).
+    `kin`: `kinetic_bridge.KinView` with the word's per-letter kinetic pose, or None (then nothing below changes)."""
     n = len(letters)
     if n == 0 or wipe_alpha <= 0.003:
         return
@@ -811,6 +882,9 @@ def draw_word_fx(canvas: skia.Canvas, fonts, fx: FxWord, letters: Sequence[Lette
     states = word_letter_states(
         p, n, t, b0, b1, rms, reduce, strain, onsets, c_letters, line_act, line_end_s,
     )
+    base_states = states
+    if kin is not None:
+        states = _kin_states(states, kin)
 
     body_paint = sc.body
     layer_paint = sc.layer
@@ -845,6 +919,9 @@ def draw_word_fx(canvas: skia.Canvas, fonts, fx: FxWord, letters: Sequence[Lette
             body_paint.setColor(_argb(st.color, a))
             canvas.drawTextBlob(blobs[i], xs[i], base, body_paint)
             canvas.restore()
+
+    if kin is not None:
+        _draw_kin_extras(canvas, kin, base_states, states, blobs, xs, letters, base, cy, size, wipe_alpha, sc)
 
     df = _backdrop_dark_factor(backdrop) if dark_factor is None else dark_factor
     _draw_motif(canvas, p, x, base, width, size, t, b0, b1, df, carrier, wipe_alpha, reduce, sc=sc)
@@ -896,7 +973,9 @@ def draw_word_fx(canvas: skia.Canvas, fonts, fx: FxWord, letters: Sequence[Lette
         flip = 1.0 if p.seed >> i & 1 else -1.0
         slant = (((p.seed >> (i + 3)) & 7) - 3.5) * 0.04
         chroma_i = chroma * c_letters[i].fill_p if c_letters is not None else chroma
-        if abs(chroma_i) >= CHROMA_MIN_PX:
+        if kin is not None and kin.sep[i] > 0.01:
+            _body_split(canvas, blobs[i], xs[i], base, size, L.w, st.color, eff_alpha, kin.sep[i], kin.cut[i], sc)
+        elif abs(chroma_i) >= CHROMA_MIN_PX:
             e = 0.4 * size + abs(chroma_i)
             sc.rect.setLTRB(xs[i] - e, base - 1.3 * size - e, xs[i] + L.w + e, base + 0.5 * size + e)
             layer_paint.setAlphaf(eff_alpha)
