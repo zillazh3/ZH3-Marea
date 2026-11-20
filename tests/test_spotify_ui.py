@@ -220,7 +220,7 @@ def test_not_connected_guides_to_settings(make_window, qapp, tmp_path):
     assert page.stack.currentWidget() is page.hint  # search stays available via Deezer without Spotify
     assert home.now.isVisibleTo(home) and home.connect_hint.isVisibleTo(home) and not home.card.isVisibleTo(home)
     page.btn_settings.click()
-    assert win.pages.currentWidget() is win.page_settings and win.sidebar.current() == 6
+    assert win.pages.currentWidget() is win.page_settings and win.sidebar.current() == 7
     type_query(win, "hola")
     assert until(lambda: page.list.count() == 1 and page.list.item(0).data(TRACK_ROLE).provider == "deezer")
 

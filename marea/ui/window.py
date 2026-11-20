@@ -24,7 +24,7 @@ from marea.ui.palette import CommandPalette
 from marea.ui.search import SearchPage
 from marea.ui.services import Services
 from marea.ui.settings import SettingsBody
-from marea.ui.sidebar import Sidebar
+from marea.ui.sidebar import OLEAJE, Sidebar
 from marea.ui.toast import ToastHost
 from marea.ui.widgets import ElidedLabel, FadeStack, Page, scrollable
 
@@ -187,10 +187,13 @@ class MainWindow(QWidget):
         self.page_editor = self.editor
         self.page_exports = ExportsPage(self.queue)
         self.page_album = AlbumPage(self.services, self.settings, self.toast, self.edit_album_track, prefer_gpu=gpu, queue=self.queue)
+        self.page_oleaje, self._oleaje = QWidget(), None  # experimental: the studio itself is only built (and imported) once the switch is on
+        QVBoxLayout(self.page_oleaje).setContentsMargins(0, 0, 0, 0)
         self.page_settings = Page("", self.settings_scroll, framed=False)
         lang.bind(self.page_settings.h1, "nav.settings")
         # mismo orden que ITEMS del sidebar: el índice del botón es el de la página
-        for p in (self.page_home, self.page_search, self.page_editor, self.page_album, self.page_library, self.page_exports, self.page_settings):
+        for p in (self.page_home, self.page_search, self.page_editor, self.page_album, self.page_oleaje, self.page_library, self.page_exports,
+                  self.page_settings):
             self.pages.addWidget(p)
         body.addWidget(self.sidebar)
         body.addWidget(self.pages, 1)
@@ -198,6 +201,8 @@ class MainWindow(QWidget):
         self.toasts = ToastHost(self)
 
         self.sidebar.navigated.connect(self._on_navigated)
+        self.settings_body.kinetic_changed.connect(self._sync_oleaje)
+        self._sync_oleaje()
         self.services.connection_changed.connect(self.sidebar.spotify.set_connected)
         self.services.now_playing.connect(self._on_playback)
         self.services.problem.connect(lambda msg: self.toast(msg, "error"))
@@ -226,6 +231,17 @@ class MainWindow(QWidget):
         if self.pages.widget(idx) is not self.page_editor and self.editor.preview.playing:
             self.editor.preview.set_playing(False)
         self.pages.set_page(idx)
+
+    def _sync_oleaje(self):
+        """Oleaje (kinetic studio) exists in the sidebar only while WordFX and Kinetic are both on in Settings."""
+        on = all(self.settings.value(k, False, type=bool) for k in ("experimental/wordfx", "experimental/kinetic"))
+        if on and self._oleaje is None:
+            from marea.ui.oleaje.page import OleajePage
+            self._oleaje = OleajePage(self.settings, self.toast, lambda: self.editor.project)
+            self.page_oleaje.layout().addWidget(self._oleaje)
+        self.sidebar.set_item_visible(OLEAJE, on)
+        if not on and self.pages.currentWidget() is self.page_oleaje:
+            self._goto_page(self.page_home)
 
     def _goto_page(self, page: QWidget):
         idx = self.pages.indexOf(page)
@@ -325,6 +341,7 @@ class MainWindow(QWidget):
         go = lambda page: (lambda: self._goto_page(page))  # noqa: E731
         screens = [(lang.t("nav.home"), self.page_home), (lang.t("nav.search"), self.page_search),
                    (lang.t("nav.editor"), self.page_editor), (lang.t("nav.album"), self.page_album),
+                   *([(lang.t("nav.oleaje"), self.page_oleaje)] if self.sidebar.buttons[OLEAJE].isVisibleTo(self.sidebar) else []),
                    (lang.t("nav.library"), self.page_library),
                    (lang.t("nav.exports"), self.page_exports), (lang.t("nav.settings"), self.page_settings)]
         combo = self.settings_body.combo
@@ -381,6 +398,8 @@ class MainWindow(QWidget):
         self.settings.sync()  # no esperar a que se destruya el objeto: un cierre brusco perdería las preferencias
         self.queue.shutdown()  # lo que se esté exportando se cancela: sin mp4 a medias ni Spotify sonando
         self.editor.shutdown()
+        if self._oleaje is not None:
+            self._oleaje.shutdown()
         if close_services := getattr(self.services, "close", None):
             close_services()
         QApplication.instance().removeEventFilter(self)

@@ -958,12 +958,118 @@
     "home": "Home",
     "library": "Library",
     "nothingPlaying": "Nothing playing",
+    "oleaje": "Oleaje",
     "playerNext": "Next",
     "playerPlayPause": "Play / pause",
     "playerPrev": "Previous",
     "search": "Search",
     "settings": "Settings",
     "toggleMenu": "Toggle menu (Ctrl+B)"
+  },
+  "oleaje": {
+    "experimental": "Experimental: kinetic typography studio. Changes you save here are used by the editor and by exports.",
+    "source": {
+      "line": "Selected line",
+      "free": "Free text"
+    },
+    "freePlaceholder": "Type something to try it…",
+    "cursor": {
+      "repel": "Cursor repels",
+      "attract": "Cursor attracts",
+      "off": "Cursor off"
+    },
+    "anchors": "Show anchors",
+    "reducedMotion": "Reduced motion",
+    "play": "Play",
+    "pause": "Pause",
+    "hint": {
+      "free": "Drag a letter, or move the cursor over the text. This playground is live; the export never reads it.",
+      "line": "This is the exact motion an export draws, with the song's real timing. Switch to Free text to drag letters."
+    },
+    "tab": {
+      "preset": "Preset",
+      "assign": "Assign"
+    },
+    "btn": {
+      "save": "Save",
+      "saveAs": "Save as…",
+      "revert": "Revert",
+      "rename": "Rename",
+      "duplicate": "Duplicate",
+      "delete": "Delete",
+      "import": "Import…",
+      "export": "Export…"
+    },
+    "builtinName": "{name} (built-in)",
+    "modified": "Unsaved changes.",
+    "modifiedBuiltin": "Unsaved changes. Built-in presets are read-only: use Save as…",
+    "builtinNote": "Built-in preset (read-only).",
+    "savedNote": "Saved preset.",
+    "behavior": {
+      "label": "Behavior",
+      "neutral": "Neutral",
+      "elastic": "Elastic",
+      "gravity": "Gravity",
+      "fragment": "Fragment",
+      "wave": "Wave",
+      "impact": "Impact",
+      "morph": "Morph",
+      "float": "Float",
+      "pulse": "Pulse",
+      "echo": "Echo",
+      "stretch": "Stretch",
+      "semantic": "By meaning (per word category)"
+    },
+    "param": {
+      "speed": "Speed",
+      "intensity": "Intensity",
+      "elasticity": "Elasticity",
+      "damping": "Damping",
+      "response": "Response",
+      "settle": "Settle time",
+      "bpm": "Beat grid (BPM, 0 = off)",
+      "gravity": "Gravity",
+      "bounce": "Bounce",
+      "friction": "Friction",
+      "cycle": "Cycle",
+      "floor": "Floor distance",
+      "dispersion": "Dispersion",
+      "amp": "Amplitude",
+      "freq": "Frequency",
+      "phase": "Phase",
+      "impStrength": "Impact strength",
+      "recovery": "Recovery",
+      "morphHold": "Hold time",
+      "drift": "Drift"
+    },
+    "trails": "Trails",
+    "blur": "Motion blur",
+    "msg": {
+      "storeBroken": "The presets file cannot be read, so saving is off to protect it: {error}",
+      "semanticNote": "This preset moves each word by its WordFX category; words without one stay still.",
+      "error": "{error}",
+      "saved": "Saved “{name}”.",
+      "imported": "Imported {count} preset(s).",
+      "exported": "Preset exported."
+    },
+    "prompt": {
+      "title": "Preset name",
+      "name": "Name",
+      "default": "{name} (mine)",
+      "deleteTitle": "Delete preset",
+      "deleteText": "Delete “{name}”? Its assignments go back to the defaults."
+    },
+    "copyName": "{name} copy",
+    "filter": "Marea kinetic preset (*.json)",
+    "assign": {
+      "categories": "WordFX categories",
+      "song": "This song",
+      "default": "Default",
+      "none": "None (no motion)",
+      "inherit": "Inherit",
+      "noSong": "Open a song in the editor to assign presets to its lines and words.",
+      "lineHint": "A preset on a line moves all its words; a preset on a single word wins over the line's."
+    }
   },
   "palette": {
     "groupAction": "Action",

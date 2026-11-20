@@ -9,8 +9,9 @@ from marea.ui.widgets import ElidedLabel
 
 # mismo orden que la web: crear (Inicio, Buscar, Editor, Álbum) | guardado (Biblioteca, Exportaciones) | Ajustes al fondo
 ITEMS = [("house", "nav.home"), ("search", "nav.search"), ("sliders-horizontal", "nav.editor"), ("disc-3", "nav.album"),
-         ("library", "nav.library"), ("download", "nav.exports"), ("settings", "nav.settings")]  # (ícono, clave i18n)
-SEPARATOR_BEFORE = 4  # índice de ITEMS tras el cual se dibuja la línea divisoria
+         ("audio-lines", "nav.oleaje"), ("library", "nav.library"), ("download", "nav.exports"), ("settings", "nav.settings")]  # (ícono, clave i18n)
+OLEAJE = 4  # índice de Oleaje (experimental: su botón solo se ve con el interruptor de Ajustes)
+SEPARATOR_BEFORE = 5  # índice de ITEMS tras el cual se dibuja la línea divisoria
 ICON = 20
 LABEL_X = 64  # las etiquetas empiezan donde acaba la columna de íconos colapsada
 
@@ -293,6 +294,9 @@ class Sidebar(QFrame):
 
     def current(self) -> int:
         return self.group.checkedId()
+
+    def set_item_visible(self, index: int, on: bool):
+        self.buttons[index].setVisible(on)
 
     def select(self, index: int):
         self.buttons[index].setChecked(True)

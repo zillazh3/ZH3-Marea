@@ -44,6 +44,7 @@ def _loopback_fn(name: str):
 
 class SettingsBody(QWidget):
     loop_settings_changed = Signal()
+    kinetic_changed = Signal()  # WordFX or Kinetic switched: the window shows or hides the Oleaje studio
 
     def __init__(self, settings: QSettings, on_theme, services, notify):
         super().__init__()
@@ -383,6 +384,8 @@ class SettingsBody(QWidget):
         self.cb_kinetic.setEnabled(self.cb_wordfx.isChecked())  # the kinetic engine rides on the word-effects plan
         self.cb_kinetic.toggled.connect(lambda on: self.settings.setValue("experimental/kinetic", on))
         self.cb_wordfx.toggled.connect(self.cb_kinetic.setEnabled)
+        self.cb_kinetic.toggled.connect(lambda _: self.kinetic_changed.emit())
+        self.cb_wordfx.toggled.connect(lambda _: self.kinetic_changed.emit())
         lay.addWidget(self.cb_kinetic)
         kin_note = QLabel()
         lang.bind(kin_note, "settings.experimental.kineticNote")

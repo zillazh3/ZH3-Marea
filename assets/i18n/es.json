@@ -958,12 +958,118 @@
     "home": "Inicio",
     "library": "Biblioteca",
     "nothingPlaying": "Nada sonando",
+    "oleaje": "Oleaje",
     "playerNext": "Siguiente",
     "playerPlayPause": "Reproducir / pausar",
     "playerPrev": "Anterior",
     "search": "Buscar",
     "settings": "Ajustes",
     "toggleMenu": "Alternar menú (Ctrl+B)"
+  },
+  "oleaje": {
+    "experimental": "Experimental: estudio de tipografía cinética. Lo que guardes aquí lo usan el editor y las exportaciones.",
+    "source": {
+      "line": "Línea seleccionada",
+      "free": "Texto libre"
+    },
+    "freePlaceholder": "Escribe algo para probarlo…",
+    "cursor": {
+      "repel": "El cursor repele",
+      "attract": "El cursor atrae",
+      "off": "Sin cursor"
+    },
+    "anchors": "Mostrar anclas",
+    "reducedMotion": "Movimiento reducido",
+    "play": "Reproducir",
+    "pause": "Pausa",
+    "hint": {
+      "free": "Arrastra una letra o mueve el cursor sobre el texto. Este espacio es en vivo; la exportación nunca lo lee.",
+      "line": "Este es el movimiento exacto que dibuja una exportación, con los tiempos reales de la canción. Cambia a Texto libre para arrastrar letras."
+    },
+    "tab": {
+      "preset": "Preset",
+      "assign": "Asignar"
+    },
+    "btn": {
+      "save": "Guardar",
+      "saveAs": "Guardar como…",
+      "revert": "Deshacer cambios",
+      "rename": "Renombrar",
+      "duplicate": "Duplicar",
+      "delete": "Eliminar",
+      "import": "Importar…",
+      "export": "Exportar…"
+    },
+    "builtinName": "{name} (incluido)",
+    "modified": "Cambios sin guardar.",
+    "modifiedBuiltin": "Cambios sin guardar. Los presets incluidos son de solo lectura: usa Guardar como…",
+    "builtinNote": "Preset incluido (solo lectura).",
+    "savedNote": "Preset guardado.",
+    "behavior": {
+      "label": "Comportamiento",
+      "neutral": "Neutral",
+      "elastic": "Elástico",
+      "gravity": "Gravedad",
+      "fragment": "Fragmentos",
+      "wave": "Onda",
+      "impact": "Impacto",
+      "morph": "Transformación",
+      "float": "Flotar",
+      "pulse": "Pulso",
+      "echo": "Eco",
+      "stretch": "Estirar",
+      "semantic": "Por significado (categoría de cada palabra)"
+    },
+    "param": {
+      "speed": "Velocidad",
+      "intensity": "Intensidad",
+      "elasticity": "Elasticidad",
+      "damping": "Amortiguación",
+      "response": "Respuesta",
+      "settle": "Tiempo de asentado",
+      "bpm": "Rejilla de pulso (BPM, 0 = apagada)",
+      "gravity": "Gravedad",
+      "bounce": "Rebote",
+      "friction": "Fricción",
+      "cycle": "Ciclo",
+      "floor": "Distancia al suelo",
+      "dispersion": "Dispersión",
+      "amp": "Amplitud",
+      "freq": "Frecuencia",
+      "phase": "Fase",
+      "impStrength": "Fuerza del impacto",
+      "recovery": "Recuperación",
+      "morphHold": "Tiempo en pausa",
+      "drift": "Deriva"
+    },
+    "trails": "Estelas",
+    "blur": "Desenfoque de movimiento",
+    "msg": {
+      "storeBroken": "No se puede leer el archivo de presets, así que guardar está desactivado para protegerlo: {error}",
+      "semanticNote": "Este preset mueve cada palabra según su categoría de WordFX; las que no tienen se quedan quietas.",
+      "error": "{error}",
+      "saved": "Se guardó «{name}».",
+      "imported": "Se importaron {count} preset(s).",
+      "exported": "Preset exportado."
+    },
+    "prompt": {
+      "title": "Nombre del preset",
+      "name": "Nombre",
+      "default": "{name} (mío)",
+      "deleteTitle": "Eliminar preset",
+      "deleteText": "¿Eliminar «{name}»? Sus asignaciones vuelven a las predeterminadas."
+    },
+    "copyName": "{name} copia",
+    "filter": "Preset cinético de Marea (*.json)",
+    "assign": {
+      "categories": "Categorías de WordFX",
+      "song": "Esta canción",
+      "default": "Predeterminado",
+      "none": "Ninguno (sin movimiento)",
+      "inherit": "Heredar",
+      "noSong": "Abre una canción en el editor para asignar presets a sus líneas y palabras.",
+      "lineHint": "Un preset en una línea mueve todas sus palabras; uno en una palabra suelta gana sobre el de la línea."
+    }
   },
   "palette": {
     "groupAction": "Acción",
