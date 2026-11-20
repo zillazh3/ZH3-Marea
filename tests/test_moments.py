@@ -348,16 +348,22 @@ def test_held_note_glow_lingers_after_the_word_ends():
     assert np.array_equal(frame_at((270, 480), gone, MomentPlan([with_hold])), frame_at((270, 480), gone, MomentPlan([without])))
 
 
-@pytest.mark.parametrize("size", [(270, 480), (480, 270), (270, 270)])
-def test_word_spacing_widens_the_sung_line_inside_its_margins(size, monkeypatch):
+def _spy_words(monkeypatch):
+    """Records (text, x, width, stage width, letters, gap, begin ms) of every plain word drawn."""
     seen = []
     orig = Scene._word
 
-    def spy(self, canvas, word, x, line_top, ww, *a):
-        seen.append((word.text, round(x, 3), ww, self.stage.width()))
-        return orig(self, canvas, word, x, line_top, ww, *a)
+    def spy(self, canvas, word, x, line_top, ww, size, ba, da, gap=0.0):
+        seen.append((word.text, round(x, 3), ww, self.stage.width(), sum(len(p.text) for p in word.parts), gap, round(word.b * 1000)))
+        return orig(self, canvas, word, x, line_top, ww, size, ba, da, gap)
 
     monkeypatch.setattr(Scene, "_word", spy)
+    return seen
+
+
+@pytest.mark.parametrize("size", [(270, 480), (480, 270), (270, 270)])
+def test_letter_tracking_opens_the_sung_line_inside_its_margins(size, monkeypatch):
+    seen = _spy_words(monkeypatch)
     b, e = _held_word()
     t = b + 400.0
     frame_at(size, t, None)
@@ -365,11 +371,43 @@ def test_word_spacing_widens_the_sung_line_inside_its_margins(size, monkeypatch)
     seen.clear()
     frame_at(size, t, MomentPlan([_peak(b, e)]))
     moved = list(seen)
+    assert all(r[5] == 0.0 for r in plain)
     # the focus pull blurs lines more, so a few more of them are drawn: compare the words that are unique on screen in both frames
-    uniq = lambda rows: {(r[0], round(r[2], 3)): r[1] for r in rows if sum(1 for q in rows if q[:1] + q[2:3] == r[:1] + r[2:3]) == 1}
+    uniq = lambda rows: {r[0]: r for r in rows if sum(1 for q in rows if q[0] == r[0]) == 1}
     a, c = uniq(plain), uniq(moved)
-    assert any(abs(a[k] - c[k]) > 0.05 for k in a.keys() & c.keys())  # the sung line really spread out
+    tracked = [k for k in a.keys() & c.keys() if c[k][5] > 0.0]
+    assert tracked  # the sung line really opened up
+    assert all(c[k][2] == pytest.approx(a[k][2] + c[k][4] * c[k][5]) for k in tracked)  # every word grew by its letters times the gap
     assert all(m[1] >= 0.0 and m[1] + m[2] <= m[3] for m in moved)  # and nothing left the lyric stage
+
+
+def test_a_held_word_opens_its_letters_while_it_is_held_then_closes_like_the_line(monkeypatch):
+    seen = _spy_words(monkeypatch)
+    b, e = _held_word()
+    held, none = _peak(b, e), _peak(b, e)
+    none.holds = {}
+
+    def gap_at(t, m):
+        seen.clear()
+        frame_at((270, 480), t, MomentPlan([m]))
+        return [r[5] for r in seen if r[6] == round(b)]
+
+    during = gap_at(b + 0.9 * (e - b), held)
+    assert during and during[0] > gap_at(b + 0.9 * (e - b), none)[0] > 0.0  # opens beyond the line's own tracking
+    assert gap_at(e + 900.0, held)[0] == pytest.approx(gap_at(e + 900.0, none)[0])  # past the extension it is the line's again
+    assert gap_at(b - 3000.0, held)[0] == pytest.approx(gap_at(b - 3000.0, none)[0])  # before the word it was not opening
+
+
+def test_soft_moments_and_reduced_motion_leave_the_letters_alone(monkeypatch):
+    seen = _spy_words(monkeypatch)
+    b, e = _held_word()
+    soft = _peak(b, e)
+    soft.tier = "soft"
+    frame_at((270, 480), b + 400.0, MomentPlan([soft]))
+    assert seen and all(r[5] == 0.0 for r in seen)
+    seen.clear()
+    frame_at((270, 480), b + 400.0, MomentPlan([_peak(b, e)]), params=Params(reduce=True))
+    assert seen and all(r[5] == 0.0 for r in seen)
 
 
 def test_only_peaks_draw_light_leaks():

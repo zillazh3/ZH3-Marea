@@ -693,8 +693,8 @@ def draw_word_particles(canvas: skia.Canvas, fx: FxWord, letters: Sequence[Lette
                         t: float, reduce: bool = False, onsets: Sequence[float] | None = None,
                         backdrop: tuple[int, int, int] | None = None, carrier: CarrierWord | None = None,
                         wipe_alpha: float = 1.0, *, adapted_params: FxParams | None = None,
-                        dark_factor: float | None = None) -> None:
-    """Render only the particle and sparkle pass for `fx` (used outside text wipe masks)."""
+                        dark_factor: float | None = None, track_px: float = 0.0) -> None:
+    """Render only the particle and sparkle pass for `fx` (used outside text wipe masks). `track_px`: extra gap after every letter (moments)."""
     n = len(letters)
     if reduce or n == 0 or wipe_alpha <= 0.003:
         return
@@ -704,7 +704,7 @@ def draw_word_particles(canvas: skia.Canvas, fx: FxWord, letters: Sequence[Lette
     m = fx.match
     b0, b1 = m.begin_ms / 1000.0, m.end_ms / 1000.0
     eff_spacing = max(-0.006, min(0.014, p.spacing_em)) * carrier.fill_front_u if carrier is not None else p.spacing_em
-    gap = eff_spacing * size
+    gap = eff_spacing * size + track_px
     c_letters = carrier.letters if (carrier is not None and len(carrier.letters) == n) else None
     c_onsets = [cl.onset_s for cl in c_letters] if c_letters else onsets
     front_u = carrier.fill_front_u if carrier is not None else None
@@ -777,8 +777,9 @@ def draw_word_fx(canvas: skia.Canvas, fonts, fx: FxWord, letters: Sequence[Lette
                  t: float, rms: float = 0.0, reduce: bool = False, strain: float = 0.0, onsets: Sequence[float] | None = None,
                  backdrop: tuple[int, int, int] | None = None, carrier: CarrierWord | None = None,
                  origin_y: float | None = None, wipe_alpha: float = 1.0, include_particles: bool = True,
-                 *, adapted_params: FxParams | None = None, dark_factor: float | None = None) -> None:
-    """`onsets`: segundo en que se canta cada letra (según las sílabas); las letras entran y destellan a ese ritmo.
+                 *, adapted_params: FxParams | None = None, dark_factor: float | None = None, track_px: float = 0.0) -> None:
+    """`track_px`: px extra tras cada letra (tracking de los momentos, se suma al espaciado del efecto).
+    `onsets`: segundo en que se canta cada letra (según las sílabas); las letras entran y destellan a ese ritmo.
     `backdrop`: color medio del fondo detrás de la palabra; el color se corrige para que contraste con él (sin cambiar el tono)."""
     n = len(letters)
     if n == 0 or wipe_alpha <= 0.003:
@@ -787,7 +788,7 @@ def draw_word_fx(canvas: skia.Canvas, fonts, fx: FxWord, letters: Sequence[Lette
     m = fx.match
     b0, b1 = m.begin_ms / 1000.0, m.end_ms / 1000.0
     eff_spacing = max(-0.006, min(0.014, p.spacing_em)) * carrier.fill_front_u if carrier is not None else p.spacing_em
-    gap = eff_spacing * size
+    gap = eff_spacing * size + track_px
     xs = [x + L.x + i * gap for i, L in enumerate(letters)]  # x absoluta de cada letra con el espaciado aplicado
     width = letters[-1].x + letters[-1].w + (n - 1) * gap
     blobs = _word_blobs(fonts, "".join(L.ch for L in letters), size)

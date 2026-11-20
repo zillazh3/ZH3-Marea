@@ -116,7 +116,7 @@ the clip under a moment) is 22 / 35 / 50 %.
 | Letterbox | bars of 7 % of the height (medium and peak), clear of the header, lyrics and watermark in 9:16, 16:9 and 1:1 | *Letterbox* |
 | Held notes | the glow of a word of 0.9 s or more outlives it by 0.3–1.6 s while the voice stays above 60 % (0.8 s without audio) | always |
 | Breath beat (peak) | ~0.45 s before the key word the background all but stops and the glow hushes; then the word lands with a bloom spike and a tiny punch | always |
-| Word spacing | the sung line spreads 3 %, never past its row margins | always |
+| Letter tracking | the letters of the sung line open ~0.04 em each (a held word opens 1.5× more while it is held); the row spreads about its centre, never past its margins, and words push each other instead of overlapping | medium and peak |
 | Light leaks (peak) | faint screen-blended radial lights in the emotion colour | *Colour grade* |
 | Particles (peak) | 28 soft embers in the emotion colour rise slowly and sway behind the lyrics (alpha 0.55 at depth 1); fade at the top and bottom so the wrap never pops | *Colour grade* |
 
@@ -125,7 +125,7 @@ With a transparent background (alpha export) there are no bars, grade or leaks: 
 ## Reduced motion
 
 With the Style tab's **Reduced motion** (seeded from the system setting) a moment keeps colour, light and bars and drops everything that moves: the
-camera push-ins (background and lyrics), the focus line's growth, the word spacing, the light leaks, the particles and the background slow motion.
+camera push-ins (background and lyrics), the focus line's growth, the letter tracking, the light leaks, the particles and the background slow motion.
 The grade, vignette, focus pull (opacity and blur), glow (including the hush and the hit spike) and the letterbox fade stay. It follows the rule of the
 engine and the word effects (colour, opacity and steady glow stay; movement goes). The Album has its own Reduced motion option in the video dialog
 (seeded from the system setting), shared by the preview and the export.
@@ -237,7 +237,7 @@ Change these in `marea/model/moments.py`; run `tools/moments_report.py` and the 
 | `grade` / `vignette` / `letterbox` | 0.35 / 0.45 / 0.07 | grade strength, vignette, bar height | the look is too heavy |
 | `held_word_ms`, `hold_ext_*`, `hold_rms_ratio`, `hold_glow` | 900, 800/300/1600, 0.6, 1.0 | held-note glow | the glow lingers too long or ends with the word |
 | `breath_ms`, `breath_dip`, `breath_time_stop`, `hit_*` | 450, .45, .92, … | peak breath beat and its hit | the hush is too long or the hit too hard |
-| `spacing`, `spacing_margin` | 0.03, 0.8 | word spacing of the sung line | letters drift or the line jitters |
+| `spacing`, `spacing_margin`, `hold_spacing` | 0.04, 0.8, 1.5 | letter tracking of the sung line (em per letter), the share of the row's free margin it may use, and the extra opening of a held word | letters shimmer or crowd (lower `spacing`), a held note barely opens (raise `hold_spacing`) |
 | `leak`, `leak_radius` | 0.16, 0.55 | light leaks | leaks are too visible |
 | `particles`, `particle_alpha` | 28, 0.55 | embers behind the lyrics (peaks) | the embers read too busy (lower both) or are invisible on a bright cover |
 | `particle_radius`, `particle_rise`, `particle_sway` | (0.004, 0.011), (0.012, 0.04), 0.02 | ember size, speed and drift | they look like snow (lower `rise`) or dust (lower `radius`) |

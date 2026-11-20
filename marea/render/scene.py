@@ -23,7 +23,7 @@ from marea.render.background import Background
 from marea.render.cinematic import CinematicBackground, VideoBackground
 from marea.render.moments import MomentLayer
 from marea.render.profile import profile_for
-from marea.render.text import (BG_PAD_TOP, CREDIT_GAP_TOP, LINE_H, PAD_L, PAD_R, PAD_V, Fonts, ItemLayout, layout_credit)
+from marea.render.text import (BG_PAD_TOP, CREDIT_GAP_TOP, LINE_H, PAD_L, PAD_R, PAD_V, Fonts, ItemLayout, layout_credit, track_row)
 
 if TYPE_CHECKING:
     from marea.model.loop import LoopSpec
@@ -802,16 +802,16 @@ class Scene:
         mom = self._fg_mom
         for ri, (row, rw) in enumerate(zip(rows, widths)):
             x0 = lay.width - lay.pad_r - rw if L.duet else lay.pad_l  # dueto: alineado a la derecha
-            track = 0.0  # moment: the gaps of the sung line widen gently about the row centre, never past the row's free margin
+            line_gap, extras, cap = 0.0, None, 0.0  # moment: the letters of the sung line open gently (a held word a bit more); the row spreads about its centre, never past its free margin
             if mom is not None and mom.spacing > 0.0 and L.act > 0.0 and rw > 0.0:
-                track = min(mom.spacing * L.act, MOMENT_TUNING.spacing_margin * 2.0 * max(0.0, min(x0, lay.width - x0 - rw)) / rw)
-            for word, wx, ww in row:
-                if track:
-                    wx += track * (wx + ww / 2.0 - rw / 2.0)
+                line_gap = mom.spacing * L.act * size
+                extras = {i: line_gap * MOMENT_TUNING.hold_spacing * o for i, (w, _, _) in enumerate(row) if (o := self._hold_open(w)) > 0.0}
+                cap = MOMENT_TUNING.spacing_margin * 2.0 * max(0.0, min(x0, lay.width - x0 - rw))
+            for word, wx, ww, gap in track_row(row, line_gap, extras, cap):
                 lt = top + ri * LINE_H * size
                 fx_item = word.fx if word.fx is not None else getattr(word, "fx_layer", None)
                 if not fx_active or fx_item is None:
-                    self._word(canvas, word, x0 + wx, lt, ww, size, ba, da)
+                    self._word(canvas, word, x0 + wx, lt, ww, size, ba, da, gap)
                     continue
                 p_fx = fx_item.params
                 anti_s = TUNING.anticipation_s if p_fx.is_hero else 0.0  # same value the envelope uses to leave "idle"
@@ -829,15 +829,15 @@ class Scene:
                     and (p_fx.bleed_donor_s < 0.0 or t_now <= p_fx.bleed_donor_s - 0.17)
                 ):
                     # Completely idle pre-onset word: identical to base draw without layer/envelope allocations.
-                    self._word(canvas, word, x0 + wx, lt, ww, size, ba, da)
+                    self._word(canvas, word, x0 + wx, lt, ww, size, ba, da, gap)
                     continue
-                self._fx_word(canvas, L, word, x0 + wx, lt, ww, size, ba, da, fx_item=fx_item, strain=strain_now)
+                self._fx_word(canvas, L, word, x0 + wx, lt, ww, size, ba, da, fx_item=fx_item, strain=strain_now, gap=gap)
                 if self.wordfx_debug and word.fx is not None:
                     _, debug_mod, _, _ = self._get_wfx_mods()
                     debug_mod.draw_label(canvas, self.fonts, word.fx, x0 + wx, ww, lt + self.fonts.baseline(size), size)
 
     def _carrier_word(self, L, word, size: float):
-        """Read-only snapshot of base renderer carrier state for `word` and its parent line `L`."""
+        """Read-only snapshot of base renderer carrier state for `word` and its parent line `L` (untracked widths: it only feeds ratios, fill front and drift)."""
         _, _, CarrierLetter, CarrierWord = self._get_wfx_mods()
         c_letters = []
         filled = 0.0
@@ -865,7 +865,7 @@ class Scene:
         front_u = min(1.0, max(0.0, filled / total_w)) if total_w > 0.0 else word.p
         return CarrierWord(tuple(c_letters), front_u, L.act, L.on, L.opacity, L.blur * self.k, L.start, L.end, word.bg), front_u
 
-    def _fx_word(self, canvas, L, word, x, line_top, ww, size, ba, da, fx_item=None, strain: float | None = None):
+    def _fx_word(self, canvas, L, word, x, line_top, ww, size, ba, da, fx_item=None, strain: float | None = None, gap: float = 0.0):
         """Palabra con efecto semántico (marea.wordfx): el render dibuja las letras con sus efectos y aquí se aplica el mismo
         wipe de la palabra con énfasis, así que el relleno cantado/no cantado se ve igual que en el resto de la línea."""
         render, _, _, _ = self._get_wfx_mods()
@@ -899,13 +899,13 @@ class Scene:
             render.draw_word_fx(canvas, self.fonts, fx_use, letters, x, base, size, t_now, rms_now,
                                 self.engine.p.reduce, strain=strain_val, onsets=onsets,
                                 backdrop=backdrop, carrier=carrier, origin_y=oy, wipe_alpha=wipe_a,
-                                include_particles=False, adapted_params=p_adapted, dark_factor=dark_factor)
+                                include_particles=False, adapted_params=p_adapted, dark_factor=dark_factor, track_px=gap)
         else:
             canvas.saveLayer(bounds, None)
             render.draw_word_fx(canvas, self.fonts, fx_use, letters, x, base, size, t_now, rms_now,
                                 self.engine.p.reduce, strain=strain_val, onsets=onsets,
                                 backdrop=backdrop, carrier=carrier, origin_y=oy,
-                                include_particles=False, adapted_params=p_adapted, dark_factor=dark_factor)
+                                include_particles=False, adapted_params=p_adapted, dark_factor=dark_factor, track_px=gap)
             fw = FW * max(0.35, min(1.8, p_fx.fill_edge_softness))
             self._p_dstin.setShader(self._wipe(x, ww, front_u, ba, da, size, fw=fw))
             canvas.drawRect(bounds, self._p_dstin)
@@ -917,7 +917,7 @@ class Scene:
         if p_fx.particles > 0 or p_fx.sparkle > 0:
             render.draw_word_particles(canvas, fx_use, letters, x, base, size, t_now, self.engine.p.reduce,
                                        onsets=onsets, backdrop=backdrop, carrier=carrier, wipe_alpha=p_wipe_a,
-                                       adapted_params=p_adapted, dark_factor=dark_factor)
+                                       adapted_params=p_adapted, dark_factor=dark_factor, track_px=gap)
 
     def _wipe(self, x, w, p, ba, da, size, a=1.0, fw=FW, rgb=(255, 255, 255)):
         """Máscara del prototipo: gradiente horizontal de alpha ba→da con borde de `fw` em que avanza con p."""
@@ -936,7 +936,21 @@ class Scene:
             return 0.0
         return 1.0 - smoothstep(((t - h[0]) / (h[1] - h[0]) - 0.3) / 0.7)
 
-    def _word(self, canvas, word, x, line_top, ww, size, ba, da):
+    def _hold_open(self, word) -> float:
+        """0..1 openness of a held word's letters: rises over the sung note, then follows the glow extension's ease-out (both are 1 at the note's end)."""
+        mom = self._fg_mom
+        if mom is None or not mom.holds:
+            return 0.0
+        h = mom.holds.get(round(word.b * 1000))
+        t = self.engine.t
+        if h is None or t < word.b or t >= h[1]:
+            return 0.0
+        if t < h[0]:
+            return smoothstep((t - word.b) / max(1e-6, h[0] - word.b))
+        return self._hold_extra(word)
+
+    def _word(self, canvas, word, x, line_top, ww, size, ba, da, gap: float = 0.0):
+        """`gap`: px of tracking after every letter (moments); `ww` already includes it."""
         base = line_top + self.fonts.baseline(size)
         p_fill, p_wipe_fill = self._p_fill, self._p_wipe_fill
         p_glow, p_wipe_glow = self._p_glow, self._p_wipe_glow
@@ -947,7 +961,7 @@ class Scene:
             fw = FW_SOFT if word.soft else FW
             last_u = word.parts[-1]
             for u in word.parts:
-                blob, pw = self.fonts.text(u.text, size)
+                blob, pw = self.fonts.text(u.text, size, track=gap)
                 if u.p <= 0.0:
                     p_fill.setColor(_argb(da, rgb))
                     text = p_fill
@@ -975,7 +989,7 @@ class Scene:
                         glow = p_wipe_glow
                     else:
                         glow = None
-                self._glyphs(canvas, u, blob, x, base, pw, size, line_top + ORIGIN_SYL * size, text, glow)
+                self._glyphs(canvas, u, blob, x, base, pw, size, line_top + ORIGIN_SYL * size, text, glow, gap)
                 x += pw
             return
         # palabra con énfasis: una sola máscara para la palabra, las letras se animan dentro
@@ -986,7 +1000,7 @@ class Scene:
         cx, filled = x, 0.0  # filled: px de la palabra ya rellenos; cada letra aporta su ancho real, no una fracción igual
         n_parts = len(word.parts)
         for ci, c in enumerate(word.parts):
-            blob, pw = self.fonts.text(c.text, size)
+            blob, pw = self.fonts.text(c.text, size, track=gap)
             ga, gr = c.glow_a, c.glow_r
             if hx > 0.0 and c.p >= 1.0:  # the halo is centred on the last letter, like the engine's own at the end of the word
                 g_end = TUNING.glow_end_level * hx / (1.0 + (n_parts - 1 - ci) * 0.9)
@@ -999,14 +1013,14 @@ class Scene:
             else:
                 glow = None
             self._glyphs(canvas, c, blob, cx, base, pw, size, line_top + ORIGIN_CH * size,
-                         self._p_white, glow)
+                         self._p_white, glow, gap)
             cx += pw
             filled += pw * c.p
         self._p_dstin.setShader(self._wipe(x, ww, filled / ww if ww else 0.0, ba, da, size))
         canvas.drawRect(bounds, self._p_dstin)
         canvas.restore()
 
-    def _glyphs(self, canvas, u, blob, x, base, pw, size, oy, text, glow):
+    def _glyphs(self, canvas, u, blob, x, base, pw, size, oy, text, glow, gap: float = 0.0):
         ox = x + pw / 2
         canvas.save()
         canvas.translate(ox + u.x * size, oy + u.y * size)
@@ -1028,5 +1042,5 @@ class Scene:
                     canvas.drawTextBlob(cblob, cx, base, glow)
                 canvas.drawTextBlob(cblob, cx, base, text)
                 canvas.restore()
-                cx += cw
+                cx += cw + gap
         canvas.restore()

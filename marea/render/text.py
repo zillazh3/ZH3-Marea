@@ -41,20 +41,23 @@ class Fonts:
             self._font_cache[key] = f
         return f
 
-    def text(self, s: str, size: float, bold: bool = True) -> tuple[skia.TextBlob, float]:
-        """(blob con letter-spacing aplicado, ancho) de un texto sin saltos de línea."""
+    def text(self, s: str, size: float, bold: bool = True, track: float = 0.0) -> tuple[skia.TextBlob, float]:
+        """(blob con letter-spacing aplicado, ancho) de un texto sin saltos de línea.
+        `track`: px extra tras cada glifo (momentos): cambia en cada frame, así que no entra en la caché."""
         key = (s, size, bold)
-        cached = self._text_cache.get(key)
+        cached = None if track else self._text_cache.get(key)
         if cached is not None:
             self._text_cache.move_to_end(key)
             return cached
         font = self.font(size, bold)
         glyphs = font.textToGlyphs(s)
-        ls, xs, x = LETTER_SPACING * size, [], 0.0
+        ls, xs, x = LETTER_SPACING * size + track, [], 0.0
         for w in font.getWidths(glyphs):
             xs.append(x)
             x += w + ls
         res = (skia.TextBlob.MakeFromPosTextH(s, xs, 0, font), x)
+        if track:
+            return res
         self._text_cache[key] = res
         if len(self._text_cache) > _TEXT_CACHE_MAX:
             self._text_cache.popitem(last=False)
@@ -87,6 +90,24 @@ def layout_block(words, fonts: Fonts, size: float, avail: float):
         rows[-1].append((w, x, ww))
         widths[-1] = x + ww
     return rows, widths
+
+
+def track_row(row, line_gap: float, extras: dict | None = None, cap: float = float("inf")):
+    """Tracking de una fila: `line_gap` px tras cada glifo (letras y espacios entre palabras) + `extras[i]` px más en cada glifo de la palabra i.
+    Cada palabra crece n·gap y empuja a las siguientes (nunca se encima); la fila se reparte alrededor de su centro y el crecimiento total no pasa de `cap`.
+    -> [(palabra, x, ancho, gap por glifo)]; sin gap ni extras devuelve la fila tal cual."""
+    if line_gap <= 0.0 and not extras:
+        return [(w, x, ww, 0.0) for w, x, ww in row]
+    gaps = [line_gap + (extras or {}).get(i, 0.0) for i in range(len(row))]
+    ns = [sum(len(p.text) for p in w.parts) for w, _, _ in row]  # shortcut: por code point, como _glyphs; marcas combinantes cuentan de más (1 gap)
+    total = sum(n * g for n, g in zip(ns, gaps)) + line_gap * max(0, len(row) - 1)
+    k = min(1.0, max(0.0, cap) / total) if total > 0.0 else 1.0
+    out, grown = [], 0.0
+    for (w, x, ww), n, g in zip(row, ns, gaps):
+        g *= k
+        out.append((w, x + grown - total * k / 2.0, ww + n * g, g))
+        grown += n * g + line_gap * k
+    return out
 
 
 CREDIT_SCALE = 0.42  # tamaño del crédito respecto a la letra

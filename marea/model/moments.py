@@ -110,8 +110,9 @@ class MomentTuning:
     hit_tau_ms: float = 700.0
     hit_zoom: float = 0.008           # tiny background push at the hit
     # gentle tracking of the sung line and light leaks (peak tier)
-    spacing: float = 0.03             # word positions of the active line widen by this much at depth 1 (capped by the row's free margin)
+    spacing: float = 0.04             # em added after every letter of the active line at depth 1 (the row grows about its centre, capped by its free margin)
     spacing_margin: float = 0.8
+    hold_spacing: float = 1.5         # a held word opens its letters this many times wider than the line while it is held
     leak: float = 0.16                # light-leak alpha at depth 1
     leak_radius: float = 0.55         # leak radius as a fraction of the larger canvas side
     # particles (peak tier, behind the lyrics): slow embers in the emotion colour, positions a pure function of song time
