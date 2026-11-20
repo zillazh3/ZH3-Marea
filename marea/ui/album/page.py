@@ -13,11 +13,14 @@ from marea.album import audio as album_audio
 from marea.album.markers import chapters_problems, chapters_txt, resolve_edl
 from marea.album.metadata import apply_resolution, resolve_track
 from marea.album.model import AlbumProject, AlbumTrack, load_album, save_album
+from marea.album.preview import boundary_window, song_window, window_audio
 from marea.async_util import run_async
+from marea.export.job import PRESETS
 from marea.project import ProjectError
 from marea.providers.links import parse_music_link
 from marea.sysutil import is_local_path, safe_filename
 from marea.ui import lang, theme
+from marea.ui.album.preview_window import AlbumPreviewDialog
 from marea.ui.album.table import CINEMATIC, FORMAT, LENGTH, LYRICS, NUM, AlbumDelegate, AlbumTableModel, audio_paths
 from marea.ui.widgets import EmptyState, make_button
 
@@ -27,11 +30,13 @@ EDL_FPS = 60  # the video's frame rate: markers land on its frames
 class AlbumPage(QWidget):
     progress = Signal(int, int, float)  # worker thread -> UI: track, tracks, fraction of the track
 
-    def __init__(self, services, settings: QSettings, toast, edit_track, parent=None):
+    def __init__(self, services, settings: QSettings, toast, edit_track, parent=None, prefer_gpu: bool = True):
         """`edit_track(AlbumTrack)` opens that track's clip in the Editor (which edits it in place)."""
         super().__init__(parent)
         self.setObjectName("Page")
         self.services, self.settings, self.toast, self._edit_track = services, settings, toast, edit_track
+        self.prefer_gpu = prefer_gpu
+        self.preview_dialog: AlbumPreviewDialog | None = None
         self.album = AlbumProject()
         self.model = AlbumTableModel(self.album, self)
         self._queue: list[AlbumTrack] = []  # lyrics lookups waiting, one at a time (the providers are rate limited)
@@ -135,6 +140,8 @@ class AlbumPage(QWidget):
         self.tool_buttons = {}
         for key, i18n_key, call in (("up", "album.up", lambda: self._move(-1)), ("down", "album.down", lambda: self._move(1)),
                                     ("fix", "album.fixMatch", self.fix_match), ("edit", "album.edit", self.edit_selected),
+                                    ("previewSong", "album.previewSong", lambda: self.preview("song")),
+                                    ("previewTransition", "album.previewTransition", lambda: self.preview("transition")),
                                     ("retry", "album.retry", self.retry_selected), ("remove", "album.remove", self.remove_selected)):
             b = self.tool_buttons[key] = make_button("", "Ghost", call)
             lang.bind(b, i18n_key)
@@ -189,6 +196,8 @@ class AlbumPage(QWidget):
         for key in ("fix", "retry", "remove"):
             self.tool_buttons[key].setEnabled(at is not None)
         self.tool_buttons["edit"].setEnabled(at is not None and at.clip is not None)
+        self.tool_buttons["previewSong"].setEnabled(at is not None and not working)
+        self.tool_buttons["previewTransition"].setEnabled(row > 0 and not working)  # the boundary where this song begins
         self.btn_export.setEnabled(n > 0 and not working)
         self.btn_save.setEnabled(n > 0)
 
@@ -306,6 +315,42 @@ class AlbumPage(QWidget):
             self.toast(lang.t("album.noLyricsToEdit"), "info")
             return
         self._edit_track(at)
+
+    def preview(self, kind: str):
+        """A window preview of the selected song, or of the boundary where it begins (±10 s). Needs the timing table."""
+        at = self.current_track()
+        if at is None or self._cancel is not None:
+            return
+        if self.album.timing is not None:
+            self._start_preview(kind, at)
+            return
+        infos = self._infos()
+        self._run(lambda cancel: album_audio.build_album_audio(infos, None, progress=self.progress.emit, cancel=cancel.is_set),
+                  lambda res: (self._store_timing(infos, res), self._start_preview(kind, at)))
+
+    def _start_preview(self, kind: str, at: AlbumTrack):
+        row = self.model.row_of(at)
+        if row < 0 or self.album.timing is None or (kind == "transition" and row == 0):
+            return
+        album = self.album
+        window = song_window(album, row) if kind == "song" else boundary_window(album, row)
+        name = at.title if kind == "song" else lang.t("album.previewBoundary", a=album.tracks[row - 1].title, b=at.title)
+        self._show_status(lang.t("album.preparing"), None)
+        run_async(lambda: window_audio(album, *window), lambda audio: self._show_preview(album, window, audio, name), self._failed)
+
+    def _show_preview(self, album: AlbumProject, window, audio, name: str):
+        self._hide_status()
+        if album is not self.album:
+            return
+        if self.preview_dialog is not None:
+            self.preview_dialog.close()
+        preset = self.settings.value("export/preset", "tiktok")
+        canvas = PRESETS[preset if preset in PRESETS else "tiktok"][1:]
+        self.preview_dialog = d = AlbumPreviewDialog(album, window, audio, lang.t("album.previewTitle", name=name), canvas,
+                                                     prefer_gpu=self.prefer_gpu, parent=self)
+        d.setAttribute(Qt.WA_DeleteOnClose)
+        d.destroyed.connect(lambda *_: setattr(self, "preview_dialog", None))
+        d.show()
 
     def remove_selected(self):
         if (at := self.current_track()) is not None:

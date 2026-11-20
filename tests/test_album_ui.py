@@ -296,3 +296,27 @@ def test_album_is_in_the_sidebar_after_the_editor_and_opens_clips_in_the_editor(
     win.sidebar.buttons[3].click()
     qapp.processEvents()
     assert win.pages.currentWidget() is win.page_album
+
+
+def test_the_transition_preview_opens_a_window_around_the_boundary_on_the_album_clock(env):
+    from marea.album.scene import AlbumScene
+    env.page.prefer_gpu = False
+    add(env, song(env.tmp, "1.flac", "Uno", n=88200), song(env.tmp, "2.flac", "Dos", n=88200))  # two 2 s songs
+    p = env.page
+    p.table.selectRow(0)
+    assert not p.tool_buttons["previewTransition"].isEnabled() and p.tool_buttons["previewSong"].isEnabled()  # the first song has no boundary before it
+    p.table.selectRow(1)
+    p.tool_buttons["previewTransition"].click()
+    assert until(lambda: p.preview_dialog is not None)
+    d = p.preview_dialog
+    try:
+        assert "Uno" in d.windowTitle() and "Dos" in d.windowTitle()
+        pv = d.preview
+        assert isinstance(pv.scene, AlbumScene) and pv._range == (0.0, 4000.0)  # +-10 s cut to the 4 s album
+        assert pv._audio_offset_ms == -0.0 and pv._source_samples is not None and len(pv._source_samples) == 4 * 48000
+        pv.seek(2000)  # the boundary
+        assert pv.scene.engine.t == pytest.approx(2.0, abs=1e-6)
+        assert pv.scene.transition(2000.0) == (1, 0.5) and pv._image is not None
+    finally:
+        d.close()
+    assert until(lambda: p.preview_dialog is None)

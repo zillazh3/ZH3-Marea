@@ -77,5 +77,17 @@ Known baseline failures: ffmpeg export tests, `tests/test_vocal_ui.py`.
 - [ ] Deferred to where they are consumed: transition seconds, workers, encoder and audio container options (Phases 4-5); aspect uses the shared `export/preset`
 - [ ] Known pre-existing failure at HEAD: `tests/test_model_download_ui.py::test_model_settings_navigation_preserves_draft_and_session` (button outside the viewport)
 ## Phase 4 - AlbumScene compositor + window preview
+- [x] `Scene.render` split into `render_background` / `render_foreground(alpha)` / `_watermark(dodge)`; `bg_phase_s` keeps the background on album time.
+  Single-song frames bit-identical: the 9 reference hashes (portrait / square / wide) are unchanged
+- [x] `marea/album/scene.py`: `AlbumScene` (one `Scene` per song, built lazily and closed when out of the window, one shared `Background` per cover), OKLab
+  mix as an SkSL shader, transition window = min(2 s, neighbouring song lengths) centred on the boundary, lyrics hand over with complementary alphas,
+  one watermark with blended dodge, same cover and no cinematic = no mix at all (bit-identical to the single song background)
+- [x] Cinematic: a memory that starts at a song's first instant (or ends at its last) gets its fade stretched to half the window (on a copy, never the user's
+  project); without it the video popped in halfway through the crossfade (step 6.6 vs 2.1 after the fix, mean abs diff per frame)
+- [x] Preview: `PreviewWidget.set_project(..., scene_factory=)`; `marea/album/preview.py` (`song_window`, `boundary_window` +-10 s, `window_audio` 48 kHz placed at the
+  table offsets); `AlbumPreviewDialog`; Album page buttons "Preview song" / "Preview transition" (measures the timing table first when needed)
+- [x] i18n: `album.preview*`, `album.preparing` (en + es), `check_i18n` OK (942 keys)
+- [x] Tests: `tests/test_album_scene.py` (16) + preview UI test; album + aspect + audio suites 73 passed
+- [ ] Preview uses default Style / Params (one album-wide style is a later option); the preview audio is a 48 kHz stand-in, not the exact gapless audio
 ## Phase 5 - Offline chunked parallel renderer
 ## Phase 6 - Real album verification, benchmarks, docs

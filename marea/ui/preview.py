@@ -58,6 +58,7 @@ class PreviewWidget(QWidget):
         super().__init__(parent)
         self.setMinimumSize(180, 320)
         self._canvas = (1080, 1920)  # export canvas whose proportion the preview shows (see set_canvas)
+        self._scene_factory = None  # set_project(scene_factory=): builds the scene instead of a single-song Scene (the Album preview)
         self._prefer_gpu, self._async_video = prefer_gpu, async_video
         self._audio = audio_player or PreviewAudioPlayer()
         self._audio_offset_ms = 0.0
@@ -95,8 +96,11 @@ class PreviewWidget(QWidget):
             self.rebuild()
             self.update()
 
-    def set_project(self, project, style: Style, params: Params, range_ms: tuple[float, float]):
+    def set_project(self, project, style: Style, params: Params, range_ms: tuple[float, float], scene_factory=None):
+        """`scene_factory(ctx, size, async_video, on_video_frame)` replaces the single-song Scene (the Album preview); `project` is then
+        only the stand-in that carries `audio_samples` and `audio_offset_ms`."""
         self._project, self._style, self._params = project, style, params
+        self._scene_factory = scene_factory
         self._range = range_ms
         self._loop = None
         self._seam_only = False
@@ -237,7 +241,15 @@ class PreviewWidget(QWidget):
         if self.ctx is None:
             self.ctx = make_context(self._prefer_gpu)
         size = proxy_size(self._canvas, self.ctx.gpu)
-        self.scene = Scene(
+        if self._scene_factory is not None:
+            self.scene = self._scene_factory(self.ctx, size, self._async_video, self._video_frame_ready.emit)
+        else:
+            self.scene = self._single_song_scene(size)
+        self._surface = self.ctx.make_surface(*size)
+        self.seek(offset)
+
+    def _single_song_scene(self, size) -> Scene:
+        return Scene(
             self._project.lyrics,
             self._project.cover,
             size,
@@ -252,8 +264,6 @@ class PreviewWidget(QWidget):
             background=self._scene_background(),
             loop=self._loop,
         )
-        self._surface = self.ctx.make_surface(*size)
-        self.seek(offset)
 
     def set_range(self, range_ms: tuple[float, float]):
         self._range = range_ms

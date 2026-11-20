@@ -36,6 +36,17 @@ WHITE = skia.ColorSetARGB(255, 255, 255, 255)
 LOOP_SNAP_TICKS = 120  # loop engine snapshot spacing: a backward seek (wrap, scrub) re-simulates at most this many frames
 
 
+class _PhasedBackground:
+    """A cover background seen `phase_s` seconds further along: an album keeps one continuous motion across songs, while the
+    cinematic layer above it keeps evaluating its intervals on the song's own clock."""
+
+    def __init__(self, base: Background, phase_s: float):
+        self.base, self.phase_s = base, phase_s
+
+    def draw(self, canvas: skia.Canvas, t: float):
+        self.base.draw(canvas, t + self.phase_s)
+
+
 @lru_cache(maxsize=2048)
 def _part_char_widths(fonts, text: str, size: float) -> tuple[float, ...]:
     """Cached un-kerned per-character widths for a syllable/word part."""
@@ -85,6 +96,7 @@ class Scene:
         self.w, self.h = size
         self.loop = loop
         self.loop_watermark = True
+        self.bg_phase_s = 0.0  # added to the song clock for the cover background only (albums); 0 keeps single songs exactly as before
         self._loop_phase_ms = 0.0
         # tick -> exact LoopEngine copy from one uninterrupted run; None once a restyle or new effects made the live engine
         # differ from a fresh run (the next backward seek rebuilds from scratch and snapshots again)
@@ -348,6 +360,8 @@ class Scene:
         if self.bgvideo is not None:
             self.bgvideo.clip_start_ms = self.clip_start_ms or 0.0
             base = self.bgvideo
+        if self.bg_phase_s and self.loop is None and isinstance(base, Background):
+            base = _PhasedBackground(base, self.bg_phase_s)
         if self.loop is not None:
             if self.cinematic_bg is not None:
                 self.cinematic_bg.draw_loop(canvas, base, t_s * 1000, self.loop,
@@ -385,7 +399,7 @@ class Scene:
                 c.scale(PROBE_W / self.w, PROBE_H / self.h)  # el cinemático dibuja en px del lienzo real
                 self._draw_bg_at(c, self.bg, t)
             else:
-                small.draw(c, t)
+                small.draw(c, t + self.bg_phase_s)
             c.restore()
             rgb = surf.makeImageSnapshot().toarray(colorType=skia.kRGBA_8888_ColorType)[..., :3]
             sat = np.zeros((PROBE_H + 1, PROBE_W + 1, 3), dtype=np.int32)
@@ -409,14 +423,24 @@ class Scene:
         )
 
     def render(self, canvas: skia.Canvas):
-        e, st = self.engine, self.stage
+        self.render_background(canvas)
+        self.render_foreground(canvas)
+        self._watermark(canvas)
+
+    def render_background(self, canvas: skia.Canvas):
         if self.background.transparent:
             canvas.clear(skia.ColorTRANSPARENT)  # la superficie GPU se reutiliza entre frames
         elif self.bgvideo is not None:
             canvas.clear(skia.ColorBLACK)  # un video con alfa propio no debe dejar rastro del frame anterior
         self._draw_bg(canvas, self.bg)
         self._scrim(canvas)
+
+    def render_foreground(self, canvas: skia.Canvas, alpha: float = 1.0):
+        """Header and lyric block, optionally faded as one layer (an album hands the lyrics over between two songs)."""
+        if alpha < 1.0:
+            canvas.saveLayerAlpha(None, round(max(0.0, alpha) * 255))
         self._header(canvas)
+        e, st = self.engine, self.stage
         canvas.save()
         canvas.clipRect(st)
         canvas.saveLayer(st, None)
@@ -432,7 +456,8 @@ class Scene:
         canvas.drawRect(st, self._stage_fade_paint)
         canvas.restore()
         canvas.restore()
-        self._watermark(canvas)
+        if alpha < 1.0:
+            canvas.restore()
 
     def _scrim(self, canvas):
         """Velo suave tras el bloque de letra (solo con video propio): más oscuro al centro, se desvanece hacia los bordes."""
@@ -473,7 +498,14 @@ class Scene:
             worst = max(worst, L.act * min(1.0, max(0.0, v)) * min(1.0, max(0.0, hx)))
         return worst
 
-    def _watermark(self, canvas):
+    def watermark_dodge(self) -> float:
+        """0..1 overlap of the sung line with the watermark right now (0 without a watermark)."""
+        sz = WM_SIZE * self.h
+        box = self._watermark_box(sz)
+        return 0.0 if box is None else self._wm_dodge(box, sz)
+
+    def _watermark(self, canvas, dodge: float | None = None):
+        """`dodge` overrides the measured 0..1 overlap with the sung line (an album blends it across two songs)."""
         if self.loop is not None and not self.loop_watermark:
             return
         sz = WM_SIZE * self.h
@@ -481,7 +513,7 @@ class Scene:
         if box is None:
             return
         fade = 1.0 if self.clip_start_ms is None else (self.engine.t * 1000 - self.clip_start_ms) / WM_FADE_MS
-        alpha = self.style.wm_alpha * min(1.0, max(0.0, fade)) * (1 - WM_DODGE * self._wm_dodge(box, sz))
+        alpha = self.style.wm_alpha * min(1.0, max(0.0, fade)) * (1 - WM_DODGE * (self._wm_dodge(box, sz) if dodge is None else dodge))
         if self.loop is not None:
             alpha = self.style.wm_alpha
         if alpha < 0.003:
