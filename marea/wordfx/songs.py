@@ -36,6 +36,7 @@ class Override:
     categories: tuple[str, ...] = ()
     vector: dict = field(default_factory=dict)  # eje -> valor; reemplaza el eje del vector final
     intensity: float = 1.0  # multiplica la intensidad global de esa palabra
+    kinetic: str = ""  # kinetic preset id for the word, line (`line` without `word`) or every occurrence of `lemma`; "none" turns it off
 
 
 def path_for(track_id: str) -> Path:
@@ -53,8 +54,12 @@ def parse(raw: dict) -> list[Override]:
         if not isinstance(d, dict):
             raise SongError(f"{where}: debe ser un objeto.")
         line, word, lemma = d.get("line"), d.get("word"), normalize(str(d.get("lemma", "")))
-        if not lemma and (not isinstance(line, int) or not isinstance(word, int) or line < 0 or word < 0):
-            raise SongError(f"{where}: usa `line` y `word` (enteros desde 0) o `lemma`.")
+        kin = d.get("kinetic", "")
+        if not isinstance(kin, str) or len(kin) > 80:
+            raise SongError(f"{where}: `kinetic` must be a preset id (text).")
+        whole_line = not lemma and word is None and bool(kin) and isinstance(line, int) and not isinstance(line, bool) and line >= 0
+        if not lemma and not whole_line and (not isinstance(line, int) or not isinstance(word, int) or line < 0 or word < 0):
+            raise SongError(f"{where}: usa `line` y `word` (enteros desde 0) o `lemma`; `line` solo vale con `kinetic`.")
         cats = d.get("categories", [])
         if not isinstance(cats, list) or not all(isinstance(c, str) for c in cats):
             raise SongError(f"{where}: `categories` debe ser una lista de textos.")
@@ -65,7 +70,7 @@ def parse(raw: dict) -> list[Override]:
         if isinstance(inten, bool) or not isinstance(inten, (int, float)) or not 0 <= inten <= 3:
             raise SongError(f"{where}: `intensity` debe ser un número entre 0 y 3.")
         out.append(Override(line if not lemma else None, word if not lemma else None, lemma, bool(d.get("disable", False)),
-                            tuple(cats), dict(vec), float(inten)))
+                            tuple(cats), dict(vec), float(inten), kin))
     return out
 
 
@@ -122,6 +127,8 @@ def apply(matches: dict[tuple[int, int], Match], lyrics: Lyrics, lib: Library, o
     (verso+palabra) ganan a las de `lemma`, y dentro del mismo tipo gana la última del archivo."""
     out, vec, mult = dict(matches), {}, {}
     for o in sorted(overrides, key=lambda o: o.lemma == ""):  # estable: primero las de lemma
+        if o.word is None and not o.lemma:
+            continue  # whole-line kinetic override: nothing to change in the matches
         keys = [k for k, m in out.items() if m.lemma == o.lemma] if o.lemma else [(o.line, o.word)]
         for key in keys:
             if o.disable:
@@ -143,3 +150,20 @@ def apply(matches: dict[tuple[int, int], Match], lyrics: Lyrics, lib: Library, o
             if o.intensity != 1.0:
                 mult[key] = o.intensity
     return out, vec, mult
+
+
+def kinetic_map(overrides: list[Override], lyrics: Lyrics, matches: dict[tuple[int, int], Match]) -> dict[tuple[int, int], str]:
+    """Explicit kinetic assignments by (line, word) -> preset id or "none". A word override beats a line one, which beats a lemma one;
+    within the same kind the last entry of the file wins. Lemma overrides reach the words that matched that lemma."""
+    out: dict[tuple[int, int], str] = {}
+    rank = lambda o: 0 if o.lemma else 1 if o.word is None else 2  # noqa: E731
+    for o in sorted((o for o in overrides if o.kinetic), key=rank):  # stable: file order inside a kind
+        if o.lemma:
+            keys = [k for k, m in matches.items() if m.lemma == o.lemma]
+        elif o.word is None:
+            keys = [(o.line, i) for i in range(len(word_groups(lyrics.lines[o.line].syllables)))] if o.line < len(lyrics.lines) else []
+        else:
+            keys = [(o.line, o.word)]
+        for k in keys:
+            out[k] = o.kinetic
+    return out

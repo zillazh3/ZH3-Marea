@@ -125,8 +125,10 @@ class Store:
         return [*BUILTIN, *self.presets.values()]
 
     def preset_for_category(self, category: str) -> Preset | None:
-        pid = self.assignments.get(category) or DEFAULT_ASSIGNMENTS.get(category)
-        return self.get(pid) if pid else None
+        for pid in (self.assignments.get(category), DEFAULT_ASSIGNMENTS.get(category)):  # a dangling assignment falls back to the default
+            if pid and (p := self.get(pid)) is not None:
+                return p
+        return None
 
     def _room(self):
         if len(self.presets) >= MAX_PRESETS:

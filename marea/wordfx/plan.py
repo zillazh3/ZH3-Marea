@@ -12,7 +12,7 @@ from marea.model.lyrics import Line, Lyrics
 from marea.wordfx import config, library, rules as rules_mod, songs
 from marea.wordfx.bleed import handoff_overlap_s, line_bleed_donors
 from marea.wordfx.composer import blend_categories, compose, compose_ambient
-from marea.wordfx.fxtypes import RGB, FxWord
+from marea.wordfx.fxtypes import RGB, FxWord, KineticWord
 from marea.wordfx.lexicon import normalize
 from marea.wordfx.matcher import Match, _match_line, _phrase_buckets, match_lyrics, phrase_table, word_groups
 from marea.wordfx.momentum import MomentumCurve, build_momentum
@@ -32,6 +32,7 @@ class FxPlan:
     bg_words: dict[tuple[int, int], FxWord] = field(default_factory=dict)
     momentum: MomentumCurve | None = None
     audio_offset_ms: float = 0.0
+    kinetic: dict[tuple[int, int], KineticWord] = field(default_factory=dict)  # (line, word) -> kinetic motion; empty = engine off
 
     def get(self, line: int, word: int) -> FxWord | None:
         return self.words.get((line, word))
@@ -81,18 +82,19 @@ def build_plan(lyrics: Lyrics, lib: library.Library | None = None, intensity: fl
                profile=None, audio_stats=None, adapt_bg: bool = True,
                rules: rules_mod.Rules | None = None,
                matches: dict[tuple[int, int], Match] | None = None,
-               audio_offset_ms: float = 0.0) -> FxPlan:
+               audio_offset_ms: float = 0.0, kinetic_store=None) -> FxPlan:
     """analysis: `marea.model.cinematic.AudioAnalysis` del audio local (RMS y pulso) o None.
     profile: `marea.wordfx.profile.SongProfile` (ánimo de la canción: línea base por tramo del arco y raw_vocals) o None.
     audio_stats: `fxtypes.AudioStats` (aporta la curva de tensión vocal) o None.
     overrides: de la canción; None = leer `songs/<pista>.json` (así un archivo editado entra en el siguiente armado).
-    rules / matches: caches opcionales para evitar reparsear `rules.json` o rehacer `match_lyrics` al mover sliders."""
+    rules / matches: caches opcionales para evitar reparsear `rules.json` o rehacer `match_lyrics` al mover sliders.
+    kinetic_store: `marea.kinetic.presets.Store` that assigns kinetic presets to words; None = kinetic engine off (`plan.kinetic == {}`)."""
     lib = lib or library.load()
     rls = rules if rules is not None else rules_mod.load()
     track = track_key(lyrics, track_id)
     raw_matches = matches if matches is not None else match_lyrics(lyrics, lib, rules=rls)
-    matches, vec_over, mult = songs.apply(raw_matches, lyrics, lib,
-                                          songs.load(track) if overrides is None else overrides)
+    song_overrides = songs.load(track) if overrides is None else overrides
+    matches, vec_over, mult = songs.apply(raw_matches, lyrics, lib, song_overrides)
     has_bg = any(line.bg for line in lyrics.lines)
     ptable = phrase_table(lib, rls) if has_bg else None
     pbuckets = _phrase_buckets(ptable) if ptable is not None else None
@@ -218,9 +220,14 @@ def build_plan(lyrics: Lyrics, lib: library.Library | None = None, intensity: fl
     if analysis is not None and len(analysis.rms):
         rms, rate = np.asarray(analysis.rms, dtype=np.float32), float(analysis.rate)
     strain = getattr(audio_stats, "strain_curve", None)
+    kinetic = {}
+    if kinetic_store is not None:
+        from marea.wordfx import kinetic_plan  # lazy: only needed when the kinetic engine is on
+        kinetic = kinetic_plan.resolve(lyrics, words, kinetic_store, song_overrides, matches, track=track,
+                                       line_keys=[_line_key(l.text) for l in lyrics.lines], intensity=intensity, mult=mult)
     return FxPlan(
         words, intensity, rms, rate or 100.0, strain,
         float(getattr(audio_stats, "strain_rate", 50.0)), adapt_bg,
         ambient=ambient, bg_words=bg_words, momentum=momentum,
-        audio_offset_ms=audio_offset_ms,
+        audio_offset_ms=audio_offset_ms, kinetic=kinetic,
     )

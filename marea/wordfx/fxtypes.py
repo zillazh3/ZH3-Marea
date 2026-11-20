@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from marea.kinetic.params import KineticParams
 from marea.wordfx.matcher import Match
 
 RGB = tuple[int, int, int]
@@ -120,6 +121,14 @@ class CarrierWord:
 class FxWord:
     match: Match
     params: FxParams
+
+
+@dataclass(frozen=True, slots=True)
+class KineticWord:
+    """Kinetic motion assigned to one word: already resolved (preset, song overrides and FX intensity applied), so the render never decides."""
+    params: KineticParams
+    preset_id: str
+    line_seed: int  # composer.seed_for(track, normalised line text, 0): a chorus that comes back moves the same way
 
 
 @dataclass

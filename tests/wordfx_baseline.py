@@ -18,9 +18,10 @@ TIMES_MS = (5000, 9500, 10300, 10900, 11500, 12500, 13300, 14300, 19200, 19800, 
 REDUCED_MS = (10900, 12500, 35400)
 
 
-def make_plan(**kw):
-    """Plan from the bundled library and rules only (never the user's copies), no song overrides."""
-    return build_plan(exact_lyrics(), library.load(library.BUNDLED), track_id="baseline", overrides=[], rules=rules.load(rules.BUNDLED), **kw)
+def make_plan(overrides=None, **kw):
+    """Plan from the bundled library and rules only (never the user's copies); `overrides` are the song's (none by default)."""
+    return build_plan(exact_lyrics(), library.load(library.BUNDLED), track_id="baseline", overrides=overrides or [],
+                      rules=rules.load(rules.BUNDLED), **kw)
 
 
 def frame_hash(plan, t_ms: int, reduce: bool = False) -> str:
