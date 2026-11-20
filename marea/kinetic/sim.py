@@ -295,8 +295,9 @@ class LineSim:
         while self.tick < n:
             self._step()
 
-    def state_at(self, t_s: float) -> Frame:
-        """Transforms of every glyph at absolute song time `t_s` (seconds). Same inputs, same output, whatever was sampled before."""
+    def state_at(self, t_s: float, trails: bool = True) -> Frame:
+        """Transforms of every glyph at absolute song time `t_s` (seconds). Same inputs, same output, whatever was sampled before.
+        `trails=False` skips the trail and ghost records (a renderer that will not draw them); the transforms are unchanged."""
         u = min(max(0.0, (t_s - self.origin) / DT), float(self.max_tick))
         n = int(u)
         frac = u - n
@@ -309,7 +310,7 @@ class LineSim:
         np.subtract(self._b1, self._b0, out=self._mixed)
         self._mixed *= frac
         self._mixed += self._b0
-        self._present(min(t_s, self.origin + self.horizon), n)
+        self._present(min(t_s, self.origin + self.horizon), n, trails)
         return self.frame
 
     # ---- presentation ---------------------------------------------------------------------------------------------------------
@@ -321,7 +322,7 @@ class LineSim:
         rd = np.clip((t_s - self.we) / P.release_s, 0.0, 1.0)
         rd = rd * rd * (3.0 - 2.0 * rd)
         act = ru * (1.0 - rd)
-        return (1.0 - (1.0 - P.active_gain) * act)[self.wi], act[self.wi]
+        return (1.0 - (1.0 - P.active_gain) * act)[..., self.wi], act[..., self.wi]  # t_s may be (m, 1): m instants at once
 
     def _pose(self, x, y, r, sc, q, t_s):
         env, act = self.env(t_s)
@@ -332,7 +333,7 @@ class LineSim:
         s_eff, q_eff = 1.0 + (sc - 1.0) * env, q * env
         return self.hx + dx * k, self.hy + dy * k, rot, s_eff * (1.0 - 0.45 * q_eff), s_eff * (1.0 + q_eff), env
 
-    def _present(self, t_s: float, n: int):
+    def _present(self, t_s: float, n: int, trails: bool = True):
         F, M = self.frame, self._mixed
         x, y, rot, sx, sy, env = self._pose(M[X], M[Y], M[R], M[SC], M[Q], t_s)
         F.x[:], F.y[:], F.rotation[:], F.scale_x[:], F.scale_y[:] = x, y, rot, sx, sy
@@ -346,19 +347,21 @@ class LineSim:
             F.x[bad], F.y[bad], F.rotation[bad], F.scale_x[bad], F.scale_y[bad], F.alpha[bad] = self.hx[bad], self.hy[bad], 0.0, 1.0, 1.0, 1.0
         # trails: past tick states, each presented at its own time
         F.n_trail = 0
-        if self.want_trail:
-            order = np.argsort(self.trail_tick)
-            keep = [s for s in order if 0 <= self.trail_tick[s] <= n][-TRAIL_LEN:]
-            for j, s in enumerate(keep):
-                tr = self.trail[s]
-                px, py, pr, psx, psy, _ = self._pose(tr[0], tr[1], tr[2], tr[3], tr[4], self.origin + self.trail_tick[s] * DT)
-                F.trail[j, 0], F.trail[j, 1], F.trail[j, 2], F.trail[j, 3], F.trail[j, 4] = px, py, pr, psx, psy
-                F.trail_alpha[j] = (j + 1) / len(keep)
-            F.n_trail = len(keep)
+        if self.want_trail and trails:
+            valid = np.flatnonzero((self.trail_tick >= 0) & (self.trail_tick <= n))
+            order = valid[np.argsort(self.trail_tick[valid])][-TRAIL_LEN:]
+            m = len(order)
+            if m:  # every kept pose presented at its own instant, in one vectorised call
+                tr = self.trail[order]
+                px, py, pr, psx, psy, _ = self._pose(tr[:, 0], tr[:, 1], tr[:, 2], tr[:, 3], tr[:, 4],
+                                                     (self.origin + self.trail_tick[order] * DT)[:, None])
+                F.trail[:m, 0], F.trail[:m, 1], F.trail[:m, 2], F.trail[:m, 3], F.trail[:m, 4] = px, py, pr, psx, psy
+                F.trail_alpha[:m] = (np.arange(m) + 1) / m
+            F.n_trail = m
         # echo ghosts: closed form from their spawn record
         F.n_ghost = 0
         G = self.G
-        for s in range(min(self.gn, MAX_GHOSTS)):
+        for s in range(min(self.gn, MAX_GHOSTS) if trails else 0):
             age = t_s - (self.origin + G[s, 1] * DT)
             alpha = G[s, 7] - G[s, 8] * age
             if age < 0.0 or alpha <= 0.0:

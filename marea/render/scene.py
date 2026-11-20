@@ -819,7 +819,7 @@ class Scene:
             if self._kin is None:
                 from marea.wordfx.kinetic_bridge import KineticLines
                 self._kin = KineticLines(self.fonts)
-            kin_views = self._kin.line_views(L, lay, rows, widths, size, t_now, self.engine.p.reduce)
+            kin_views = self._kin.line_views(L, lay, rows, widths, size, t_now, self.engine.p.reduce, L.act > 0.02)
         for ri, (row, rw) in enumerate(zip(rows, widths)):
             x0 = lay.width - lay.pad_r - rw if L.duet else lay.pad_l  # dueto: alineado a la derecha
             line_gap, extras, cap = 0.0, None, 0.0  # moment: the letters of the sung line open gently (a held word a bit more); the row spreads about its centre, never past its free margin

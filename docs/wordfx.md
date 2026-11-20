@@ -223,3 +223,22 @@ the preview and never appears in an export.
 - Phrases attach to their last word, and the audio offset is not applied to the energy and strain curves.
 - A phrase applies its effect to its last word only.
 - Negation and guards look at neighboring words, not at a real part-of-speech tagger.
+
+## Kinetic typography (experimental, Phase 2 of Oleaje)
+
+A second switch, **Settings → Experimental features → Kinetic typography** (`experimental/kinetic`, off by default, needs the word effects above),
+makes words move letter by letter: they scatter and rebuild, fall, stretch, float, pulse. WordFX decides *what* (the word's category picks a
+preset, see `DEFAULT_ASSIGNMENTS` in `marea/kinetic/presets.py`); the engine in `marea/kinetic/` decides *how* each letter moves.
+
+- Events come from the sung timing (`lineEnter`, `wordEnter`, `wordActive`, `wordExit`, `lineExit`), never from a simulated tempo. Strong motion
+  lives in the enter and exit; a sung word is back on its letters' anchors `settle_s` (0.12 s) after `wordActive`.
+- Deterministic and seekable: every output is a pure function of (seed, lyric timing, t). The seed is `seed_for(track, normalised line text, 0)`,
+  so a chorus that comes back moves the same way. Preview and export sample the same simulation.
+- Per-song control in `songs/<track id>.json`: `{"line": 3, "kinetic": "heartbeat"}` moves every word of line 3,
+  `{"line": 3, "word": 2, "kinetic": "falling-apart"}` one word, `{"lemma": "mar", "kinetic": "none"}` switches a word off. A word entry beats a
+  line entry, which beats a lemma entry, which beats the category preset.
+- Not applied to background vocals, loop mode (Corriente) or the Album scene. `kinetic` off (or no entry) leaves the frames pixel-identical:
+  `tests/test_kinetic_render.py` checks them against `tests/fixtures/wordfx_frames.json` (`python tools/gen_kinetic_baseline.py`).
+- Cost: `tools/bench_render.py --wordfx --kinetic` (category defaults) costs about 20 % of the render-only fps at the demo's densest stretch.
+  Putting a preset on *every* word of long lines (`tools/bench_kinetic_line.py`) costs much more, mostly because each of those words goes through
+  the per-letter FX path; trails are drawn only on the sung line, with half the poses of the prototype.

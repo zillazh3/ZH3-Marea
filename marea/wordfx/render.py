@@ -192,8 +192,8 @@ def _kin_pose(st: LetterState, dx: float, dy: float, rot: float, sx: float, sy: 
     scale sqrt(sx*sy) plus the area-preserving stretch sqrt(sy/sx), so `_enter` reproduces it exactly."""
     s = math.sqrt(sx * sy) if sx > 0.0 and sy > 0.0 else 0.0
     q = math.sqrt(sy / sx) if sx > 1e-6 and sy > 0.0 else 1.0
-    return replace(st, dx=st.dx + dx, dy=st.dy + dy, rot_deg=st.rot_deg + math.degrees(rot), scale=st.scale * s,
-                   stretch=(1.0 + st.stretch) * q - 1.0)
+    return LetterState(st.dx + dx, st.dy + dy, st.scale * s, st.rot_deg + math.degrees(rot), st.alpha, st.color, st.blur_em, st.glow,
+                       (1.0 + st.stretch) * q - 1.0)  # direct constructor: dataclasses.replace is 10x slower and this runs per letter per trail pose
 
 
 def _kin_states(states: list[LetterState], kin) -> list[LetterState]:
@@ -202,7 +202,8 @@ def _kin_states(states: list[LetterState], kin) -> list[LetterState]:
         p = _kin_pose(st, kin.dx[i], kin.dy[i], kin.rot[i], kin.sx[i], kin.sy[i])
         a = 0.0 if p.scale < 0.01 else min(1.0, max(0.0, st.alpha * kin.alpha[i]))
         f = kin.flash[i]
-        out.append(replace(p, alpha=a, color=lerp_rgb(st.color, (255, 255, 255), f * 0.7) if f > 0.03 else st.color))
+        out.append(LetterState(p.dx, p.dy, p.scale, p.rot_deg, a, lerp_rgb(st.color, (255, 255, 255), f * 0.7) if f > 0.03 else st.color,
+                               p.blur_em, p.glow, p.stretch))
     return out
 
 
@@ -244,10 +245,11 @@ def _draw_kin_extras(canvas, kin, base_states, states, blobs, xs, letters, base,
             sc.stroke.setStrokeWidth(1.4 * size / 120.0 / max(0.2, pose.scale))
             canvas.drawTextBlob(blobs[ghost_i], xs[ghost_i], base, sc.stroke)
             canvas.restore()
-    for tdx, tdy, tr, tsx, tsy, fade in kin.trail:
-        k = (0.22 if kin.echo else 0.13) * fade * wipe_alpha
+    for tdx, tdy, tr, tsx, tsy, fade, moving in kin.trail:
+        k = (0.40 if kin.echo else 0.24) * fade * wipe_alpha  # half as many poses as the prototype's, each about twice as strong
         for i in range(n):
-            copy(i, _kin_pose(base_states[i], tdx[i], tdy[i], tr[i], tsx[i], tsy[i]), k * states[i].alpha)
+            if moving[i]:
+                copy(i, _kin_pose(base_states[i], tdx[i], tdy[i], tr[i], tsx[i], tsy[i]), k * states[i].alpha)
     if kin.blur:
         for i in range(n):
             vx, vy = kin.vx[i], kin.vy[i]

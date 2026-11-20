@@ -5,6 +5,7 @@ unless --encoder none, render + piped encode. Used to prove that new features do
 
 Extra options for the GPU-offload work:
   --wordfx           render with a word-FX plan on the demo lyrics
+  --kinetic [PRESET] with --wordfx: kinetic motion. No value = each category's default preset; a preset id (e.g. falling-apart) = every line of the demo
   --normal-only      skip the cinematic background pass
   --profile          cProfile the render+encode loop and print the top 25 by cumulative time
   --dump DIR         decode a few frames of the encoded mp4 into DIR/<name>/frame_N.npy (compare with tools/compare_frames.py)
@@ -114,7 +115,7 @@ def p(values, q):
 
 
 def bench(ctx, size, seconds, fps, cinematic, encoder, tmp: Path, wordfx=False, profile=False, dump: Path | None = None,
-          raw: str = "yuv420p"):
+          raw: str = "yuv420p", kinetic: str | None = None):
     yuv = raw == "yuv420p" and ctx.yuv and ctx.yuv_fits(*size)
     cfg = None
     if cinematic:
@@ -126,7 +127,14 @@ def bench(ctx, size, seconds, fps, cinematic, encoder, tmp: Path, wordfx=False, 
         cfg.add_interval(START_MS - 2000.0, START_MS + seconds * 1000 + 2000.0, video_start_ms=0.0, video_end_ms=15000.0,
                          fade_in_ms=400.0, fade_out_ms=400.0)
     lyrics = exact_lyrics()
-    plan = build_plan(lyrics, library.load(library.BUNDLED), track_id="bench") if wordfx else None
+    plan = None
+    if wordfx:
+        kin = {}
+        if kinetic is not None:  # worst case: a preset on every line, so every word moves
+            from marea.kinetic.presets import Store
+            from marea.wordfx.songs import Override
+            kin = dict(kinetic_store=Store(), overrides=[Override(line=i, kinetic=kinetic) for i in range(len(lyrics.lines))] if kinetic != "default" else [])
+        plan = build_plan(lyrics, library.load(library.BUNDLED), track_id="bench", **kin)
     scene = Scene(lyrics, demo_cover(), size, style=Style(title="Marea de luz", artist="Demo"), gpu=ctx.gpu,
                   cinematic=cfg, async_video=False, wordfx=plan)
     frames = round(seconds * fps)
@@ -201,6 +209,7 @@ def main():
     ap.add_argument("--fps", type=int, default=60)
     ap.add_argument("--encoder", default="nvenc", help="nvenc | cpu | none (render only)")
     ap.add_argument("--wordfx", action="store_true")
+    ap.add_argument("--kinetic", nargs="?", const="default", help="with --wordfx: kinetic motion (see the module docstring)")
     ap.add_argument("--normal-only", action="store_true")
     ap.add_argument("--profile", action="store_true")
     ap.add_argument("--dump", type=Path)
@@ -212,12 +221,12 @@ def main():
     w, h = (int(v) for v in args.size.lower().split("x"))
     ctx = make_context(True)
     tmp = Path(tempfile.mkdtemp())
-    print(f"context: {'GPU' if ctx.gpu else 'CPU'}  size {w}x{h}@{args.fps}  {args.seconds:g} s  wordfx={args.wordfx}")
+    print(f"context: {'GPU' if ctx.gpu else 'CPU'}  size {w}x{h}@{args.fps}  {args.seconds:g} s  wordfx={args.wordfx} kinetic={args.kinetic}")
     try:
         for cinematic in (False,) if args.normal_only else (False, True):
             for enc in ("none", args.encoder) if args.encoder != "none" and not args.no_render_only else (args.encoder,):
                 dump = args.dump / (args.name or f"{w}x{h}_{enc}") if args.dump and not cinematic else None
-                runs = [bench(ctx, (w, h), args.seconds, args.fps, cinematic, enc, tmp, args.wordfx, args.profile, dump, args.raw)
+                runs = [bench(ctx, (w, h), args.seconds, args.fps, cinematic, enc, tmp, args.wordfx, args.profile, dump, args.raw, args.kinetic)
                         for _ in range(args.repeat)]
                 if args.repeat > 1:  # other apps (Parsec, Discord...) share the GPU/NVENC: judge by the median, check enc% on non-NVENC runs
                     med = {k: statistics.median(r[k] or 0 for r in runs) for k in runs[0]}
