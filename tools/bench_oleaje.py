@@ -1,7 +1,9 @@
-"""Cost of the Oleaje studio's own preview, per preset:  python tools/bench_oleaje.py [--gpu] [--source line|free] [--frames 240]
+"""Cost of the Oleaje studio's own preview, per preset:  python tools/bench_oleaje.py [--gpu] [--source line|free] [--frames 240] [--song PATH]
 
 Builds the studio page on the demo song, plays the longest sung line (`line`) or a 12-word Free text (`free`) through the same
 PreviewWidget the studio uses (glow and bloom on, simulation included) and prints median / p95 render ms per frame and the fps they imply.
+`--song PATH` (a .marea.json project or a .ttml file) uses your own song for the `line` source: the line with the most words is picked, which
+is the spec's case ("the longest line in the library"); run it on your longest song.
 CPU raster by default (what the studio uses); `--gpu` runs the preview on the GL context like the editor. 60 fps needs about 16 ms.
 Needs a desktop session for `--gpu`; set QT_QPA_PLATFORM=offscreen for the CPU run on a machine without one.
 """
@@ -32,6 +34,7 @@ def main():
     ap.add_argument("--gpu", action="store_true")
     ap.add_argument("--source", choices=("line", "free"), default="line")
     ap.add_argument("--frames", type=int, default=240)
+    ap.add_argument("--song", help="a .marea.json project or a .ttml file for the line source (default: the demo)")
     a = ap.parse_args()
     app = QApplication([])
     theme.load_fonts()
@@ -45,10 +48,19 @@ def main():
     win.load_demo()
     win._goto_page(win.page_oleaje)
     pg = win._oleaje
+    if a.song:
+        from marea.project import load_project_file, project_from_ttml
+        path = Path(a.song)
+        project = load_project_file(path)[0] if path.suffix == ".json" else project_from_ttml(path)
+        pg.get_project = lambda: project
+        pg.refresh_song()
     if a.source == "line":
-        lyrics = win.editor.project.lyrics
+        lyrics = (pg.get_project() or win.editor.project).lyrics
         best = max(range(pg.cmb_line.count()), key=lambda i: len(lyrics.lines[pg.cmb_line.itemData(i)].syllables))
         pg.cmb_line.setCurrentIndex(best)
+        line = lyrics.lines[pg.cmb_line.itemData(best)]
+        words = sum(s.word_end for s in line.syllables) + 1
+        print(f"song: {a.song or 'demo'} | longest line: {words} words, {len(line.text)} characters: {line.text[:70]!r}")
     else:
         pg.cmb_source.setCurrentIndex(1)
         pg.txt_free.setText(FREE)

@@ -252,4 +252,9 @@ mode: `Scene.kin_studio` (a `KinStudio`, never set by the editor or an export) s
 `grab`, `release`) and lets a running simulation be `retune`d in place while a preset switch glides (0.9 s, instant with reduced motion).
 Presets are saved in `app_data()/kinetic/presets.json` (`Store`, schema `marea.kinetic` v1, `MIGRATIONS`); the assignments of the open song go to
 its overrides file through `songs.save_kinetic`, which only replaces pure `kinetic` entries (hand-written overrides and the profile are kept) and
-never overwrites a file it cannot read. A category assigned to `"none"` never moves. `tools/bench_oleaje.py` measures the studio's own preview.
+never overwrites a file it cannot read. A category assigned to `"none"` never moves.
+
+- **Loop** (transport, on by default, saved as `oleaje/loop`): off, playback stops at the end of the range and Play restarts it.
+- `spacing` and `size` are in the preset schema but reserved: the lyric layout owns letter size and spacing, so the studio shows no slider for them.
+- `tools/bench_oleaje.py [--gpu] [--source line|free] [--song PATH]` measures the studio's own preview per preset; `--song` takes a `.marea.json` or a
+  `.ttml` and picks that song's line with the most words (run it on your longest song to check the 60 fps budget).

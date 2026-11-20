@@ -16,7 +16,7 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
   **Oleaje** studio (sidebar, only while the switch is on) previews a song line with its real timing or a live Free text playground (drag letters, cursor
   repels or attracts, anchors, reduced motion), edits a preset with only the sliders that matter for its behavior, saves, renames, duplicates, deletes,
   imports and exports presets (`app_data()/kinetic/presets.json`, schema `marea.kinetic` v1 with migrations) and assigns presets to categories and to
-  the song's lines and words. Not applied to background vocals, Albums or loop mode. Docs: README, LEEME and `docs/wordfx.md`; benchmarks
+  the song's lines and words, with a Loop switch on the transport. Not applied to background vocals, Albums or loop mode. Docs: README, LEEME and `docs/wordfx.md`; benchmarks
   `tools/bench_kinetic_line.py` and `tools/bench_oleaje.py`.
 
 - **Cinematic · Emotional moments:** a new lyric-driven layer that works on any background (cover, own video or memories). It scores every line

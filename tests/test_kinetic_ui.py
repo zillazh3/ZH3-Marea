@@ -63,3 +63,30 @@ def test_editing_the_presets_file_rebuilds_the_plan_and_a_broken_one_keeps_the_l
     (tmp_path / "kinetic.json").write_text("{broken", encoding="utf-8")
     e._wordfx_sync()
     assert e._fx_plan is good and msgs and msgs[0][0] == "error"
+
+
+def test_the_export_path_draws_the_kinetic_motion_deterministically(win):
+    """`render_frames` is what an export runs: the editor's job must carry the motion, twice the same bytes, calmer when reduced."""
+    from dataclasses import replace
+    from itertools import islice
+
+    import numpy as np
+
+    from marea.export.job import render_frames
+
+    e = win.editor
+    e.settings.setValue("experimental/wordfx", True)
+    e.settings.setValue("experimental/kinetic", True)
+    e._wordfx_sync()
+    job = e.build_job(start_ms=9000, end_ms=11000)
+    job = replace(job, size=(270, 480), fps=30, prefer_gpu=False, require_gpu=False)
+
+    def frame(j):  # the frame at 10.3 s: letters of the next words wait scattered, the sung one has just landed
+        return list(islice(render_frames(j), 40))[-1]
+
+    on = frame(job)
+    assert np.array_equal(on, frame(job))
+    off = frame(replace(job, wordfx=replace(job.wordfx, kinetic={})))
+    assert not np.array_equal(on, off)
+    calm = frame(replace(job, params=replace(job.params, reduce=True)))
+    assert not np.array_equal(calm, on) and not np.array_equal(calm, off)
