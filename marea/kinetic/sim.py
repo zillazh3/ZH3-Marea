@@ -137,7 +137,7 @@ class LineSim:
         self.ninv = np.where(cnt > 0, 1.0 / np.maximum(cnt, 1.0), 0.0)
         self.ml, self.mr = self.ml.astype(float), self.mr.astype(float)
         # seeds: counter based, no generator state
-        self.gseed = np.array([seed64(seed, g.word, g.i, k) for k, g in enumerate(glyphs)], dtype=np.uint64)
+        self.gseed = np.array([seed64(seed, g.word, g.i) for g in glyphs], dtype=np.uint64)  # not the glyph's place in this sim: a word looks the same wherever it is simulated
         self.seed01 = u01(mix(self.gseed))
         self.wseed = np.array([seed64(seed, w) for w, _, _ in spans], dtype=np.uint64)
         # bounds (per glyph: an anchor outside the margin is never pulled in)

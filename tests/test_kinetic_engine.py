@@ -15,15 +15,22 @@ EXTREME = dict(speed=2.5, intensity=1.5, elasticity=1.0, damping=0.0, gravity=1.
                imp_strength=1.5, recovery=1.0, drift=1.5, response=1.5, trails=True, blur=True)
 
 
-def make(behavior, seed=123, params=None, **kw):
-    glyphs, x = [], 2.0
+def _glyphs():
+    out, x = [], 2.0
     for w, word in enumerate(WORDS):
         for i, ch in enumerate(word):
-            glyphs.append(Glyph(ch, x, 5.0, 0.55, w, i))
+            out.append(Glyph(ch, x, 5.0, 0.55, w, i))
             x += 0.55
         x += 0.3
+    return out
+
+
+GLYPHS = _glyphs()
+
+
+def make(behavior, seed=123, params=None, **kw):
     p = KineticParams(behavior=behavior, **(params or {}))
-    return LineSim(glyphs, SPANS, p, seed, BOUNDS, line_start_s=9.5, line_end_s=13.5, **kw)
+    return LineSim(GLYPHS, SPANS, p, seed, BOUNDS, line_start_s=9.5, line_end_s=13.5, **kw)
 
 
 def snap(f):
@@ -37,6 +44,31 @@ def test_same_seed_same_output(behavior):
     for k in range(0, 500, 3):
         t = 8.5 + k / 60
         assert np.array_equal(snap(a.state_at(t)), snap(b.state_at(t)))
+
+
+@pytest.mark.parametrize("behavior", ["fragment", "float", "wave", "morph", "gravity"])
+def test_a_repeated_line_moves_the_same_wherever_it_is_simulated(behavior):
+    """A chorus that comes back (same seed, same relative timing, later in the song) gets identical offsets."""
+    a = make(behavior)
+    later = LineSim(a_glyphs := [Glyph(g.ch, g.x, g.y, g.w, g.word, g.i) for g in GLYPHS], [(w, b + 20.0, e + 20.0) for w, b, e in SPANS],
+                    KineticParams(behavior=behavior), 123, BOUNDS, line_start_s=29.5, line_end_s=33.5)
+    assert a_glyphs
+    for k in range(0, 600, 7):
+        t = 8.0 + (k + 0.3) / 120
+        fa, fb = a.state_at(t), later.state_at(t + 20.0)
+        assert np.allclose(snap(fa), snap(fb), atol=1e-7, rtol=0), (behavior, k)  # same up to rounding of the absolute time
+
+
+@pytest.mark.parametrize("behavior", ["fragment", "float", "wave"])
+def test_a_word_looks_the_same_alone_or_in_its_line(behavior):
+    full = make(behavior)
+    only = [g for g in GLYPHS if g.word == 1]
+    alone = LineSim(only, [SPANS[1]], KineticParams(behavior=behavior), 123, BOUNDS, line_start_s=9.5, line_end_s=13.5)
+    sel = full.wi == 1
+    for k in range(0, 600, 11):
+        t = 8.0 + k / 60
+        fa, fb = full.state_at(t), alone.state_at(t)
+        assert np.array_equal(fa.x[sel], fb.x) and np.array_equal(fa.rotation[sel], fb.rotation), (behavior, k)
 
 
 def test_other_seed_differs():
