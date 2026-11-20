@@ -42,6 +42,7 @@ float4 main(float2 p) {
 }
 """
 _yuv_effect: skia.RuntimeEffect | None = None
+_GL_TEXTURE_2D = 0x0DE1
 log = logging.getLogger("marea.accel")
 
 
@@ -105,11 +106,32 @@ class GpuContext:
         self._surface.create()
         self._gl = QOpenGLContext()
         self._gl.setFormat(fmt)
+        share = QOpenGLContext.globalShareContext()  # exists when the app set AA_ShareOpenGLContexts: the preview widget then sees our textures
+        if share is not None:
+            self._gl.setShareContext(share)
+        self.shared = share is not None
         if not (self._gl.create() and self._gl.makeCurrent(self._surface)):
             raise RuntimeError(t("errors.gpu.noContext"))
         self.ctx = skia.GrDirectContext.MakeGL()
         if self.ctx is None:
             raise RuntimeError(t("errors.gpu.skiaContext"))
+
+    def make_current(self):
+        """Skia must find ITS context current: the preview widget makes its own current while it paints, so every render calls this first."""
+        self._gl.makeCurrent(self._surface)
+
+    def texture_of(self, surface: skia.Surface) -> int | None:
+        """Name of the GL texture behind `surface`, for a widget whose context shares ours (the frame never goes through the CPU), or None."""
+        if not self.shared:
+            return None
+        self.make_current()
+        self.ctx.flushAndSubmit(skia.GrSyncCpu.kYes)  # the other context must see finished pixels
+        bt = surface.getBackendTexture(skia.Surface.BackendHandleAccess.kFlushRead_BackendHandleAccess)
+        info = skia.GrGLTextureInfo()
+        if not bt.isValid() or not bt.getGLTextureInfo(info) or info.fTarget != _GL_TEXTURE_2D:
+            return None
+        bt.glTextureParametersModified()  # the widget sets its own filtering on the texture
+        return int(info.fID)
 
     def make_surface(self, w: int, h: int) -> skia.Surface:
         return skia.Surface.MakeRenderTarget(self.ctx, skia.Budgeted.kNo, skia.ImageInfo.MakeN32Premul(w, h))
@@ -142,6 +164,7 @@ class GpuContext:
         return buf
 
     def close(self):
+        self.make_current()
         self._yuv_out.clear()
         self.ctx.releaseResourcesAndAbandonContext()
         self._gl.doneCurrent()

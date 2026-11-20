@@ -6,6 +6,7 @@ import os
 import sys
 import traceback
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 from marea import accel
@@ -63,6 +64,7 @@ def main() -> int:
                         format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("marea.accel").setLevel(logging.INFO)  # which render/encode path was chosen goes to marea.log
     set_app_id()  # antes de crear cualquier ventana
+    QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)  # the preview shows the render context's texture without a CPU copy
     app = QApplication(sys.argv)
     app.setApplicationName("ZH3 Marea")
     app.setApplicationVersion(VERSION)

@@ -103,3 +103,14 @@ The profile points at `word_letter_states` (106 letter states per frame, each fr
 - **Preview Eco** (Settings): while playing, the preview draws every other 60 Hz simulation step (30 fps on screen). The simulation and the audio sync still run at 60 Hz, so lyrics stay frame-accurate; paused and scrubbing still draw every step. From the measured stage times at 540x960 (sim 0.3 ms, draw 7.8 ms, read 2.4 ms) this should roughly halve the preview's CPU, from about 10.5 ms of every 16.7 ms to about 5.4 ms. That is an estimate from the benchmark's stage times, not a measurement of the widget.
 - The 700 ms presets "modified" poll now only runs while the Editor is visible. The 8 ms preview timer stays: a 16 ms timer makes the scroll stutter (see the comment on `TICK_MS`), and each idle wake-up costs microseconds. Minimizing the window already stops playback through `hideEvent`.
 - A preview-resolution toggle was not added: `draw` costs the same at 540x960 as at 1080x1920, so lowering the resolution would save little CPU. Eco saves more.
+
+### Preview from the GL texture
+
+Measured on the same machine (Ryzen 7 5700, RTX 5060) with the real window (1400x1000, preview 644x710, 540x960 proxy, demo project, 8 s of playback after 1.5 s of warm-up, two runs each):
+
+| Display path | render + readback | paint | UI thread per frame |
+|---|---|---|---|
+| CPU copy (`read_rgba` + `QImage` + `QPainter.drawImage`; `MAREA_PREVIEW_GL=0`) | 4.6 ms | 0.75 ms | 5.3-5.4 ms |
+| GL texture (`GpuContext.texture_of` + `QOpenGLTextureBlitter`) | 3.9-4.2 ms | 0.41-0.43 ms | 4.3-4.5 ms |
+
+About 0.9 ms (17-20 %) less UI-thread time per frame: the 2.4 ms readback is replaced by a `glFinish`-style sync of the shared texture, and the scaling happens on the GPU. The render itself (about 4 ms, Python-side drawing) is unchanged, so this is a smaller win than the readback alone suggested. Measured with `tools/bench_preview.py` (timing around `PreviewWidget._render` and the paint functions), not with the F3 overlay.

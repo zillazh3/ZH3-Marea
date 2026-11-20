@@ -40,6 +40,13 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
   (Pleamar bolder, Niebla calmer, Abisal deeper) and a GPU parity test runs when the machine has OpenGL 3.3. **More musical:** two new scoring signals (a line that
   breaks a silence, a line before a build-up) and the glow now breathes with the song's loudness without the word-effects plan, also in Albums.
 
+### Changed
+
+- **Preview from the GPU texture:** on a machine with OpenGL the preview shows the render context's texture directly (a GL view that blits it, with the
+  rounded corners, F3 overlay and moments timeline drawn over it) instead of copying every frame to the CPU and painting a `QImage`. Measured UI-thread
+  time per frame while playing: 5.3 ms -> 4.3-4.5 ms (see `docs/perf-baseline.md`). If the GL view cannot start the preview falls back to the old path
+  by itself; `MAREA_PREVIEW_GL=0` forces that path. Exports are untouched.
+
 ## [0.2.3] - 2026-11-19
 
 ### Added

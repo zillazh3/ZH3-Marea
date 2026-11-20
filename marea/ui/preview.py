@@ -1,9 +1,13 @@
 """Preview en vivo (9:16, 16:9 o 1:1): mismo Scene y mismo motor que el export, a paso fijo de 1/60 s y resolución reducida."""
+import os
 from dataclasses import replace
 from time import perf_counter
 
 from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QFontDatabase, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
+from PySide6.QtGui import (QBrush, QColor, QFontDatabase, QImage, QKeySequence, QMatrix4x4, QPainter, QPainterPath, QPen, QPixmap,
+                           QShortcut, QSurfaceFormat)
+from PySide6.QtOpenGL import QOpenGLTextureBlitter
+from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QWidget
 
 from marea.audio.loop import loop_local
@@ -23,6 +27,8 @@ SETTLE_MS = 1500  # tras un cambio estando en pausa se sigue dibujando hasta que
 SCRUB_PREROLL_MS = 500  # while dragging a seek bar: short warmup (the full 3 s one cost ~60 ms per step); release does the full one
 TICK_MS = 8  # el paso real lo marca el reloj; con 16 ms y DT=16.67 ms el temporizador se salta pasos y el scroll avanza a tirones
 SLOW_MS = 20  # a UI-thread block longer than one ~21 ms audio buffer can starve the Python audio callback (GIL)
+_GL_TEXTURE_2D, _GL_TEXTURE_MIN_FILTER, _GL_TEXTURE_MAG_FILTER, _GL_TEXTURE_WRAP_S, _GL_TEXTURE_WRAP_T = 0x0DE1, 0x2801, 0x2800, 0x2802, 0x2803
+_GL_LINEAR, _GL_CLAMP_TO_EDGE, _GL_BLEND, _GL_ONE, _GL_ONE_MINUS_SRC_ALPHA = 0x2601, 0x812F, 0x0BE2, 1, 0x0303
 TIER_COLORS = {"soft": (120, 165, 225), "medium": (240, 182, 72), "peak": (240, 96, 164)}  # moments timeline overlay
 
 
@@ -51,6 +57,36 @@ def _checkerboard() -> QPixmap:
     return _CHECKER
 
 
+class _GLView(QOpenGLWidget):
+    """Child of the preview that shows the frame straight from skia's GL texture (the render context is shared with this one): no readback,
+    no QImage, and the scaling is a GPU blit. The owner decides what goes where (`PreviewWidget._paint_gl`)."""
+
+    def __init__(self, owner: "PreviewWidget"):
+        super().__init__(owner)
+        fmt = QSurfaceFormat(QSurfaceFormat.defaultFormat())
+        fmt.setSamples(4)  # smooth rounded corners
+        self.setFormat(fmt)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.owner, self.blitter, self.broken = owner, None, False
+
+    def initializeGL(self):
+        self.blitter = QOpenGLTextureBlitter()
+        if not self.blitter.create():
+            self.blitter, self.broken = None, True
+            return
+        self.context().aboutToBeDestroyed.connect(self._drop_blitter)
+
+    def _drop_blitter(self):
+        if self.blitter is not None:
+            self.makeCurrent()
+            self.blitter.destroy()
+            self.blitter = None
+            self.doneCurrent()
+
+    def paintGL(self):
+        self.owner._paint_gl(self)
+
+
 class PreviewWidget(QWidget):
     position = Signal(float, float)  # ms dentro del rango, duración del rango (ms)
     playing_changed = Signal(bool)
@@ -73,6 +109,7 @@ class PreviewWidget(QWidget):
         self._seam_only = False
         self._loop_cursor = 0
         self.ctx, self.scene, self._surface = None, None, None
+        self._view, self._gl_on, self._tex = None, False, None  # GL view of the frame (see _GLView); off = the QImage path
         self._accel_mode, self._eco_phase = None, 0
         self._project, self._style, self._params = None, Style(), Params()
         self._range = (0.0, 1.0)
@@ -243,6 +280,8 @@ class PreviewWidget(QWidget):
         if not self._project:
             return
         offset = offset_ms if offset_ms is not None else (self.scene.engine.t * 1000 - self._range[0] if self.scene else 0.0)
+        if self.ctx is not None and self.ctx.gpu:
+            self.ctx.make_current()  # closing the old scene frees GPU resources of the render context
         if self.scene is not None:
             self.scene.close()
         mode = accel.current
@@ -256,13 +295,35 @@ class PreviewWidget(QWidget):
             except RuntimeError as e:  # «GPU» without OpenGL: the preview still works (the export is the one that reports it)
                 accel.log.warning("preview: GPU required but unavailable (%s); using the CPU", e)
                 self.ctx = make_context(False)
+        self._use_gl_view(getattr(self.ctx, "shared", False) and os.environ.get("MAREA_PREVIEW_GL") != "0")  # =0: always copy through the CPU
+        if self.ctx.gpu:
+            self.ctx.make_current()
         size = proxy_size(self._canvas, self.ctx.gpu)
         if self._scene_factory is not None:
             self.scene = self._scene_factory(self.ctx, size, self._async_video, self._video_frame_ready.emit)
         else:
             self.scene = self._single_song_scene(size)
-        self._surface = self.ctx.make_surface(*size)
+        self._surface, self._tex = self.ctx.make_surface(*size), None
         self.seek(offset)
+
+    def _use_gl_view(self, on: bool):
+        """Show the frame through the GL view (needs a render context that shares its textures) or through a QImage."""
+        if on and self._view is None:
+            self._view = _GLView(self)
+            self._view.setGeometry(self.rect())
+        if self._view is not None:
+            self._view.setVisible(on)
+        self._gl_on, self._tex = on, None
+
+    def update(self, *args):
+        super().update(*args)
+        if self._gl_on:
+            self._view.update()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if self._view is not None:
+            self._view.setGeometry(self.rect())
 
     def _single_song_scene(self, size) -> Scene:
         return Scene(
@@ -519,12 +580,20 @@ class PreviewWidget(QWidget):
         self.scene.clip_start_ms = self._range[0]
         if self._loop is not None:
             self.scene.loop_watermark = self._loop_target not in ALPHA_TARGETS or self._loop_watermark
+        if self.ctx.gpu:
+            self.ctx.make_current()  # the GL view makes its own context current while it paints
         self.scene.render(canvas)
-        self._frame = self.ctx.read_rgba(self._surface)
+        if self._gl_on:
+            self._tex = self.ctx.texture_of(self._surface) if not self._view.broken else None
+            if self._tex is None:  # no shared texture after all: the QImage path takes over for good
+                accel.log.warning("preview: the GL view is unavailable; copying frames through the CPU")
+                self._use_gl_view(False)
+        if not self._gl_on:
+            self._frame = self.ctx.read_rgba(self._surface)
+            h, w = self._frame.shape[:2]
+            self._image = QImage(self._frame.data, w, h, w * 4, QImage.Format_RGBA8888)
         self._frame_ms = (perf_counter() - t0) * 1000
         self._frame_avg += (self._frame_ms - self._frame_avg) * 0.1
-        h, w = self._frame.shape[:2]
-        self._image = QImage(self._frame.data, w, h, w * 4, QImage.Format_RGBA8888)
         self.update()
 
     def hideEvent(self, e):
@@ -540,6 +609,13 @@ class PreviewWidget(QWidget):
         self._timer.stop()
         self.playing = False
         self._audio.close()
+        self._gl_on = False
+        if self._view is not None:
+            self._view.setParent(None)  # its GL resources go before the render context does
+            self._view.deleteLater()
+            self._view = None
+        if self.ctx is not None and self.ctx.gpu:
+            self.ctx.make_current()
         if self.scene is not None:
             self.scene.close()
             self.scene = None
@@ -549,14 +625,14 @@ class PreviewWidget(QWidget):
 
     # ---- pintura ----
     def paintEvent(self, e):
+        if self._gl_on:
+            return  # the GL view above paints everything (and nothing is drawn outside the frame)
         t0 = perf_counter()
         self._paint(e)
         self._note("paint", t0)
 
-    def _paint(self, e):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setRenderHint(QPainter.SmoothPixmapTransform)
+    def _box(self) -> tuple[QRectF, QPainterPath]:
+        """Where the frame goes (the canvas proportion, centred) and its rounded outline."""
         w, h = self.width(), self.height()
         cw, ch = self._canvas
         bw = min(w, h * cw / ch)
@@ -564,6 +640,55 @@ class PreviewWidget(QWidget):
         box = QRectF((w - bw) / 2, (h - bh) / 2, bw, bh)
         clip = QPainterPath()
         clip.addRoundedRect(box, theme.RADIUS["card"], theme.RADIUS["card"])
+        return box, clip
+
+    def _paint_gl(self, view: _GLView):
+        """The GL view's paint: transparent outside the frame, the frame blitted from skia's texture, rounded corners and the same overlays."""
+        p = QPainter(view)
+        p.setRenderHint(QPainter.Antialiasing)
+        box, clip = self._box()
+        p.setCompositionMode(QPainter.CompositionMode_Source)
+        p.fillRect(view.rect(), Qt.transparent)
+        p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+        if self._tex is None or view.blitter is None:
+            p.fillPath(clip, theme.qc(theme.current.surface))
+        else:
+            if self.scene is not None and self.scene.background.transparent:
+                p.fillRect(box, QBrush(_checkerboard()))
+            self._blit(view, p, box)
+            corners = QPainterPath()
+            corners.addRect(box)
+            p.setCompositionMode(QPainter.CompositionMode_Clear)
+            p.fillPath(corners.subtracted(clip), Qt.transparent)
+            p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+        p.setClipPath(clip)
+        self._paint_overlays(p, box)
+
+    def _blit(self, view: _GLView, p: QPainter, box: QRectF):
+        """Scale the skia texture into `box` with one textured quad (premultiplied alpha, bilinear)."""
+        f, dpr = view.context().functions(), view.devicePixelRatioF()
+        fb_h = round(view.height() * dpr)
+        p.beginNativePainting()
+        f.glBindTexture(_GL_TEXTURE_2D, self._tex)
+        for pname, value in ((_GL_TEXTURE_MIN_FILTER, _GL_LINEAR), (_GL_TEXTURE_MAG_FILTER, _GL_LINEAR),
+                             (_GL_TEXTURE_WRAP_S, _GL_CLAMP_TO_EDGE), (_GL_TEXTURE_WRAP_T, _GL_CLAMP_TO_EDGE)):
+            f.glTexParameteri(_GL_TEXTURE_2D, pname, value)
+        x, w = round(box.left() * dpr), round(box.width() * dpr)
+        h = round(box.height() * dpr)
+        f.glViewport(x, fb_h - round(box.top() * dpr) - h, w, h)  # GL origin is bottom-left
+        f.glEnable(_GL_BLEND)
+        f.glBlendFunc(_GL_ONE, _GL_ONE_MINUS_SRC_ALPHA)
+        view.blitter.bind()
+        view.blitter.blit(self._tex, QMatrix4x4(), QOpenGLTextureBlitter.Origin.OriginBottomLeft)  # identity: fills the viewport
+        view.blitter.release()
+        f.glViewport(0, 0, round(view.width() * dpr), fb_h)
+        p.endNativePainting()
+
+    def _paint(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        box, clip = self._box()
         p.setClipPath(clip)
         if self._image:
             if self.scene is not None and self.scene.background.transparent:
@@ -571,6 +696,9 @@ class PreviewWidget(QWidget):
             p.drawImage(box, self._image)
         else:
             p.fillRect(box, theme.qc(theme.current.surface))
+        self._paint_overlays(p, box)
+
+    def _paint_overlays(self, p: QPainter, box: QRectF):
         if self._mom_timeline and self._moments and self._scene_factory is None and self.scene is not None:
             self._paint_moments_timeline(p, box)
         if self._debug and self.scene:
@@ -656,7 +784,7 @@ class PreviewWidget(QWidget):
         return [f"t {e.t:8.3f} s   clip +{e.t * 1000 - self._range[0]:.0f} ms",
                 f"item {e.active}/{len(e.items) - 1} ({item.kind})   word {word}",
                 f"lag {lag}",
-                f"frame {self._frame_ms:5.1f} ms   avg {self._frame_avg:5.1f} ms",
+                f"frame {self._frame_ms:5.1f} ms   avg {self._frame_avg:5.1f} ms   display {'GL texture' if self._gl_on else 'CPU image'}",
                 f"ui max/s tick {u['tick']:4.1f}  warm {u['warmup']:4.1f}  paint {u['paint']:4.1f} ms   >{SLOW_MS}ms: {self._ui_slow}",
                 f"audio/s underrun {a['underruns']}  gap {a['max_gap_ms']:4.1f}  cb {a['max_cb_ms']:4.2f} ms"]
 
