@@ -1,5 +1,6 @@
 """Independent vocal performances, persistence, and review without heavy models."""
 import copy
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -166,7 +167,8 @@ def test_exported_layers_survive_existing_project_persistence():
     layers = [lead, performance('B', 'love', 500, 3500, bg=True, role='harmony', agent='person1', ref={'parent': 'L'}),
               performance('C', 'oh', 2500, 4000, bg=True, role='adlib', agent='person2', ref={'parent': 'L'})]
     lyrics = parse_ttml(export_ttml(A.Alignment(5000, layers)))
-    assert lyrics_from_dict(lyrics_to_dict(lyrics)) == lyrics
+    # the schema stores the canonical source tag ("" comes back as "unknown")
+    assert lyrics_from_dict(lyrics_to_dict(lyrics)) == replace(lyrics, provider_tag=lyrics.resolved_source_tag)
 
 
 def test_editing_a_background_envelope_adds_its_own_timing_without_moving_syllables():
