@@ -1018,7 +1018,7 @@ def test_silence_and_build_are_only_scored_when_the_audio_has_them():
     assert rich[4]["silence"] == pytest.approx(1.0) and rich[4]["build"] == pytest.approx(1.0)
     assert rich[0]["silence"] == 0.0 and rich[0]["build"] == 0.0  # present, but nothing special at this line
     assert scores[4] > base[4]  # a dramatic re-entry before a build-up outscores the same line without them
-    shifted = score_lines(ly, _rich_analysis(150_000, pause_before_line=start + 40.0, contrast_at=start + 40.0), -40.0, None, None, 150_000.0)
+    shifted = score_lines(ly, _rich_analysis(150_000, pause_before_line=start + 40.0, contrast_at=start + 40.0), 40.0, None, None, 150_000.0)
     assert shifted[4] == pytest.approx(scores[4])  # the audio offset moves the lookup, like the energy
 
 

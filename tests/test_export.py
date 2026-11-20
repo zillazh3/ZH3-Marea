@@ -207,7 +207,7 @@ def test_normal_completion_writes_every_frame_once_and_in_order_with_a_slow_writ
             pass
 
     monkeypatch.setattr(job_mod, "FfmpegWriter", SlowWriter)
-    monkeypatch.setattr(job_mod, "make_context", lambda prefer_gpu: Ctx())
+    monkeypatch.setattr(job_mod, "make_context", lambda prefer_gpu, require_gpu=False: Ctx())
     monkeypatch.setattr(job_mod, "render_frames", lambda j, ctx, yuv=False: (np.full((2, 2, 4), i, np.uint8) for i in range(j.frames)))
     j = job(tmp_path, frames=12)
     assert run_export(j) == j.out_path
