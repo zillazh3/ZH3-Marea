@@ -359,7 +359,8 @@
       "cinematic": "Cinemático",
       "hooks": "Anzuelo",
       "style": "Estilo",
-      "watermark": "Marca de agua"
+      "watermark": "Marca de agua",
+      "atmosphere": "Atmósfera"
     },
     "thisMachine": "Este equipo",
     "title": "Editor",
@@ -376,7 +377,9 @@
       "position": "Posición",
       "right": "Esquina inferior derecha",
       "text": "Texto"
-    }
+    },
+    "chroma_loop_hint": "El loop perfecto usa el modo Estándar. Apágalo para usar Chroma Kinetic.",
+    "chroma_fixed_aspect_hint": "Chroma Kinetic usa {aspect}. Cambia la relación de aspecto de Chroma en Ajustes para seguir el formato de exportación."
   },
   "errors": {
     "album": {
@@ -655,7 +658,22 @@
       "webm": "WebM VP9 con transparencia"
     },
     "targetTitle": "Archivo",
-    "transparentSwitched": "Fondo cambiado a «Transparente»: los formatos con canal alfa no llevan fondo."
+    "transparentSwitched": "Fondo cambiado a «Transparente»: los formatos con canal alfa no llevan fondo.",
+    "chromaColors": {
+      "title": "Colores de Chroma",
+      "background": "Fondo: {value}…",
+      "lyrics": "Letras: {value}…",
+      "accent": "Acento de letras: {value}…",
+      "auto": "Auto",
+      "artwork": "Usar colores de la portada",
+      "autoAccent": "Acento automático (portada)",
+      "invert": "Invertir entre frases",
+      "reset": "Restablecer colores",
+      "pick_background": "Elegir color de fondo",
+      "pick_lyrics": "Elegir color de letras",
+      "pick_accent": "Elegir color de acento de letras",
+      "note": "Se guarda con el proyecto. Los colores pueden ajustarse para mantener el contraste legible."
+    }
   },
   "exports": {
     "cancel": "Cancelar",
@@ -1263,7 +1281,13 @@
       "dark": "Oscuro",
       "label": "Tema",
       "light": "Claro"
-    }
+    },
+    "chroma_hint": "Chroma Kinetic convierte las letras en una composición animada a color. Sus ajustes se aplican a la vista previa y a la exportación.",
+    "chroma_animation": "Intensidad de animación",
+    "chroma_semantic": "Efectos semánticos",
+    "chroma_accent": "Acento de color del álbum",
+    "chroma_texture": "Textura de papel",
+    "chroma_reduced": "Movimiento reducido"
   },
   "style": {
     "bloom": "Bloom",
@@ -1372,5 +1396,80 @@
     },
     "profileSaveFailed": "No pude guardar el perfil: {error}",
     "syncError": "Efectos por palabra: {error} Se mantiene el plan anterior."
+  },
+  "lyrics_mode": {
+    "label": "Modo de letras",
+    "standard": "Estándar",
+    "chroma": "Chroma Kinetic (experimental)",
+    "aspect": "Relación de aspecto de Chroma",
+    "auto": "Auto (sigue la exportación)"
+  },
+  "atmosphere": {
+    "sky": "Firmamento semántico",
+    "enable": "Activar el firmamento semántico",
+    "detected": "Sentimiento detectado: {mood}",
+    "detectedNone": "Sentimiento detectado: aún sin analizar",
+    "mood": {
+      "label": "Sentimiento",
+      "auto": "Automático (detectado)",
+      "stellar": "Estelar",
+      "love": "Amor",
+      "fire": "Fuego",
+      "rain": "Lluvia",
+      "void": "Vacío",
+      "memory": "Recuerdo",
+      "freedom": "Libertad",
+      "euphoria": "Euforia"
+    },
+    "seed": "Semilla",
+    "seedAuto": "Auto (según la canción)",
+    "seedTip": "Misma semilla, mismo cielo. Auto da uno propio a cada canción.",
+    "randomize": "Al azar",
+    "density": "Densidad de estrellas",
+    "intensity": "Intensidad",
+    "links": "Unir las estrellas en constelaciones",
+    "starColor": "Color de estrellas: {value}…",
+    "fxColor": "Color de efectos: {value}…",
+    "auto": "Auto",
+    "autoColors": "Colores automáticos",
+    "pickStar": "Elige el color de las estrellas",
+    "pickFx": "Elige el color de los efectos",
+    "fxAuto": "Efectos elegidos por el sentimiento",
+    "fx": {
+      "sparkles": "Destellos",
+      "shooting": "Estrellas fugaces",
+      "embers": "Brasas",
+      "rain": "Lluvia",
+      "bokeh": "Luces suaves",
+      "aurora": "Aurora",
+      "orbits": "Órbitas",
+      "wind": "Viento",
+      "dust": "Polvo",
+      "pulse": "Latido"
+    },
+    "glitchTitle": "Glitch",
+    "glitchMode": "Glitch en la letra",
+    "glitch": {
+      "off": "Apagado",
+      "auto": "Auto (donde sube la intensidad)",
+      "custom": "Tramos propios"
+    },
+    "glitchHint": "Arrastra para mover o cambiar un tramo, doble clic para añadir uno, Supr para borrarlo. Ctrl+rueda hace zoom.",
+    "glitchEstimated": "Sin audio: la intensidad se estima con la letra.",
+    "glitchDetect": "Detectar",
+    "glitchAdd": "Añadir en el cursor",
+    "glitchClear": "Limpiar",
+    "glitchEditDetected": "Editar tramos detectados",
+    "spanStart": "Empieza",
+    "spanEnd": "Termina",
+    "spanAmount": "Fuerza del tramo",
+    "echoTitle": "Voces de fondo",
+    "echo": "Voces de fondo como eco gigante detrás de la letra",
+    "echoAmount": "Fuerza del eco",
+    "amount": "Cantidad",
+    "vhsTitle": "VHS",
+    "vhs": "Look VHS en el fondo",
+    "note": "Solo cambia el fondo: tu color de fondo nunca se reemplaza.",
+    "reset": "Restablecer atmósfera"
   }
 }

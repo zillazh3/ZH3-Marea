@@ -17,6 +17,7 @@ from marea.engine.curves import smoothstep
 from marea.engine.engine import Engine, Params
 from marea.engine.tuning import TUNING
 from marea.model.background import BackgroundConfig
+from marea.model.chroma import ChromaOptions
 from marea.model.cinematic import CinematicConfig
 from marea.model.moments import TUNING as MOMENT_TUNING, MomentPlan, MomentState
 from marea.render.background import Background
@@ -95,12 +96,15 @@ class Scene:
                  style: Style | None = None, gpu: bool = False, cinematic: CinematicConfig | None = None,
                  async_video: bool = False, on_video_frame=None, wordfx=None, wordfx_debug: bool = False,
                  background: BackgroundConfig | None = None, loop: "LoopSpec | None" = None,
-                 moments: MomentPlan | None = None):
+                 moments: MomentPlan | None = None, chroma: ChromaOptions | None = None):
         """gpu=True si el canvas es de una superficie GPU (`marea.render.gpu`); la portada debe estar en ese contexto.
         wordfx: `marea.wordfx.plan.FxPlan` (experimental) o None; wordfx_debug dibuja la superposición de depuración (solo preview).
         moments: `marea.model.moments.MomentPlan` (momentos cinemáticos de la letra) o None; se ignora en escenas de loop."""
         self.w, self.h = size
         self.loop = loop
+        self.chroma = chroma if loop is None else None
+        self._chroma_renderer = None
+        self._chroma_wordfx = None
         self.moments: MomentPlan | None = None
         self._mom_state = MomentState()
         self._mom_t: float | None = None  # song time `_mom_state` was sampled at (render_background and render_foreground share it)
@@ -125,6 +129,7 @@ class Scene:
         self._async_video = async_video
         self._on_video_frame = on_video_frame
         self.cinematic_bg: CinematicBackground | None = None
+        self._cinematic_config: CinematicConfig | None = None
         self.bgvideo: VideoBackground | None = None
         self.background = BackgroundConfig()
         self._scrim_paint: tuple[float, skia.Paint] | None = None
@@ -187,15 +192,39 @@ class Scene:
             self.engine = LoopEngine(lyrics, loop, self._measure, self.stage.height(), self.size, params)
         self.engine.align = prof.align
         self._by_line = {id(L.src): L for L in self.engine.items if not (L.is_gap or L.is_credit)}
-        if wordfx is not None:
+        if wordfx is not None and self.chroma is None:
             self.attach_wordfx(lyrics, wordfx)
         self._loop_snaps = {}  # fresh engine with its effects attached: snapshots of this run are exact
         self._layouts = {}
         self.clip_start_ms: float | None = None  # inicio del clip: la marca de agua entra con fundido desde ahí
         self._moment_geometry()
         self.set_moments(moments)
+        if chroma is not None:
+            self.set_chroma(chroma, wordfx)
         if loop is not None:
             self.seek_loop(0)
+
+    def set_chroma(self, options: ChromaOptions | None, wordfx=None):
+        """Swap lyric renderers without changing the engine clock."""
+        options = options if self.loop is None else None
+        wordfx = wordfx if options is not None else None
+        if (self.chroma == options and self._chroma_wordfx is wordfx
+                and (options is None or self._chroma_renderer is not None)):
+            return
+        mode_changed = (self.chroma is None) != (options is None)
+        renderer = None
+        if options is not None:
+            from marea.render.chroma import ChromaRenderer
+
+            renderer = ChromaRenderer(self._wfx_lyrics_ref(), (self.w, self.h), options, wordfx)
+        self.chroma, self._chroma_renderer, self._chroma_wordfx = options, renderer, wordfx
+        if mode_changed:
+            self.set_background(self.background)
+            self.set_cinematic(self._cinematic_config)
+
+    @property
+    def canvas_transparent(self) -> bool:
+        return self.chroma.transparent if self.chroma is not None else self.background.transparent
 
     def seek_loop(self, tick: int):
         """Seek an absolute 60 Hz loop tick, including the genuine continuation at L."""
@@ -233,7 +262,8 @@ class Scene:
 
     def set_cinematic(self, cinematic: CinematicConfig | None):
         self.invalidate_probe()
-        if cinematic is None:
+        self._cinematic_config = cinematic
+        if cinematic is None or self.chroma is not None:
             if self.cinematic_bg is not None:
                 self.cinematic_bg.close()
                 self.cinematic_bg = None
@@ -294,7 +324,7 @@ class Scene:
         """Fondo del clip: portada, video propio o transparente (solo cambia el dibujo; no reinicia el motor)."""
         self.invalidate_probe()
         self.background = cfg = (cfg or BackgroundConfig()).clamped()
-        if cfg.source != "video":
+        if cfg.source != "video" or self.chroma is not None:
             if self.bgvideo is not None:
                 self.bgvideo.close()
                 self.bgvideo = None
@@ -498,6 +528,11 @@ class Scene:
         )
 
     def render(self, canvas: skia.Canvas):
+        if self._chroma_renderer is not None:
+            self._chroma_renderer.draw(canvas, self.engine.t)
+            if self.chroma.watermark:
+                self._watermark(canvas, dodge=0.0, rgb=self._chroma_renderer.foreground_at(self.engine.t))
+            return
         self.render_background(canvas)
         self.render_foreground(canvas)
         self._watermark(canvas)
@@ -607,7 +642,7 @@ class Scene:
         box = self._watermark_box(sz)
         return 0.0 if box is None else self._wm_dodge(box, sz)
 
-    def _watermark(self, canvas, dodge: float | None = None):
+    def _watermark(self, canvas, dodge: float | None = None, rgb=(255, 255, 255)):
         """`dodge` overrides the measured 0..1 overlap with the sung line (an album blends it across two songs)."""
         if self.loop is not None and not self.loop_watermark:
             return
@@ -624,18 +659,18 @@ class Scene:
         blob, tw = self.fonts.text(self.style.wm_text, sz)
         tx = box.left() + (box.width() - tw)
         base = box.top() + sz  # línea base
-        if not self.background.transparent:  # sobre transparencia una sombra negra se vería como un halo oscuro
+        if self.chroma is None and not self.background.transparent:  # sobre transparencia una sombra negra se vería como un halo oscuro
             shadow = self._p_glow
             shadow.setColor(skia.ColorSetARGB(round(alpha * 0.9 * 255), 0, 0, 0))
             shadow.setMaskFilter(self._mask_blur(0.25 * sz))
             canvas.drawTextBlob(blob, tx, base + 0.06 * sz, shadow)
         fill = self._p_fill
-        fill.setColor(_argb(alpha))
+        fill.setColor(_argb(alpha, rgb))
         canvas.drawTextBlob(blob, tx, base, fill)
         if self.style.wm_glyph:
-            self._wm_waves(canvas, box.left(), base - 0.35 * sz, 1.5 * sz, sz, alpha)
+            self._wm_waves(canvas, box.left(), base - 0.35 * sz, 1.5 * sz, sz, alpha, rgb)
 
-    def _wm_waves(self, canvas, x, cy, w, sz, alpha):
+    def _wm_waves(self, canvas, x, cy, w, sz, alpha, rgb=(255, 255, 255)):
         """Tres ondas apiladas (la central más gruesa), como el logo."""
         key = (x, cy, w, sz)
         cached = self._wm_wave_cache
@@ -651,7 +686,7 @@ class Scene:
             cached = (key, tuple(items))
             self._wm_wave_cache = cached
         p = self._p_stroke
-        p.setColor(_argb(alpha))
+        p.setColor(_argb(alpha, rgb))
         for path, sw in cached[1]:
             p.setStrokeWidth(sw)
             canvas.drawPath(path, p)

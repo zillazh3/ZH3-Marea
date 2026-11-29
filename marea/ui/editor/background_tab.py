@@ -2,7 +2,8 @@
 import os
 from pathlib import Path
 
-from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QLabel, QWidget
+from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QLabel, QVBoxLayout, QWidget
 
 from marea.async_util import run_async
 from marea.export.ffmpeg import ALPHA_TARGETS
@@ -17,6 +18,8 @@ SOURCE_LABELS = {"cover": "background.source.cover", "video": "background.source
 LOOP_LABELS = {"repeat": "background.loop.repeat", "pingpong": "background.loop.pingpong", "hold": "background.loop.hold"}
 FIT_LABELS = {"cover": "background.fit.cover", "contain": "background.fit.contain"}
 VIDEO_FILTER = "background.videoFilter"
+CHROMA_ROLE_KEYS = {"background": "exportBar.chromaColors.background", "lyrics": "exportBar.chromaColors.lyrics",
+                    "accent": "exportBar.chromaColors.accent"}
 assert set(LOOP_LABELS) == set(LOOPS) and set(FIT_LABELS) == set(FITS)
 
 
@@ -104,6 +107,58 @@ class BackgroundController:
             row.valueChanged.connect(lambda _v: self._action.schedule())
             row.sliderReleased.connect(self._action.flush)
         self._show_rows("cover")
+        self._build_chroma(form)
+
+    # ---------------- colores del modo Chroma (solo visibles en ese modo) ----------------
+    def _build_chroma(self, form: QFormLayout):
+        ed = self.ed
+        self.chroma = QWidget()
+        box = QVBoxLayout(self.chroma)
+        box.setContentsMargins(0, theme.SPACE[3], 0, 0)
+        box.setSpacing(theme.SPACE[2])
+        title = QLabel()
+        lang.bind(title, "exportBar.chromaColors.title")
+        title.setObjectName("Caption")
+        box.addWidget(title)
+        self.chroma_buttons = {}
+        for role in ("background", "lyrics", "accent"):
+            btn = make_button("", "Ghost", lambda _=False, r=role: ed._export_bar._pick_chroma_color(r))
+            lang.bind(btn, "exportBar.chromaColors.note", "setToolTip")
+            self.chroma_buttons[role] = btn
+            box.addWidget(btn)
+        for key, slot in (("exportBar.chromaColors.artwork", ed.use_chroma_artwork_colors),
+                          ("exportBar.chromaColors.autoAccent", lambda: ed.set_chroma_color("accent", None)),
+                          ("exportBar.chromaColors.reset", ed.reset_chroma_colors)):
+            btn = make_button("", "Ghost", lambda _=False, f=slot: f())
+            lang.bind(btn, key)
+            box.addWidget(btn)
+        self.chroma_invert = QCheckBox()
+        lang.bind(self.chroma_invert, "exportBar.chromaColors.invert")
+        self.chroma_invert.toggled.connect(ed.set_chroma_inversion)
+        box.addWidget(self.chroma_invert)
+        form.addRow(self.chroma)
+        lang.bind_fn(self.chroma, "colors", self.sync_chroma)
+        self.sync_chroma()
+
+    def sync_chroma(self):
+        """Show the colour controls only in Chroma mode and mirror the editor's current colours."""
+        ed = self.ed
+        visible = ed.lyrics_mode() == "chroma"
+        self.chroma.setVisible(visible)
+        if not visible:
+            return
+        for role, btn in self.chroma_buttons.items():
+            rgb = getattr(ed.chroma_colors, role)
+            if rgb is None:
+                btn.setIcon(QIcon())
+                btn.setText(lang.t(CHROMA_ROLE_KEYS[role], value=lang.t("exportBar.chromaColors.auto")))
+            else:
+                swatch = QPixmap(14, 14)
+                swatch.fill(QColor(*rgb))
+                btn.setIcon(QIcon(swatch))
+                btn.setText(lang.t(CHROMA_ROLE_KEYS[role], value=QColor(*rgb).name().upper()))
+        with blocked_signals(self.chroma_invert):
+            self.chroma_invert.setChecked(ed.chroma_colors.invert)
 
     # ---------------- estado <-> widgets ----------------
     def _show_rows(self, source: str):

@@ -17,6 +17,7 @@ Por eso este proyecto también es AGPL-3.0: si lo modificas y lo ofreces (inclus
 | Componente | Licencia |
 |---|---|
 | [Inter Tight](https://fonts.google.com/specimen/Inter+Tight) | SIL OFL 1.1 (`assets/fonts/OFL.txt`) |
+| [Anton](https://github.com/googlefonts/AntonFont/tree/beb92fcad87808357123bb66881b4032dc96efe7) | SIL OFL 1.1 (`assets/fonts/Anton-OFL.txt`) |
 | [Lucide](https://lucide.dev) (íconos) | ISC (`assets/icons/LICENSE.txt`) |
 | [Qt for Python / PySide6](https://doc.qt.io/qtforpython-6/) | LGPL-3.0 |
 | [skia-python](https://github.com/kyamagu/skia-python) | BSD-3-Clause |

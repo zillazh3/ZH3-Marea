@@ -73,6 +73,7 @@ class WordFXController:
         self.watch = WordFXWatcher(editor._wordfx_sync, editor)
         self.state = None
         self.plan = None
+        self.chroma_plan = None
         self.profile = None
         self._palette = (None, ())
         self._audio = (None, None)
@@ -118,10 +119,10 @@ class WordFXController:
                 out.append(None)
         return tuple(out)
 
-    def _kinetic_key(self) -> tuple:
+    def _kinetic_key(self, enabled: bool) -> tuple:
         """Kinetic switch, the "only from the word's start" option and the presets file's modification time: any of them changing rebuilds the plan."""
         s = self.editor.settings
-        if not s.value("experimental/kinetic", False, type=bool):
+        if not enabled:
             return (False, None, False)
         from marea.kinetic.presets import user_path
         start = s.value("wordfx/kinetic_on_start", False, type=bool)
@@ -158,16 +159,19 @@ class WordFXController:
     def sync(self, rebuild: bool = True):
         ed = self.editor
         on = ed.settings.value("experimental/wordfx", False, type=bool)
+        chroma = ed.lyrics_mode() == "chroma"
+        kinetic = on and ed.settings.value("experimental/kinetic", False, type=bool)
+        active = on or chroma
         for w in (ed.cb_fxdebug, ed.cb_fxbg, ed.fx_row, ed.fx_label):
             w.setVisible(on)
-        ed.cb_kin_start.setVisible(on and ed.settings.value("experimental/kinetic", False, type=bool))
+        ed.cb_kin_start.setVisible(kinetic)
         p = ed.project
-        if not on:
+        if not active:
             self.watch.stop()
-        stats = self._audio_stats() if on and p else None
-        if on and p:
+        stats = self._audio_stats() if active and p else None
+        if active and p:
             self.watch.start(self._watched_paths())
-        elif on:
+        elif active:
             self.watch.start()
         state = (
             on,
@@ -179,27 +183,36 @@ class WordFXController:
             self._rev("cover", p.cover) if p else None,
             self._rev("audio_samples", p.audio_samples) if p else None,
             self._rev("stats", stats),
-            self._files_key() if on and p else None,
+            self._files_key() if active and p else None,
             float(p.audio_offset_ms) if p else 0.0,
-            self._kinetic_key() if on else (False, None, False),
+            self._kinetic_key(kinetic or chroma),
+            kinetic,
+            chroma,
         )
         if p is None or (rebuild and state == self.state):
             return
         prev_state = self.state
         if not on:
+            self.plan = None
+        if not chroma:
+            self.chroma_plan = None
+        if not active:
             self.state = state
-            self.plan = self.profile = self._cached_base = None
+            self.plan = self.chroma_plan = self.profile = self._cached_base = None
         elif (
             prev_state is not None
-            and self.plan is not None
+            and (self.plan is not None or self.chroma_plan is not None)
             and prev_state[0] == state[0]
             and prev_state[2:10] == state[2:10]
-            and prev_state[11] == state[11]
+            and prev_state[11:] == state[11:]
         ):
             if prev_state[10] != state[10]:
                 from dataclasses import replace
 
-                self.plan = replace(self.plan, audio_offset_ms=state[10])
+                if self.plan is not None:
+                    self.plan = replace(self.plan, audio_offset_ms=state[10])
+                if self.chroma_plan is not None:
+                    self.chroma_plan = replace(self.chroma_plan, audio_offset_ms=state[10])
             self.state = state
         else:
             from marea.model.cinematic import cached_audio_analysis
@@ -212,7 +225,7 @@ class WordFXController:
 
             cover_rev = state[6]
             if self._palette[0] != cover_rev:
-                self._palette = (cover_rev, dominant_colors(p.cover))
+                self._palette = (cover_rev, dominant_colors(p.cover) if p.cover is not None else ())
             try:
                 analysis = cached_audio_analysis(p.audio_samples, local.RATE) if p.audio_samples is not None else None
                 key = track_key(p.lyrics, p.track.id if p.track else "")
@@ -227,29 +240,37 @@ class WordFXController:
                     self._cached_base = (base_key, lib, rls, raw_matches, profile)
                 palette = self._palette[1]
                 kinetic_store = load_store() if state[11][0] else None
-                self._plan_builder = lambda intensity, adapt_bg: build_plan(
-                    p.lyrics,
-                    lib,
-                    intensity=intensity,
-                    track_id=p.track.id if p.track else "",
-                    palette=palette,
-                    analysis=analysis,
-                    profile=profile,
-                    audio_stats=stats,
-                    adapt_bg=adapt_bg,
-                    rules=rls,
-                    matches=raw_matches,
-                    audio_offset_ms=float(p.audio_offset_ms),
-                    kinetic_store=kinetic_store,
-                    kinetic_on_start=state[11][2],
-                )
-                self.plan = self._plan_builder(ed.sl_fx.value() / 100, ed.cb_fxbg.isChecked())
+
+                def make_plan(intensity, adapt_bg, for_chroma=False):
+                    return build_plan(
+                        p.lyrics,
+                        lib,
+                        intensity=intensity,
+                        track_id=p.track.id if p.track else "",
+                        palette=palette,
+                        analysis=analysis,
+                        profile=profile,
+                        audio_stats=stats,
+                        adapt_bg=adapt_bg,
+                        rules=rls,
+                        matches=raw_matches,
+                        audio_offset_ms=float(p.audio_offset_ms),
+                        kinetic_store=kinetic_store if kinetic or for_chroma else None,
+                        kinetic_on_start=for_chroma or state[11][2],
+                    )
+
+                self._plan_builder = make_plan
+                self.plan = make_plan(state[2] / 100, state[3]) if on else None
+                self.chroma_plan = make_plan(1.0, False, for_chroma=True) if chroma else None
                 self.profile = profile
                 self.state = state
             except (library.LibraryError, rules.RulesError, songs.SongError, ProfileError, PresetError) as err:
                 self._cached_base = None
+                if prev_state is None or prev_state[4:6] != state[4:6]:
+                    self.plan = self.chroma_plan = self.profile = None
                 ed.notify(lang.t("wordfxUi.syncError", error=err), "error")
         ed.preview.set_wordfx(self.plan, state[1], rebuild=rebuild)
+        ed._apply_chroma_preview(apply=rebuild)
 
     def plan_for(self, intensity: float, adapt_bg: bool):
         """El plan de efectos con otra intensidad / adaptación al fondo (para una variante de Corriente); el actual si coincide."""

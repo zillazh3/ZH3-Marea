@@ -359,7 +359,8 @@
       "cinematic": "Cinematic",
       "hooks": "Anzuelo",
       "style": "Style",
-      "watermark": "Watermark"
+      "watermark": "Watermark",
+      "atmosphere": "Atmosphere"
     },
     "thisMachine": "This PC",
     "title": "Editor",
@@ -376,7 +377,9 @@
       "position": "Position",
       "right": "Bottom-right corner",
       "text": "Text"
-    }
+    },
+    "chroma_loop_hint": "Perfect loop uses Standard lyrics mode. Turn it off to use Chroma Kinetic.",
+    "chroma_fixed_aspect_hint": "Chroma Kinetic uses {aspect}. Change the Chroma aspect ratio in Settings to follow the export format."
   },
   "errors": {
     "album": {
@@ -655,7 +658,22 @@
       "webm": "WebM VP9 with transparency"
     },
     "targetTitle": "File",
-    "transparentSwitched": "Background switched to “Transparent”: alpha-channel formats have no background."
+    "transparentSwitched": "Background switched to “Transparent”: alpha-channel formats have no background.",
+    "chromaColors": {
+      "title": "Chroma colors",
+      "background": "Background: {value}…",
+      "lyrics": "Lyrics: {value}…",
+      "accent": "Letter accent: {value}…",
+      "auto": "Auto",
+      "artwork": "Use artwork colors",
+      "autoAccent": "Automatic accent (artwork)",
+      "invert": "Invert between phrases",
+      "reset": "Reset colors",
+      "pick_background": "Choose background color",
+      "pick_lyrics": "Choose lyrics color",
+      "pick_accent": "Choose letter accent color",
+      "note": "Saved with the project. Colors may be adjusted for readable contrast."
+    }
   },
   "exports": {
     "cancel": "Cancel",
@@ -1263,7 +1281,13 @@
       "dark": "Dark",
       "label": "Theme",
       "light": "Light"
-    }
+    },
+    "chroma_hint": "Chroma Kinetic turns the lyrics into a colorful animated composition. Its settings apply to preview and export.",
+    "chroma_animation": "Animation intensity",
+    "chroma_semantic": "Semantic effects",
+    "chroma_accent": "Album color accent",
+    "chroma_texture": "Paper texture",
+    "chroma_reduced": "Reduced motion"
   },
   "style": {
     "bloom": "Bloom",
@@ -1372,5 +1396,80 @@
     },
     "profileSaveFailed": "Couldn't save the profile: {error}",
     "syncError": "Word effects: {error} Keeping the previous plan."
+  },
+  "lyrics_mode": {
+    "label": "Lyrics mode",
+    "standard": "Standard",
+    "chroma": "Chroma Kinetic (experimental)",
+    "aspect": "Chroma aspect ratio",
+    "auto": "Auto (follows export)"
+  },
+  "atmosphere": {
+    "sky": "Semantic sky",
+    "enable": "Enable the semantic sky",
+    "detected": "Detected mood: {mood}",
+    "detectedNone": "Detected mood: not analyzed yet",
+    "mood": {
+      "label": "Mood",
+      "auto": "Automatic (detected)",
+      "stellar": "Stellar",
+      "love": "Love",
+      "fire": "Fire",
+      "rain": "Rain",
+      "void": "Void",
+      "memory": "Memory",
+      "freedom": "Freedom",
+      "euphoria": "Euphoria"
+    },
+    "seed": "Seed",
+    "seedAuto": "Auto (from the song)",
+    "seedTip": "Same seed, same sky. Auto gives every song its own.",
+    "randomize": "Randomize",
+    "density": "Star density",
+    "intensity": "Intensity",
+    "links": "Connect the stars into constellations",
+    "starColor": "Star color: {value}...",
+    "fxColor": "Effects color: {value}...",
+    "auto": "Auto",
+    "autoColors": "Automatic colors",
+    "pickStar": "Choose the star color",
+    "pickFx": "Choose the effects color",
+    "fxAuto": "Effects chosen by the mood",
+    "fx": {
+      "sparkles": "Sparkles",
+      "shooting": "Shooting stars",
+      "embers": "Embers",
+      "rain": "Rain",
+      "bokeh": "Soft lights",
+      "aurora": "Aurora",
+      "orbits": "Orbits",
+      "wind": "Wind",
+      "dust": "Dust",
+      "pulse": "Heartbeat"
+    },
+    "glitchTitle": "Glitch",
+    "glitchMode": "Glitch on the lyrics",
+    "glitch": {
+      "off": "Off",
+      "auto": "Auto (where the song gets intense)",
+      "custom": "Custom spans"
+    },
+    "glitchHint": "Drag to move or resize a span, double-click to add one, Delete to remove it. Ctrl+wheel zooms.",
+    "glitchEstimated": "No audio: the intensity is estimated from the lyrics.",
+    "glitchDetect": "Detect",
+    "glitchAdd": "Add at playhead",
+    "glitchClear": "Clear",
+    "glitchEditDetected": "Edit detected spans",
+    "spanStart": "Starts",
+    "spanEnd": "Ends",
+    "spanAmount": "Span amount",
+    "echoTitle": "Backing vocals",
+    "echo": "Backing vocals as a giant echo behind the lead",
+    "echoAmount": "Echo strength",
+    "amount": "Amount",
+    "vhsTitle": "VHS",
+    "vhs": "VHS look on the background",
+    "note": "Only the background changes: your background color is never replaced.",
+    "reset": "Reset atmosphere"
   }
 }

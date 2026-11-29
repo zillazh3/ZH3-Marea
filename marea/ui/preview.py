@@ -14,6 +14,7 @@ from marea.audio.loop import loop_local
 from marea.audio.player import PreviewAudioPlayer
 from marea.engine.engine import Params
 from marea.export.ffmpeg import ALPHA_TARGETS
+from marea.model.chroma import ChromaOptions
 from marea.model.loop import HZ, LoopSpec
 from marea import accel
 from marea.render.gpu import make_context
@@ -114,6 +115,8 @@ class PreviewWidget(QWidget):
         self._project, self._style, self._params = None, Style(), Params()
         self._range = (0.0, 1.0)
         self._wordfx, self._wordfx_debug = None, False  # experimental: plan de efectos por palabra y su depuración (solo preview)
+        self._chroma: ChromaOptions | None = None
+        self._chroma_wordfx = None
         self._moments = None  # marea.model.moments.MomentPlan of the single-song scene (an album builds one per song itself)
         self._mom_timeline = False  # dev overlay: every moment, its tier and envelope under the frame (preview only, never in the export)
         self._tl_cache = None
@@ -142,6 +145,22 @@ class PreviewWidget(QWidget):
             self._canvas = size
             self.rebuild()
             self.update()
+
+    def set_chroma(self, options: ChromaOptions | None, wordfx, size: tuple[int, int], *, apply=True):
+        """Update the editor's render mode and canvas without seeking the audio player."""
+        resized = size != self._canvas
+        changed = options != self._chroma or wordfx is not self._chroma_wordfx
+        self._chroma, self._chroma_wordfx, self._canvas = options, wordfx, size
+        if not apply or self.scene is None:
+            return
+        if resized:
+            offset = self._loop_cursor * 1000 / HZ if self._loop is not None else None
+            self.rebuild(offset_ms=offset, seek_audio=False)
+        elif changed:
+            self.scene.set_chroma(options, wordfx)
+            if not self.playing:
+                self._render()
+            self._wake()
 
     def set_project(self, project, style: Style, params: Params, range_ms: tuple[float, float], scene_factory=None):
         """`scene_factory(ctx, size, async_video, on_video_frame)` replaces the single-song Scene (the Album preview); `project` is then
@@ -278,7 +297,7 @@ class PreviewWidget(QWidget):
             return
         self.rebuild()
 
-    def rebuild(self, offset_ms=None):
+    def rebuild(self, offset_ms=None, *, seek_audio=True):
         """Escena nueva (cambió la portada, la fuente o la letra); conserva la posición."""
         if not self._project:
             return
@@ -311,7 +330,10 @@ class PreviewWidget(QWidget):
         self._surface, self._tex = self.ctx.make_surface(*size), None
         if self.on_scene is not None:
             self.on_scene(self.scene)
-        self.seek(offset)
+        if seek_audio:
+            self.seek(offset)
+        else:
+            self.seek(offset, seek_audio=False)
 
     # ---- pointer (Oleaje studio only) ----
     def set_pointer_handler(self, cb):
@@ -367,7 +389,8 @@ class PreviewWidget(QWidget):
             self._view.setGeometry(self.rect())
 
     def _single_song_scene(self, size) -> Scene:
-        return Scene(
+        chroma = self._chroma if self._loop is None else None
+        scene = Scene(
             self._project.lyrics,
             self._project.cover,
             size,
@@ -377,12 +400,16 @@ class PreviewWidget(QWidget):
             cinematic=self._cinematic_cfg(),
             async_video=self._async_video,
             on_video_frame=self._video_frame_ready.emit,
-            wordfx=self._wordfx,
+            wordfx=self._chroma_wordfx if chroma is not None else self._wordfx,
             wordfx_debug=self._wordfx_debug,
             background=self._scene_background(),
             loop=self._loop,
             moments=self._moments,
+            chroma=chroma,
         )
+        if chroma is not None and self._wordfx is not None:
+            scene.attach_wordfx(self._project.lyrics, self._wordfx)
+        return scene
 
     def set_range(self, range_ms: tuple[float, float]):
         self._range = range_ms
@@ -454,7 +481,7 @@ class PreviewWidget(QWidget):
     def duration(self) -> float:
         return max(1.0, self._range[1] - self._range[0])
 
-    def seek(self, offset_ms: float, fast: bool = False):
+    def seek(self, offset_ms: float, fast: bool = False, *, seek_audio=True):
         """Salta a `offset_ms` desde el inicio del rango, con el motor asentado (pre-roll de 3 s; `fast` = arrastre en curso)."""
         if not self.scene:
             return
@@ -468,12 +495,14 @@ class PreviewWidget(QWidget):
             self._lag0 = None
             self._acc = 0.0
             self._clock.restart()
-            self._audio.seek(self._loop_song_ms(self._loop_cursor))
+            if seek_audio:
+                self._audio.seek(self._loop_song_ms(self._loop_cursor))
             self._render_loop_cursor()
             return
         song_ms = self._range[0] + offset_ms
         self._lag0 = None
-        self._audio.seek(song_ms)
+        if seek_audio:
+            self._audio.seek(song_ms)
         t0 = perf_counter()
         if fast:
             self.scene.engine.warmup(song_ms, preroll_ms=SCRUB_PREROLL_MS)
@@ -509,6 +538,9 @@ class PreviewWidget(QWidget):
         self.seek(0)
 
     def _wake(self):
+        if not self.playing and self.scene is not None and self.scene.chroma is not None:
+            self._timer.stop()
+            return
         self._settle = SETTLE_MS
         if not self._timer.isActive():
             self._clock.restart()
@@ -708,7 +740,7 @@ class PreviewWidget(QWidget):
         if self._tex is None or view.blitter is None:
             p.fillPath(clip, theme.qc(theme.current.surface))
         else:
-            if self.scene is not None and self.scene.background.transparent:
+            if self.scene is not None and self.scene.canvas_transparent:
                 p.fillRect(box, QBrush(_checkerboard()))
             self._blit(view, p, box)
             corners = QPainterPath()
@@ -746,7 +778,7 @@ class PreviewWidget(QWidget):
         box, clip = self._box()
         p.setClipPath(clip)
         if self._image:
-            if self.scene is not None and self.scene.background.transparent:
+            if self.scene is not None and self.scene.canvas_transparent:
                 p.fillRect(box, QBrush(_checkerboard()))  # el fondo transparente se ve como tablero
             p.drawImage(box, self._image)
         else:

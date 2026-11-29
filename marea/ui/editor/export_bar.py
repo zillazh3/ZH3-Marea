@@ -1,12 +1,12 @@
 """Export action bar and options menu for the Editor."""
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QActionGroup
-from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QMenu, QPushButton
+from PySide6.QtGui import QAction, QActionGroup, QColor
+from PySide6.QtWidgets import QButtonGroup, QColorDialog, QHBoxLayout, QLabel, QMenu, QPushButton
 
 from marea.export import ffmpeg
 from marea.export.job import PRESETS
 from marea.ui import lang, theme
-from marea.ui.widgets import make_button
+from marea.ui.widgets import blocked_signals, make_button
 
 # option value -> i18n key (resolved by lang.bind where the menu/chip is built)
 MARKERS = {"none": "exportBar.marker.none", "flash": "exportBar.marker.flash", "beep": "exportBar.marker.beep"}
@@ -14,6 +14,7 @@ MODES = {"lyrics": "exportBar.mode.lyrics", "song": "exportBar.mode.song", "full
 OUTROS = {"500": "exportBar.outro.500", "2000": "exportBar.outro.2000", "4000": "exportBar.outro.4000", "8000": "exportBar.outro.8000"}
 PRESET_KEYS = {"tiktok": "exportBar.preset.tiktok", "square": "exportBar.preset.square", "wide": "exportBar.preset.wide"}
 ASPECT_CHIPS = {"tiktok": "9:16", "wide": "16:9", "square": "1:1"}  # ratios are not translated
+CHROMA_PRESETS = {ratio: preset for preset, ratio in ASPECT_CHIPS.items()}
 TARGET_KEYS = {"mp4": "exportBar.target.mp4", "webm": "exportBar.target.webm", "prores": "exportBar.target.prores",
                "png": "exportBar.target.png"}
 
@@ -100,15 +101,36 @@ class ExportBarController:
             chip.clicked.connect(lambda _=False, a=action: a.trigger())
             action.toggled.connect(chip.setChecked)
 
-    def canvas_preset(self) -> str:
+    def fixed_chroma_preset(self) -> str | None:
+        if self.editor.chroma_active():
+            return CHROMA_PRESETS.get(self.editor.settings.value("chroma/aspect", "auto"))
+        return None
+
+    def canvas_preset(self, *, chroma=False) -> str:
+        if chroma and (fixed := CHROMA_PRESETS.get(self.editor.settings.value("chroma/aspect", "auto"))):
+            return fixed
         preset = self.editor.settings.value("export/preset", "tiktok")
         return preset if preset in PRESETS else "tiktok"
 
-    def canvas_size(self) -> tuple[int, int]:
-        return PRESETS[self.canvas_preset()][1:]
+    def canvas_size(self, *, chroma=False) -> tuple[int, int]:
+        return PRESETS[self.canvas_preset(chroma=chroma)][1:]
 
     def preset_picked(self, preset: str):
-        self.editor.preview.set_canvas(PRESETS[preset][1:])
+        if self.editor.chroma_active():
+            self.editor.refresh_chroma()
+        else:
+            self.editor.preview.set_canvas(PRESETS[preset][1:])
+
+    def sync_aspect(self):
+        ed = self.editor
+        fixed = self.fixed_chroma_preset()
+        current = fixed or self.canvas_preset()
+        for key, chip in self.aspect_chips.items():
+            with blocked_signals(chip):
+                chip.setChecked(key == current)
+            chip.setEnabled(fixed is None)
+        ed.btn_format.setEnabled(ed.project is not None and fixed is None)
+        self.update_summary()
 
     def build_menu(self) -> QMenu:
         ed = self.editor
@@ -133,6 +155,7 @@ class ExportBarController:
         ed.act_alpha_wm.setCheckable(True)
         ed.act_alpha_wm.setChecked(ed.settings.value("export/alpha_watermark", True, type=bool))
         ed.act_alpha_wm.toggled.connect(lambda v: (ed.settings.setValue("export/alpha_watermark", v), ed.refresh_loop()))
+        self._build_chroma_colors_menu(m)
         m.addSeparator()
         lang.bind(m.addAction("", ed.save_project_dialog), "exportBar.saveProject")
         lang.bind(m.addAction("", ed.open_project_dialog), "exportBar.openProject")
@@ -155,6 +178,7 @@ class ExportBarController:
 
     def sync_menu(self):
         ed = self.editor
+        self.sync_chroma_colors_menu()
         on = ed.settings.value("experimental/align", False, type=bool)
         ed.act_sync.setVisible(on)
         ed.act_sync_sep.setVisible(on)
@@ -173,10 +197,58 @@ class ExportBarController:
         ed.codec_menu.setEnabled(ed.settings.value("export/target", "mp4") not in ffmpeg.ALPHA_TARGETS)  # WebM/ProRes/PNG traen su códec
         self.update_summary()
 
+    def _build_chroma_colors_menu(self, menu: QMenu):
+        ed = self.editor
+        self.chroma_colors_menu = menu.addMenu("")
+        lang.bind(self.chroma_colors_menu, "exportBar.chromaColors.title", "setTitle")
+        self.chroma_colors_menu.setToolTipsVisible(True)
+        self.chroma_color_actions = {}
+        for role in ("background", "lyrics", "accent"):
+            action = self.chroma_colors_menu.addAction("")
+            action.triggered.connect(lambda _=False, r=role: self._pick_chroma_color(r))
+            lang.bind(action, "exportBar.chromaColors.note", "setToolTip")
+            self.chroma_color_actions[role] = action
+        self.chroma_colors_menu.addSeparator()
+        lang.bind(self.chroma_colors_menu.addAction("", ed.use_chroma_artwork_colors), "exportBar.chromaColors.artwork")
+        lang.bind(self.chroma_colors_menu.addAction("", lambda: ed.set_chroma_color("accent", None)), "exportBar.chromaColors.autoAccent")
+        self.chroma_invert_action = self.chroma_colors_menu.addAction("")
+        lang.bind(self.chroma_invert_action, "exportBar.chromaColors.invert")
+        self.chroma_invert_action.setCheckable(True)
+        self.chroma_invert_action.toggled.connect(ed.set_chroma_inversion)
+        self.chroma_colors_menu.addSeparator()
+        lang.bind(self.chroma_colors_menu.addAction("", ed.reset_chroma_colors), "exportBar.chromaColors.reset")
+        self.chroma_colors_menu.aboutToShow.connect(self.sync_chroma_colors_menu)
+        lang.bind_fn(self.chroma_colors_menu, "colors", self.sync_chroma_colors_menu)
+
+    def sync_chroma_colors_menu(self):
+        ed = self.editor
+        visible = ed.lyrics_mode() == "chroma"
+        self.chroma_colors_menu.menuAction().setVisible(visible)
+        if not visible:
+            return
+        colors = ed.chroma_colors
+        for role, action in self.chroma_color_actions.items():
+            rgb = getattr(colors, role)
+            value = QColor(*rgb).name().upper() if rgb is not None else lang.t("exportBar.chromaColors.auto")
+            action.setText(lang.t(f"exportBar.chromaColors.{role}", value=value))
+        with blocked_signals(self.chroma_invert_action):
+            self.chroma_invert_action.setChecked(colors.invert)
+
+    def _pick_chroma_color(self, role: str):
+        ed = self.editor
+        rgb = getattr(ed.chroma_colors, role)
+        initial = QColor(*rgb) if rgb is not None else QColor(255, 255, 255)
+        color = QColorDialog.getColor(initial, ed, lang.t(f"exportBar.chromaColors.pick_{role}"))
+        if color.isValid():
+            ed.set_chroma_color(role, (color.red(), color.green(), color.blue()))
+
     def target_picked(self, target: str):
         """Un formato con alfa necesita el fondo transparente: se cambia solo y se avisa."""
         ed = self.editor
-        if target in ffmpeg.ALPHA_TARGETS and ed.project and ed.project.background.source != "transparent":
+        if ed.project and ed.lyrics_mode() == "chroma":
+            ed.refresh_loop()
+        if (not ed.chroma_active() and target in ffmpeg.ALPHA_TARGETS
+                and ed.project and ed.project.background.source != "transparent"):
             ed._bgctl.set_source("transparent")
             ed.notify(lang.t("exportBar.transparentSwitched"), "info")
         ed._update_summary()
@@ -213,10 +285,13 @@ class ExportBarController:
 
     def update_summary(self):
         ed = self.editor
-        preset_id = ed.settings.value("export/preset", "tiktok")
+        fixed = self.fixed_chroma_preset()
+        preset_id = fixed or self.canvas_preset()
         target_id = ed.settings.value("export/target", "mp4")
         # the labels live in the (language-bound) menu actions
         ed.btn_format.setText(ed.preset_actions[preset_id if preset_id in PRESETS else "tiktok"].text())
+        ed.btn_format.setToolTip(lang.t("editor.chroma_fixed_aspect_hint", aspect=ASPECT_CHIPS[fixed])
+                                 if fixed else lang.t("exportBar.formatTip"))
         target = ed.target_actions[target_id if target_id in ffmpeg.TARGETS else "mp4"].text()
         # mode and format are already visible as chips / picker; the codec only exists for the MP4
         codec = ffmpeg.CODECS.get(ed.settings.value("export/codec", "h264"), ffmpeg.CODECS["h264"])

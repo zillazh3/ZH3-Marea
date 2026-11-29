@@ -44,6 +44,7 @@ def _loopback_fn(name: str):
 
 class SettingsBody(QWidget):
     loop_settings_changed = Signal()
+    chroma_changed = Signal()
     kinetic_changed = Signal()  # WordFX or Kinetic switched: the window shows or hides the Oleaje studio
 
     def __init__(self, settings: QSettings, on_theme, services, notify):
@@ -353,6 +354,7 @@ class SettingsBody(QWidget):
 
     def _experimental_section(self, lay: QVBoxLayout, settings: QSettings):
         """Funciones experimentales: apagadas por defecto. Con la función apagada no se importa nada de marea.lab."""
+        self._chroma_section(lay)
         self.cb_align = ToggleSwitch()
         lang.bind(self.cb_align, "settings.experimental.align")
         self.cb_align.setChecked(settings.value("experimental/align", False, type=bool))
@@ -419,6 +421,66 @@ class SettingsBody(QWidget):
         fades.setVisible(self.cb_loop.isChecked())
         self.cb_loop.toggled.connect(fades.setVisible)
         self.cb_loop.toggled.connect(lambda on: self._save_loop_setting("experimental/loop", on))
+
+    def _chroma_section(self, lay: QVBoxLayout):
+        self.chroma_mode = QComboBox()
+        lang.bind_items(self.chroma_mode, [("lyrics_mode.standard", "standard"), ("lyrics_mode.chroma", "chroma")])
+        lang.bind(self.chroma_mode, "lyrics_mode.label", "setAccessibleName")
+        self._row(lay, "lyrics_mode.label", self.chroma_mode)
+        note = QLabel()
+        note.setObjectName("Caption")
+        note.setWordWrap(True)
+        lang.bind(note, "settings.chroma_hint")
+        lay.addWidget(note)
+        self.chroma_controls = QWidget()
+        controls = QVBoxLayout(self.chroma_controls)
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.setSpacing(theme.SPACE[3])
+        self.chroma_aspect = QComboBox()
+        self.chroma_aspect.addItem(lang.t("lyrics_mode.auto"), "auto")
+        for aspect in ("1:1", "16:9", "9:16"):
+            self.chroma_aspect.addItem(aspect, aspect)
+        lang.bind_fn(self.chroma_aspect, "auto-item", lambda: self.chroma_aspect.setItemText(0, lang.t("lyrics_mode.auto")))
+        lang.bind(self.chroma_aspect, "lyrics_mode.aspect", "setAccessibleName")
+        self._row(controls, "lyrics_mode.aspect", self.chroma_aspect)
+        self._chroma_spins = {}
+        for name, default in (("animation", 65), ("semantic", 55), ("accent", 35)):
+            spin = QSpinBox()
+            spin.setRange(0, 100)
+            spin.setSuffix(" %")
+            lang.bind(spin, f"settings.chroma_{name}", "setAccessibleName")
+            self._row(controls, f"settings.chroma_{name}", spin)
+            self._chroma_spins[name] = (spin, default)
+            spin.valueChanged.connect(lambda value, key=name: self._save_chroma_setting(key, value))
+        self._chroma_toggles = {}
+        for name in ("texture", "reduced"):
+            toggle = ToggleSwitch()
+            lang.bind(toggle, f"settings.chroma_{name}")
+            controls.addWidget(toggle)
+            self._chroma_toggles[name] = toggle
+            toggle.toggled.connect(lambda value, key=name: self._save_chroma_setting(key, value))
+        lay.addWidget(self.chroma_controls)
+        self.chroma_mode.currentIndexChanged.connect(lambda: self._save_chroma_setting("mode", self.chroma_mode.currentData()))
+        self.chroma_aspect.currentIndexChanged.connect(lambda: self._save_chroma_setting("aspect", self.chroma_aspect.currentData()))
+        self.sync_chroma_controls()
+
+    def sync_chroma_controls(self):
+        """Mirror saved Chroma settings without writing them or emitting change signals."""
+        for combo, name, default in ((self.chroma_mode, "mode", "standard"), (self.chroma_aspect, "aspect", "auto")):
+            with blocked_signals(combo):
+                combo.setCurrentIndex(max(0, combo.findData(self.settings.value(f"chroma/{name}", default))))
+        for name, (spin, default) in self._chroma_spins.items():
+            with blocked_signals(spin):
+                spin.setValue(self.settings.value(f"chroma/{name}", default, type=int))
+        for name, toggle in self._chroma_toggles.items():
+            with blocked_signals(toggle):
+                toggle.setChecked(self.settings.value(f"chroma/{name}", False, type=bool))
+        self.chroma_controls.setEnabled(self.chroma_mode.currentData() == "chroma")
+
+    def _save_chroma_setting(self, name: str, value):
+        self.settings.setValue(f"chroma/{name}", value)
+        self.chroma_controls.setEnabled(self.chroma_mode.currentData() == "chroma")
+        self.chroma_changed.emit()
 
     def _save_loop_setting(self, key: str, value):
         self.settings.setValue(key, value)
@@ -499,6 +561,7 @@ class SettingsBody(QWidget):
 
     def showEvent(self, e):
         super().showEvent(e)
+        self.sync_chroma_controls()
         with blocked_signals(self.offset):  # el Editor puede haberlo cambiado con «Auto»
             self.offset.setValue(int(float(self.settings.value("audio/loopback_offset_ms", 0))))
         if not self.device.view().isVisible():  # dispositivos que aparecieron desde que arrancó la app (Voicemeeter, USB…)

@@ -1,6 +1,7 @@
 """Editor: live 9:16 preview, verse range selection, style/cinematic/audio tabs, and export queue dispatch."""
 import copy
 import ctypes
+import json
 import sys
 from dataclasses import asdict, fields, replace
 from pathlib import Path
@@ -9,6 +10,7 @@ from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, Signal
 from PySide6.QtGui import QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -34,9 +36,10 @@ from marea.audio import align, local
 from marea.engine.engine import Params
 from marea.export import ffmpeg
 from marea.export.ffmpeg import ALPHA_TARGETS, TARGETS
-from marea.export.job import PRESETS, TAIL_MS, ExportJob, clip_name, clip_range
+from marea.export.job import TAIL_MS, ExportJob, clip_name, clip_range
 from marea.export.queue import AudioSpec, ExportQueue, QueueItem
 from marea.model.background import BackgroundConfig
+from marea.model.chroma import ALBUM_FALLBACK, AtmosphereOptions, ChromaColors, ChromaOptions
 from marea.model.lyrics import SOURCE_LRCLIB, SOURCE_MANUAL, SOURCE_SPICY, SOURCE_UNKNOWN
 from marea.model.moments import MomentSettings, remap_marks
 from marea.paths import default_output_dir
@@ -48,6 +51,7 @@ from marea.render.scene import Style
 from marea.ui import lang, theme
 from marea.ui.dialogs import CandidateDialog, CandidateItem
 from marea.ui.editor._pkg import pkg_attr
+from marea.ui.editor.atmosphere_tab import AtmosphereController
 from marea.ui.editor.audio_tab import AudioController
 from marea.ui.editor.cinematic_tab import CinematicController
 from marea.ui.editor.export_bar import ExportBarController
@@ -134,6 +138,7 @@ class EditorPage(QWidget):
     project_changed = Signal(str)  # título para la barra de la ventana
     enqueued = Signal(object)  # QueueItem añadido a la cola
     library_changed = Signal()  # se anotó un proyecto en la Biblioteca
+    lyrics_mode_changed = Signal()
 
     def __init__(self, settings: QSettings, notify, queue: ExportQueue, services=None, prefer_gpu: bool = True):
         """notify(texto, tipo='info'|'ok'|'error', accion=None) muestra un toast."""
@@ -144,6 +149,8 @@ class EditorPage(QWidget):
         self._linked = None
         self._encoder_warned: set[tuple[str, str, str, str]] = set()
         self.style, self.params = Style(), Params()
+        self.chroma_colors = ChromaColors()
+        self.atmosphere = AtmosphereOptions()
         self.first = self.last = self._anchor = 0
         self._scrubbing = False
         self._last_time_text = ""
@@ -312,7 +319,20 @@ class EditorPage(QWidget):
         ctrl.addWidget(self.btn_mute)
         ctrl.addWidget(self.sl_volume)
         left.addLayout(ctrl)
-        left.addLayout(self._export_bar.build_aspect_switch())
+        layout = self._export_bar.build_aspect_switch()
+        self.lyrics_mode_picker = QComboBox()
+        lang.bind_items(self.lyrics_mode_picker, [("lyrics_mode.standard", "standard"), ("lyrics_mode.chroma", "chroma")])
+        lang.bind(self.lyrics_mode_picker, "lyrics_mode.label", "setAccessibleName")
+        self.lyrics_mode_picker.setCurrentIndex(self.lyrics_mode_picker.findData(self.lyrics_mode()))
+        self.lyrics_mode_picker.currentIndexChanged.connect(lambda: self.set_lyrics_mode(self.lyrics_mode_picker.currentData()))
+        layout.addWidget(self.lyrics_mode_picker)
+        left.addLayout(layout)
+        self.chroma_loop_note = QLabel()
+        self.chroma_loop_note.setObjectName("Caption")
+        self.chroma_loop_note.setWordWrap(True)
+        lang.bind(self.chroma_loop_note, "editor.chroma_loop_hint")
+        self.chroma_loop_note.hide()
+        left.addWidget(self.chroma_loop_note)
         left.addWidget(self._loops.build_preview_switch(), alignment=Qt.AlignLeft)
         lay.addLayout(left, 1)
 
@@ -366,6 +386,9 @@ class EditorPage(QWidget):
         self._add_tab(self._audio.build_tab(), lambda: lang.t("editor.tabs.audio"))
         self._add_tab(build_watermark_tab(self), lambda: lang.t("editor.tabs.watermark"))
         self._add_tab(self._hooks.build_tab(), lambda: lang.t("editor.tabs.hooks"))
+        self._atmosphere = AtmosphereController(self)
+        self._atmosphere_tab = self._add_tab(self._atmosphere.build_tab(), lambda: lang.t("editor.tabs.atmosphere"))
+        self.tabs.setTabVisible(self._atmosphere_tab, False)  # only in Chroma mode: see refresh_chroma
         tl.addWidget(self.tabs)
         right.addWidget(tabs_card, 2)
         container = QWidget()
@@ -375,10 +398,11 @@ class EditorPage(QWidget):
         lay.addWidget(container)
         return body
 
-    def _add_tab(self, widget: QWidget, title) -> None:
-        """Add a tab whose name (`title()` -> text) follows the UI language; the widget itself is never rebuilt."""
+    def _add_tab(self, widget: QWidget, title) -> int:
+        """Add a tab whose name (`title()` -> text) follows the UI language; the widget itself is never rebuilt. Returns its index."""
         idx = self.tabs.addTab(widget, "")
         lang.bind_fn(self.tabs, f"tab-{idx}", lambda: self.tabs.setTabText(idx, title()))
+        return idx
 
     def _open_sync(self):
         from marea.ui.lab import open_review  # lazy import when experimental/align is active
@@ -416,7 +440,13 @@ class EditorPage(QWidget):
 
     # ---------------- proyecto ----------------
     def set_project(self, project: ClipProject, editor_state: dict | None = None):
+        self.flush_atmosphere_edits()
         self.project = project
+        self.chroma_colors = ChromaColors.from_project((editor_state or {}).get("chroma_colors"))
+        self.atmosphere = (self._remembered_atmosphere() if editor_state is None
+                           else AtmosphereOptions.from_project(editor_state.get("chroma_atmosphere")))
+        self._bgctl.sync_chroma()
+        self._atmosphere.sync()
         self._cinematic.reset_generation()
         self.style = Style(
             bloom=self.cb_bloom.isChecked(),
@@ -474,6 +504,7 @@ class EditorPage(QWidget):
         self.project_changed.emit(self._title_text())
 
     def editor_state(self) -> dict:
+        self.flush_atmosphere_edits()
         return {
             "first": self.first,
             "last": self.last,
@@ -483,6 +514,8 @@ class EditorPage(QWidget):
             "fx": {"fx_intensity": self.sl_fx.value() / 100, "adapt_bg": self.cb_fxbg.isChecked()},
             "preset": self._presets.applied,
             "loop": self._loops.requested,
+            **({"chroma_colors": asdict(self.chroma_colors)} if self.chroma_colors != ChromaColors() else {}),
+            **({"chroma_atmosphere": self.atmosphere.to_dict()} if self.atmosphere != AtmosphereOptions() else {}),
             **({"loop_end_ms": self._loops.adjusted_end} if self._loops.adjusted_end is not None else {}),
         }
 
@@ -694,7 +727,104 @@ class EditorPage(QWidget):
             sound = spec is not None and self.mode == "song" and self.cmb_source.currentData() == "local"
             watermark = self.settings.value("export/alpha_watermark", True, type=bool)
             self.preview.configure_range(self._clip_range(), spec, sound, target, watermark, seek=seek)
+            if self.lyrics_mode() == "chroma":
+                self.refresh_chroma()
             self._cinematic.sync_moments()  # the moments are planned inside the clip: a new range means a new plan
+
+    def lyrics_mode(self) -> str:
+        return "chroma" if self.settings.value("chroma/mode") == "chroma" else "standard"
+
+    def chroma_active(self) -> bool:
+        return self.lyrics_mode() == "chroma" and self._loops.current() is None
+
+    def set_lyrics_mode(self, mode: str):
+        if mode in ("standard", "chroma") and mode != self.lyrics_mode():
+            self.settings.setValue("chroma/mode", mode)
+            self.refresh_chroma()
+            self.lyrics_mode_changed.emit()
+
+    def refresh_chroma(self):
+        self.flush_atmosphere_edits()
+        with blocked_signals(self.lyrics_mode_picker):
+            self.lyrics_mode_picker.setCurrentIndex(self.lyrics_mode_picker.findData(self.lyrics_mode()))
+        if self.project is not None:
+            self._wordfx_sync()
+        self._apply_chroma_preview()
+        self._bgctl.sync_chroma()
+        self.tabs.setTabVisible(self._atmosphere_tab, self.lyrics_mode() == "chroma")
+        self._atmosphere.sync()
+
+    def flush_atmosphere_edits(self):
+        self._atmosphere.flush_pending()
+
+    def _remembered_atmosphere(self) -> AtmosphereOptions:
+        try:
+            data = json.loads(self.settings.value("chroma/atmosphere", "{}"))
+        except (TypeError, ValueError):
+            data = None
+        return replace(AtmosphereOptions.from_project(data), glitch_spans=())
+
+    def set_atmosphere(self, options: AtmosphereOptions, *, remember=False):
+        shared = replace(options, glitch_spans=())
+        if remember or shared != replace(self.atmosphere, glitch_spans=()):
+            if shared == AtmosphereOptions():
+                self.settings.remove("chroma/atmosphere")
+            else:
+                self.settings.setValue("chroma/atmosphere", json.dumps(shared.to_dict()))
+        if self.atmosphere != options:
+            self.atmosphere = options
+            self._apply_chroma_preview()
+            self._atmosphere.sync()
+
+    def set_chroma_color(self, role: str, rgb: tuple[int, int, int] | None):
+        if role in ("background", "lyrics", "accent"):
+            self._set_chroma_colors(replace(self.chroma_colors, **{role: rgb}))
+
+    def set_chroma_inversion(self, enabled: bool):
+        self._set_chroma_colors(replace(self.chroma_colors, invert=enabled))
+
+    def use_chroma_artwork_colors(self):
+        from marea.render.chroma import readable_ink
+
+        background = next(iter(self._fx_palette[1]), ALBUM_FALLBACK)
+        self._set_chroma_colors(ChromaColors(background, readable_ink(background), invert=self.chroma_colors.invert))
+
+    def reset_chroma_colors(self):
+        self._set_chroma_colors(ChromaColors())
+
+    def _set_chroma_colors(self, colors: ChromaColors):
+        if self.chroma_colors != colors:
+            self.chroma_colors = colors
+            self._apply_chroma_preview()
+            self._bgctl.sync_chroma()
+
+    def _chroma_options(self, target: str) -> ChromaOptions:
+        settings = self.settings
+
+        def fraction(name: str, default: int) -> float:
+            try:
+                value = int(settings.value(f"chroma/{name}", default, type=int))
+            except (TypeError, ValueError, OverflowError):
+                value = default
+            return max(0, min(100, value)) / 100
+
+        transparent = target in ALPHA_TARGETS
+        return ChromaOptions(
+            animation=fraction("animation", 65), semantic=fraction("semantic", 55), accent=fraction("accent", 35),
+            texture=settings.value("chroma/texture", False, type=bool),
+            reduced=settings.value("chroma/reduced", False, type=bool) or system_reduces_motion(),
+            palette=self._fx_palette[1], transparent=transparent,
+            watermark=not transparent or settings.value("export/alpha_watermark", True, type=bool),
+            colors=self.chroma_colors, atmosphere=self.atmosphere,
+        )
+
+    def _apply_chroma_preview(self, *, apply=True):
+        active = self.chroma_active()
+        self.chroma_loop_note.setVisible(self.lyrics_mode() == "chroma" and not active)
+        options = self._chroma_options(self.settings.value("export/target", "mp4")) if active else None
+        self.preview.set_chroma(options, self._wordfx.chroma_plan if active else None,
+                                self._export_bar.canvas_size(chroma=active), apply=apply)
+        self._export_bar.sync_aspect()
 
     # ---------------- preview ----------------
     def _on_position(self, ms: float, total: float):
@@ -710,6 +840,13 @@ class EditorPage(QWidget):
                     self.scrub.setValue(val)
         if self.project:
             self.wave.set_playhead(self._clip_range()[0] + ms)
+            if self.tabs.isTabVisible(self._atmosphere_tab):
+                self._atmosphere.set_playhead((self._clip_range()[0] + ms) / 1000.0)
+
+    def seek_song_ms(self, song_ms: float):
+        """Seek the preview to a song position (the Atmosphere timeline clicks in song seconds)."""
+        if self.project:
+            self.preview.seek(song_ms - self._clip_range()[0])
 
     def _on_wave_seek(self, song_ms: float):
         if not self.project:
@@ -1129,15 +1266,18 @@ class EditorPage(QWidget):
                   first: int | None = None, last: int | None = None, look_preset=None) -> ExportJob:
         """`first`/`last`: versos del nombre del archivo (por omisión, la selección actual). `look_preset`: PresetInfo de una Corriente
         que se aplica completa sobre copias del look actual (variantes A/B); el nombre de la Corriente va en el archivo."""
-        preset = PRESETS.get(self.settings.value("export/preset", "tiktok"), PRESETS["tiktok"])
+        self.flush_atmosphere_edits()
         if start_ms is None:
             start_ms, end_ms = self._clip_range()
         target = self.settings.value("export/target", "mp4")
         target = target if target in TARGETS else "mp4"
+        first, last = (self.first if first is None else first), (self.last if last is None else last)
+        loop = self._loops.spec(start_ms, end_ms, first, last, full=full)
+        chroma = self._chroma_options(target) if self.lyrics_mode() == "chroma" and loop is None and look_preset is None else None
         encoder, codec = self._resolve_encoder() if target == "mp4" else ("cpu", "h264")  # los destinos con alfa traen su códec
         style, params, background, fx = self.look()
         background = copy.deepcopy(background)
-        plan = self._fx_plan
+        plan = self._wordfx.chroma_plan if chroma is not None else self._fx_plan
         moments_settings = None  # the project's own, unless a Corriente brings its own
         if look_preset is not None:
             style, params, background, fx = preset_schema.apply(look_preset.preset, style, params, background, fx)
@@ -1147,14 +1287,12 @@ class EditorPage(QWidget):
             background.source = "transparent"
             if not self.settings.value("export/alpha_watermark", True, type=bool):
                 style.wm_text = ""
-        elif background.transparent:
+        elif background.transparent and chroma is None:
             background.source = "cover"
             self.notify(lang.t("editor.transparentIgnored"), "info")
         cinematic = copy.deepcopy(self.project.cinematic)
         if moments_settings is not None and cinematic is not None:
             cinematic.moments = moments_settings
-        first, last = (self.first if first is None else first), (self.last if last is None else last)
-        loop = self._loops.spec(start_ms, end_ms, first, last, full=full)
         name = clip_name(self.project.artist, self.project.title, *((None, None) if full else (first, last)), target=target,
                          tag=look_preset.name if look_preset is not None else "")
         return ExportJob(
@@ -1163,7 +1301,7 @@ class EditorPage(QWidget):
             self._output_dir() / name,
             start_ms,
             end_ms,
-            size=(preset[1], preset[2]),
+            size=self._export_bar.canvas_size(chroma=chroma is not None),
             fps=60,
             prefer_gpu=accel.prefer_gpu(accel.mode(self.settings)),
             require_gpu=accel.require_gpu(accel.mode(self.settings)),
@@ -1177,7 +1315,9 @@ class EditorPage(QWidget):
             cinematic=cinematic,
             wordfx=plan,
             loop=loop,
-            moments=self._cinematic.moments_for_range(*((loop.start_ms, loop.end_ms) if loop is not None else (start_ms, end_ms)), moments_settings),
+            moments=None if chroma is not None else self._cinematic.moments_for_range(
+                *((loop.start_ms, loop.end_ms) if loop is not None else (start_ms, end_ms)), moments_settings),
+            chroma=chroma,
         )
 
     def enqueue_range(self, first: int, last: int, start_ms: float, end_ms: float, look_preset=None) -> QueueItem | None:

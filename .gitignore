@@ -6,6 +6,7 @@ dist/
 build/
 *.mp4
 *.pyc
+docs/references
 
 tests/local_data/
 assets/logo/proposals/

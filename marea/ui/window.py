@@ -174,6 +174,8 @@ class MainWindow(QWidget):
         self.queue.item_failed.connect(lambda it: self.toast(lang.t("window.exportFailed", title=it.title, error=it.error), "error"))
         self.settings_body = SettingsBody(self.settings, self.set_theme, self.services, self.toast)
         self.settings_body.loop_settings_changed.connect(self.editor.refresh_loop)
+        self.settings_body.chroma_changed.connect(self.editor.refresh_chroma)
+        self.editor.lyrics_mode_changed.connect(self.settings_body.sync_chroma_controls)
         self.settings_scroll = scrollable(self.settings_body)
         self.page_home = HomePage(
             self.services, self.open_track, self.open_ttml, self.open_project_dialog, self.load_demo,
@@ -394,6 +396,7 @@ class MainWindow(QWidget):
         super().changeEvent(e)
 
     def closeEvent(self, e):
+        self.editor.flush_atmosphere_edits()
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("sidebar_collapsed", self._pref_collapsed)
         self.settings.sync()  # no esperar a que se destruya el objeto: un cierre brusco perdería las preferencias

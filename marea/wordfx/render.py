@@ -207,20 +207,53 @@ def _kin_states(states: list[LetterState], kin) -> list[LetterState]:
     return out
 
 
-def _body_split(canvas, blob, lx, base, size, w, color, alpha, sep_em, cut, sc: _RenderScratch):
+def _split_rect(rect, cx, cy, radius, side):
+    rect.setLTRB(cx - radius, cy if side > 0 else cy - radius, cx + radius, cy + radius if side > 0 else cy)
+
+
+def _split_paths(font, ch, lx, base, size, w, cut):
+    """Prepare the same half-plane cuts as `_body_split` for a split whose angle stays fixed."""
+    body = font.getPath(font.textToGlyphs(ch)[0])
+    if body is None:
+        return None
+    body.offset(lx, base)
+    cx, cy = lx + w / 2, base - CENTER_Y * size
+    matrix = skia.Matrix.RotateDeg(math.degrees(cut), (cx, cy))
+    rect = skia.Rect.MakeEmpty()
+    paths = []
+    for side in (1, -1):
+        _split_rect(rect, cx, cy, 1.4 * size, side)
+        half = skia.Path.Rect(rect)
+        half.transform(matrix)
+        try:
+            paths.append(skia.Op(body, half, skia.PathOp.kIntersect_PathOp))
+        except RuntimeError:  # bitmap and malformed glyphs can still use the text clip path
+            return None
+    return tuple(paths)
+
+
+def _body_split(canvas, blob, lx, base, size, w, color, alpha, sep_em, cut, sc: _RenderScratch, *, pieces=None, paths=None):
     """A letter broken in two halves along a line at angle `cut` through its centre; `sep_em` pushes them apart and tilts them."""
     cx, cy = lx + w / 2, base - CENTER_Y * size
     r = 1.4 * size
     sc.body.setColor(_argb(color, alpha))
-    for sg in (1, -1):
+    for i, sg in enumerate((1, -1)):
         canvas.save()
+        if pieces is not None:
+            dx, dy, rotation = pieces[i]
+            canvas.translate(dx, dy)
+            canvas.rotate(rotation, cx, cy)
         canvas.rotate(math.degrees(cut), cx, cy)
         canvas.translate(0, sg * sep_em * size * 0.5)
         canvas.rotate(math.degrees(sg * sep_em * 0.48), cx, cy)
-        sc.rect.setLTRB(cx - r, cy if sg > 0 else cy - r, cx + r, cy + r if sg > 0 else cy)
-        canvas.clipRect(sc.rect, doAntiAlias=True)
+        if paths is None:
+            _split_rect(sc.rect, cx, cy, r, sg)
+            canvas.clipRect(sc.rect, doAntiAlias=True)
         canvas.rotate(-math.degrees(cut), cx, cy)
-        canvas.drawTextBlob(blob, lx, base, sc.body)
+        if paths is None:
+            canvas.drawTextBlob(blob, lx, base, sc.body)
+        else:
+            canvas.drawPath(paths[i], sc.body)
         canvas.restore()
 
 
