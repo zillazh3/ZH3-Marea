@@ -7,6 +7,8 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-11-29
+
 ### Added
 
 - **Chroma · the sky grows with the song:** the constellation is no longer random: one star is born with every sung line (with a flare), joined to the one before it, and a chorus that comes back sits beside its first star and makes it brighter, so the sky is complete when the song ends. Ambient stars, embers, rain, shooting stars, soft lights and aurora follow the song's **intensity** (audio energy, or the lyrics' density without local audio), and when the song jumps up a shockwave leaves the centre and every star flares as it passes. Reduced motion shows the finished constellation, still.
@@ -76,21 +78,6 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
   the credits (Auto = the video's usable end); after the cut the cover background takes over with a fade. Your separate moments are kept and ignored while
   it is on; the automatic opening trim is not applied then. Works in the preview, the export and the Album. Projects saved before open with it off.
 
-### Changed
-
-- **Preview from the GPU texture:** on a machine with OpenGL the preview shows the render context's texture directly (a GL view that blits it, with the
-  rounded corners, F3 overlay and moments timeline drawn over it) instead of copying every frame to the CPU and painting a `QImage`. Measured UI-thread
-  time per frame while playing: 5.3 ms -> 4.3-4.5 ms (see `docs/perf-baseline.md`). If the GL view cannot start the preview falls back to the old path
-  by itself; `MAREA_PREVIEW_GL=0` forces that path. Exports are untouched.
-
-### Fixed
-
-- **Chroma · huge words cut off:** letters, trails and blur copies of a big word now stay inside the room they have, so the safe area no longer slices them (up to 7,600 px of ink lost on a landscape frame before, a few hundred now).
-
-## [0.2.3] - 2026-11-19
-
-### Added
-
 - **Album:** a new page that turns a list of songs into one album. Songs keep the order you give them (drag to reorder; tag order mismatches only warn).
   The joined audio is **gapless and sample-exact** (WAV or FLAC; lossless sources bit-identical, soxr resampling plus a warning for mismatched rates or
   channels, a warning for lossy sources), measured into one integer **timing table** that also drives the lyrics, **YouTube chapters** and a **DaVinci
@@ -108,7 +95,16 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 
 ### Changed
 
+- **Preview from the GPU texture:** on a machine with OpenGL the preview shows the render context's texture directly (a GL view that blits it, with the
+  rounded corners, F3 overlay and moments timeline drawn over it) instead of copying every frame to the CPU and painting a `QImage`. Measured UI-thread
+  time per frame while playing: 5.3 ms -> 4.3-4.5 ms (see `docs/perf-baseline.md`). If the GL view cannot start the preview falls back to the old path
+  by itself; `MAREA_PREVIEW_GL=0` forces that path. Exports are untouched.
+
 - `ffmpeg.build_command` adds `+faststart` only for `.mp4` outputs.
+
+### Fixed
+
+- **Chroma · huge words cut off:** letters, trails and blur copies of a big word now stay inside the room they have, so the safe area no longer slices them (up to 7,600 px of ink lost on a landscape frame before, a few hundred now).
 
 ## [0.2.2] - 2026-11-18
 
@@ -222,6 +218,7 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 
 See the [GitHub release notes](https://github.com/zillazh3/ZH3-Marea/releases/tag/v0.1.2).
 
+[Unreleased]: https://github.com/zillazh3/ZH3-Marea/compare/v0.2.3...HEAD
 [0.2.3]: https://github.com/zillazh3/ZH3-Marea/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/zillazh3/ZH3-Marea/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/zillazh3/ZH3-Marea/compare/v0.2.0...v0.2.1

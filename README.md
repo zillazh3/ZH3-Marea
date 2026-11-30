@@ -36,6 +36,8 @@ engine, so what you see is what you get.
 - 🎣 **Anzuelo**: suggests the best lines for a 15, 30 or 60 s clip and queues A/B variants.
 - 🎬 **Three modes**: lyrics only, clip with song, and full song.
 - 💿 **Album**: join your songs into one gapless, sample-exact audio and one album video with smooth background, cinematic and lyric transitions.
+- 🎬 **Emotional moments**: slow cinematic swells on the strongest lines (push-in, focus pull, colour grade, letterbox), chosen from the lyrics and the audio.
+- 🌌 **Chroma atmosphere**: a constellation that grows with the song, mood effects, glitch and VHS looks (all optional).
 - 📐 **9:16, 16:9 and 1:1** with a live preview switcher and a layout designed for each ratio.
 - 🎞️ **Deterministic export**: fixed 1/60 s steps; the same job always produces the same pixels.
 - ⚡ **GPU** (OpenGL through Skia) with a CPU fallback, and optional GPU encoding (NVIDIA NVENC, AMD AMF or Intel Quick Sync, detected automatically).
@@ -50,18 +52,15 @@ engine, so what you see is what you get.
 - 🌐 **English and Spanish UI**, picked automatically from your Windows language.
 - 📦 **Portable**: one folder, one `.exe`, nothing to install.
 
-## 🆕 What's new in v0.2.0
+## 🆕 What's new in v0.2.3
 
-- 🌐 **English and Spanish interface**, with **automatic detection of your Windows language** and a selector in **Settings → Appearance → Language** (switches instantly, no restart). See [Localization](#-localization).
-- 🎞️ **Own-video and transparent backgrounds**, with alpha-channel export (WebM VP9, ProRes 4444 or PNG sequence).
-- 🌊 **Corrientes**: saved, shareable looks (Bajamar, Pleamar, Niebla and Abisal included), with partial apply and thumbnails.
-- 🎣 **Anzuelo**: suggests the best line ranges for 15, 30 or 60 s clips and queues A/B variants per Corriente.
-- ⚡ **GPU encoding and codecs**: real detection of NVIDIA NVENC, AMD AMF and Intel Quick Sync, and a choice of H.264, HEVC or AV1.
-- 📚 **Library** of projects and clips, a **Ctrl+K** command palette, and a redesigned Home and Settings.
-- 🎨 **Semantic per-word effects v2**: effects configuration, per-category variants, staging, new primitives and an effects gallery.
-- 🎚️ **More robust audio sync**: wider local offset range, offset detection using the vocal stem, and an **F3** debug overlay in the preview.
-- 🛡️ **Safer opening of shared files**: network (UNC) paths inside a project or an alignment file are ignored, so opening a shared file can't make Windows contact a remote share.
-- 🧭 The Spotify status now sits above the Settings button in the sidebar.
+- 💿 **Album**: turn a list of songs into one gapless, sample-exact album audio and one album video (OKLab background crossfades, lyric hand-over at every boundary), with YouTube chapters and a DaVinci Resolve marker EDL. Renders in parallel chunks and resumes after a cancel. See [Album](#-album).
+- 📐 **9:16, 16:9 and 1:1 across the app**: a live aspect switcher under the Editor preview and a layout designed for each ratio (9:16 frames are unchanged bit for bit).
+- 🎬 **Cinematic · Emotional moments**: the strongest lines get a long, slow swell (push-in, focus pull, colour grade, letterbox), planned per stanza and per exported clip, with manual marks, Album and loop support, and the option to **use the whole video as the background**.
+- 🌌 **Chroma atmosphere**: a seeded constellation that grows with the song, mood-driven effects, a glitch editor with an intensity timeline, backing vocals as a giant echo, cracking words and richer letter effects (glints, water, blood, embers); **Chroma Kinetic** now moves letter by letter.
+- ✍️ **Oleaje, kinetic typography (experimental)**: deterministic per-letter motion with presets and a studio page.
+- ⚡ **Smoother preview**: on machines with OpenGL the preview shows the render's GPU texture directly instead of copying every frame to the CPU. Exports are untouched.
+- 🛠️ Hardware acceleration setting, YUV conversion on the GPU for faster exports, and `tools/bench_*.py` benchmarks.
 
 Full list in [`CHANGELOG.md`](CHANGELOG.md).
 

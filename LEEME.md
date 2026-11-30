@@ -36,6 +36,8 @@ exactamente el mismo motor, así que lo que ves es lo que sale.
 - 🎣 **Anzuelo**: sugiere los mejores versos para un clip de 15, 30 o 60 s y encola variantes A/B.
 - 🎬 **Tres modos**: solo letra, clip con canción y canción completa.
 - 💿 **Álbum**: une tus canciones en un audio continuo exacto a la muestra y un video de álbum con transiciones suaves de fondo, cinemático y letra.
+- 🎬 **Momentos emocionales**: swells cinemáticos lentos en los versos más fuertes (acercamiento, enfoque, gradación, barras), elegidos a partir de la letra y el audio.
+- 🌌 **Atmósfera de Chroma**: una constelación que crece con la canción, efectos de ánimo, looks de glitch y VHS (todo opcional).
 - 📐 **9:16, 16:9 y 1:1** con selector en vivo en la vista previa y un diseño pensado para cada proporción.
 - 🎞️ **Export determinista**: pasos fijos de 1/60 s; el mismo trabajo da los mismos píxeles, siempre.
 - ⚡ **GPU** (OpenGL vía Skia) con respaldo en CPU, y codificación por GPU opcional (NVIDIA NVENC, AMD AMF o Intel Quick Sync, detectadas solas).
@@ -50,18 +52,15 @@ exactamente el mismo motor, así que lo que ves es lo que sale.
 - 🌐 **Interfaz en español e inglés**, elegida sola según el idioma de Windows.
 - 📦 **Portable**: una carpeta, un `.exe`, nada que instalar.
 
-## 🆕 Novedades en v0.2.0
+## 🆕 Novedades en v0.2.3
 
-- 🌐 **Interfaz en español e inglés**, con **detección automática del idioma de Windows** y un selector en **Ajustes → Apariencia → Idioma** (cambia al instante, sin reiniciar). Ver [Localización](#-localización).
-- 🎞️ **Fondo de video propio y fondo transparente**, con export con canal alfa (WebM VP9, ProRes 4444 o secuencia PNG).
-- 🌊 **Corrientes**: looks guardados y compartibles (Bajamar, Pleamar, Niebla y Abisal incluidos), con aplicación parcial y miniaturas.
-- 🎣 **Anzuelo**: sugiere los mejores rangos de versos para clips de 15, 30 o 60 s y encola variantes A/B por Corriente.
-- ⚡ **Codificación por GPU y códecs**: detección real de NVIDIA NVENC, AMD AMF e Intel Quick Sync, y elección de H.264, HEVC o AV1.
-- 📚 **Biblioteca** de proyectos y clips, paleta de comandos **Ctrl+K**, Inicio y Ajustes rediseñados.
-- 🎨 **Efectos semánticos por palabra v2**: configuración de efectos, variantes por categoría, puesta en escena, nuevas primitivas y galería de efectos.
-- 🎚️ **Sincronía de audio más robusta**: rango de desfase local más amplio, detección del desfase con la pista vocal y superposición de depuración con **F3** en la vista previa.
-- 🛡️ **Más seguridad al abrir archivos ajenos**: las rutas de red (UNC) dentro de un proyecto o de una alineación se ignoran, para que abrir un archivo compartido no haga que Windows se conecte a un recurso remoto.
-- 🧭 El estado de Spotify ahora está arriba del botón de Ajustes en el menú lateral.
+- 💿 **Álbum**: convierte una lista de canciones en un solo audio de álbum continuo y exacto a la muestra y un video de álbum (fundidos de fondo en OKLab, relevo de letra en cada cambio), con capítulos de YouTube y un EDL de marcadores para DaVinci Resolve. Renderiza en bloques en paralelo y se reanuda tras cancelar. Ver [Álbum](#-álbum).
+- 📐 **9:16, 16:9 y 1:1 en toda la app**: selector de proporción en vivo bajo la vista previa del Editor y un diseño pensado para cada proporción (los cuadros 9:16 no cambian ni un bit).
+- 🎬 **Cinemático · Momentos emocionales**: los versos más fuertes reciben un swell largo y lento (acercamiento, enfoque, gradación de color, barras), planeado por estrofa y por clip exportado, con marcas manuales, soporte para Álbum y loop, y la opción de **usar todo el video como fondo**.
+- 🌌 **Atmósfera de Chroma**: una constelación que crece con la canción, efectos según el ánimo, editor de glitch con línea de intensidad, voces de fondo como un eco gigante, palabras que se agrietan y efectos de letra más ricos (destellos, agua, sangre, brasas); **Chroma Kinetic** ahora se mueve letra por letra.
+- ✍️ **Oleaje, tipografía cinética (experimental)**: movimiento determinista por letra con presets y una página de estudio.
+- ⚡ **Vista previa más fluida**: en equipos con OpenGL la vista previa muestra directamente la textura de GPU del render en lugar de copiar cada cuadro a la CPU. Los exports no cambian.
+- 🛠️ Ajuste de aceleración por hardware, conversión YUV en la GPU para exports más rápidos y benchmarks en `tools/bench_*.py`.
 
 Lista completa en [`CHANGELOG.md`](CHANGELOG.md).
 
