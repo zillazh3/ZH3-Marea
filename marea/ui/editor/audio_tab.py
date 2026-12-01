@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QLabel, QSlider, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QLabel, QSlider, QSpinBox, QVBoxLayout, QWidget
 
 from marea.async_util import run_async
 from marea.audio import align, local
@@ -59,10 +59,12 @@ class AudioController:
 
         row = QHBoxLayout()
         ed.sl_offset = QSlider(Qt.Horizontal)
-        ed.lb_offset = QLabel("0 ms")
-        ed.lb_offset.setObjectName("Caption")
-        ed.lb_offset.setMinimumWidth(52)
+        ed.sp_offset = QSpinBox()  # the same offset, typed: the slider is coarse for a value read off a waveform
+        ed.sp_offset.setSuffix(" ms")
+        ed.sp_offset.setKeyboardTracking(False)  # applies on Enter or when it loses focus, not on every digit
+        ed.sp_offset.setFixedWidth(96)
         ed.sl_offset.valueChanged.connect(self.offset_changed)
+        ed.sp_offset.valueChanged.connect(ed.sl_offset.setValue)  # same range, so the slider clamps nothing
         offset_label = QLabel()
         lang.bind(offset_label, "audio.offset")
         offset_label.setObjectName("Muted")
@@ -71,7 +73,7 @@ class AudioController:
         lang.bind(ed.btn_auto, "audio.autoTip", "setToolTip")
         row.addWidget(offset_label)
         row.addWidget(ed.sl_offset, 1)
-        row.addWidget(ed.lb_offset)
+        row.addWidget(ed.sp_offset)
         row.addWidget(ed.btn_auto)
         lay.addLayout(row)
         lay.addStretch()
@@ -135,10 +137,11 @@ class AudioController:
         ed.wave.setVisible(is_local)
         lo, hi = LOCAL_OFFSET_RANGE if is_local else LOOPBACK_OFFSET_RANGE
         value = ed.project.audio_offset_ms if is_local else float(ed.settings.value("audio/loopback_offset_ms", 0))
-        with blocked_signals(ed.sl_offset):
+        with blocked_signals(ed.sl_offset), blocked_signals(ed.sp_offset):
             ed.sl_offset.setRange(lo, hi)
+            ed.sp_offset.setRange(lo, hi)
             ed.sl_offset.setValue(round(value))
-        ed.lb_offset.setText(f"{round(value):+d} ms")
+            ed.sp_offset.setValue(round(value))
         if is_local:
             fname = ed.project.audio_file.name if ed.project.audio_file else None
             lang.bind_fn(ed.lb_audio, "setText", lambda: ed.lb_audio.setText(
@@ -162,7 +165,8 @@ class AudioController:
         ed = self.editor
         if not ed.project:
             return
-        ed.lb_offset.setText(f"{v:+d} ms")
+        with blocked_signals(ed.sp_offset):
+            ed.sp_offset.setValue(v)
         if ed.cmb_source.currentData() == "local":
             ed.project.audio_offset_ms = float(v)
             ed.preview.set_audio_offset(float(v))

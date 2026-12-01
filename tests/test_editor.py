@@ -531,7 +531,19 @@ def test_auto_offset_local_file_sets_the_slider_and_the_project(win):
     e = auto_setup(win, "local", np.stack([audio, audio], axis=1))
     run_auto(win, e)
     assert e.sl_offset.value() == pytest.approx(230, abs=8) and e.project.audio_offset_ms == pytest.approx(230, abs=8)
-    assert e.lb_offset.text().startswith("+2") and e.btn_auto.isEnabled()
+    assert e.sp_offset.value() == e.sl_offset.value() and e.btn_auto.isEnabled()  # the typed box follows the slider
+
+
+def test_the_offset_can_be_typed_and_stays_in_step_with_the_slider(win):
+    from tests.test_offset import synth
+    audio = synth(win.editor.project.lyrics, 0)
+    e = auto_setup(win, "local", np.stack([audio, audio], axis=1))
+    e.sp_offset.setValue(-1234)
+    assert e.sl_offset.value() == -1234 and e.project.audio_offset_ms == -1234  # typing moves the slider and the project
+    e.sl_offset.setValue(321)
+    assert e.sp_offset.value() == 321 and e.project.audio_offset_ms == 321  # and the slider moves the box
+    e.sp_offset.setValue(99_999)
+    assert e.sp_offset.value() == 15_000 and e.sl_offset.value() == 15_000  # same clamp as the slider (local: +/-15 s)
 
 
 def test_auto_offset_without_file_or_with_unrelated_audio_changes_nothing_and_explains(win):
