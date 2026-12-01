@@ -7,6 +7,13 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-01
+
+### Changed
+
+- **Chroma Kinetic uses Oleaje's letter effects:** words with a WordFX effect are now drawn with the same letter renderer as the editor and the Oleaje studio, so glow, chromatic split, grain, motifs, particles and sparkles show on top of the moving letters, in the mode's two inks (the glow keeps the word's own hue). Each letter still appears at its syllable's onset. Cracking words and the exit fall keep the mode's own drawing.
+- **Chroma · Oleaje assignments are no longer clipped:** an assigned word plays its preset's parameters exactly as authored (no intensity cap, no forced settle/release/trails/blur), its letters may travel over the whole stage lane instead of their own slot, and a fast word is no longer toned down. Words without an assignment keep their semantic behavior.
+
 ## [0.2.3] - 2026-11-29
 
 ### Added
@@ -218,7 +225,8 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 
 See the [GitHub release notes](https://github.com/zillazh3/ZH3-Marea/releases/tag/v0.1.2).
 
-[Unreleased]: https://github.com/zillazh3/ZH3-Marea/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/zillazh3/ZH3-Marea/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/zillazh3/ZH3-Marea/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/zillazh3/ZH3-Marea/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/zillazh3/ZH3-Marea/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/zillazh3/ZH3-Marea/compare/v0.2.0...v0.2.1
