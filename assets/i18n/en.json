@@ -1211,7 +1211,11 @@
       "probeOk": "Audio captured (level {level} %). That's the right source.",
       "probeSilent": "No audio captured. Play something on Spotify and test again; if you use Voicemeeter, pick “Voicemeeter Out B1” or a physical speaker instead of its virtual output."
     },
+    "about": {
+      "version": "ZH3 Marea v{version}"
+    },
     "card": {
+      "about": "About",
       "appearance": "Appearance",
       "audio": "Audio",
       "experimental": "Experimental features",

@@ -28,6 +28,7 @@ from marea.secrets import KEYS
 from marea import i18n
 from marea.ui import lang, theme
 from marea.ui.widgets import ToggleSwitch, blocked_signals, make_button
+from marea.version import VERSION
 
 
 CARD_MIN = 640  # narrowest a settings card may get before the grid drops to one column
@@ -126,6 +127,11 @@ class SettingsBody(QWidget):
         self._export_section(self._card("settings.card.export"), settings)
         self._audio_section(self._card("settings.card.audio"), settings)
         self._experimental_section(self._card("settings.card.experimental"), settings)
+        version = QLabel()
+        version.setObjectName("Body")
+        version.setTextInteractionFlags(Qt.TextSelectableByMouse)  # easy to copy into a bug report
+        lang.bind(version, "settings.about.version", version=VERSION)
+        self._card("settings.card.about").addWidget(version)
         services.connection_changed.connect(lambda _: self._refresh())
         self._refresh()
         self._relayout()

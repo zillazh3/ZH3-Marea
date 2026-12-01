@@ -9,6 +9,14 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 
 ## [0.2.4] - 2026-12-01
 
+### Added
+
+- **Version in Settings:** a new **About** card at the end of Settings shows the installed version (for example *ZH3 Marea v0.2.4*), selectable so it can be copied into a bug report.
+
+### Fixed
+
+- **Chroma Kinetic no longer stalls when a word with effects appears:** the glow of a huge word was blurred and drawn at full size for every letter, every frame, freezing the preview for about 0.3 s (and breaking the audio with it). Glows of letters over 128 px are now made small and scaled up, and Chroma leaves out the word-level blur and ghost trail (Oleaje's own trails and echoes stay). A frame of a featured word goes from ~250 ms to ~55 ms in our measurements; the editor and the Oleaje studio are unchanged.
+
 ### Changed
 
 - **Chroma Kinetic uses Oleaje's letter effects:** words with a WordFX effect are now drawn with the same letter renderer as the editor and the Oleaje studio, so glow, chromatic split, grain, motifs, particles and sparkles show on top of the moving letters, in the mode's two inks (the glow keeps the word's own hue). Each letter still appears at its syllable's onset. Cracking words and the exit fall keep the mode's own drawing.
