@@ -1198,7 +1198,8 @@ class ChromaRenderer:
         inked = [t >= word.syllables[s].begin + word.syllables[s].duration for s in word.letter_syl]
         base = self._reach_view(view, reach, inked) if view.trail or view.ghosts else view
         poses = [self._letter_pose(word, i, lt, room, view, hold, rebound, amp) for i, lt in enumerate(word.glyphs)]
-        return replace(base, dx=[p[0] for p in poses], dy=[p[1] for p in poses], rot=[p[2] for p in poses],
+        # flash=0: the kick's white flash reads as a scan-like shine sweeping over dark letters
+        return replace(base, flash=[0.0] * n, dx=[p[0] for p in poses], dy=[p[1] for p in poses], rot=[p[2] for p in poses],
                        sx=[p[3] for p in poses], sy=[p[4] for p in poses],
                        alpha=[r * max(0.0, min(1.0, a)) for r, a in zip(reveal, view.alpha)],
                        sep=[d * reach * min(1.0, amp) for d in view.sep])

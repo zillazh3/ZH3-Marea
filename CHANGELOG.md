@@ -16,6 +16,7 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 
 ### Fixed
 
+- **Chroma Kinetic no longer shows a scan-like shine on dark letters:** the white flash of each syllable's kick, which swept letter by letter over the word (visible mostly on black ink), is no longer drawn in Chroma. Oleaje keeps its flash.
 - **Chroma Kinetic no longer stalls when a word with effects appears:** the glow of a huge word was blurred and drawn at full size for every letter, every frame, freezing the preview for about 0.3 s (and breaking the audio with it). Glows of letters over 128 px are now made small and scaled up, and Chroma leaves out the word-level blur and ghost trail (Oleaje's own trails and echoes stay). A frame of a featured word goes from ~250 ms to ~55 ms in our measurements; the editor and the Oleaje studio are unchanged.
 
 - **Spotify warnings no longer flood:** a flaky answer from Spotify (an error, an answer, an error...) raised a toast every few seconds. The "now playing" check now warns only after 3 failures in a row and at most once a minute, and the HTTP status of every rejected request is written to `data/marea.log` to find out what Spotify is answering.
