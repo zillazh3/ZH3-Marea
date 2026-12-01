@@ -551,18 +551,57 @@ def _assigned(params, text="NEUTRAL", **options):
     return ChromaRenderer(ly, (270, 480), ChromaOptions(transparent=True, **options), plan), ly
 
 
-def test_an_oleaje_assignment_plays_as_authored_with_only_readability_protected():
+def test_an_oleaje_assignment_plays_exactly_as_authored():
     from marea.kinetic.params import KineticParams
     r, _ = _assigned(KineticParams(behavior="wave", intensity=1.1, settle_s=0.55, release_s=0.9, trails=True, blur=True, active_gain=0.18))
     word = r.cards[0].words[0]
     p = r._kin_params(word, r.cards[0], False)
     assert (p.behavior, p.intensity, p.trails, p.blur) == ("wave", 1.1, True, True)  # nothing stripped
-    assert p.settle_s >= 0.55 and p.release_s >= 0.9 and p.active_gain >= 0.18
+    assert (p.settle_s, p.release_s, p.active_gain) == (0.55, 0.9, 0.18)  # no readability floors either
     draw_frame(r, 1.075)
     assert r._rebound(word, 1.075) is None
     quick, _ = _assigned(KineticParams(behavior="wave", intensity=3.0, settle_s=0.05, release_s=0.1, active_gain=0.0))
     q = quick._kin_params(quick.cards[0].words[0], quick.cards[0], False)
-    assert q.intensity <= 1.2 and q.settle_s > 0.05  # a stronger preset is capped and a word is never stuck moving
+    assert (q.intensity, q.settle_s, q.release_s, q.active_gain) == (1.5, 0.05, 0.1, 0.0)  # only the preset's own ranges clamp
+
+
+def test_an_assigned_word_travels_the_stage_without_the_old_reach_or_pace_caps():
+    from marea.kinetic.params import KineticParams
+    r, _ = _assigned(KineticParams(behavior="gravity", intensity=1.5, gravity=1.0, floor_em=5.0, active_gain=0.2), semantic=0)
+    word = r.cards[0].words[0]
+    draw_frame(r, 1.5)
+    assert word.oleaje and r._letter_amp(word, 1.5) == r._animation / 0.65  # pace never halves an authored motion
+    views = [r._view(word, float(t)) for t in np.arange(1.0, 5.0, 0.1)]
+    view = max(views, key=lambda v: max(abs(d) for d in v.dy))
+    assert max(abs(d) for d in view.dy) > 0.30  # the simulation really travels past the old REACH_EM
+    pose = ChromaRenderer._letter_pose(word, 0, word.glyphs[0], (), view, None, None, 1.0)
+    assert max(abs(ChromaRenderer._letter_pose(word, i, lt, (), view, None, None, 1.0)[1]) for i, lt in enumerate(word.glyphs)) > 0.30
+    word.oleaje = False
+    assert max(abs(ChromaRenderer._letter_pose(word, i, lt, (), view, None, None, 1.0)[1]) for i, lt in enumerate(word.glyphs)) <= 0.30 + 1e-9
+
+
+def test_oleaje_wordfx_effects_draw_on_chroma_letters(monkeypatch):
+    import marea.render.chroma as chroma
+    from marea.kinetic.params import KineticParams
+    calls = []
+    real = chroma.draw_word_fx
+    monkeypatch.setattr(chroma, "draw_word_fx", lambda *a, **k: (calls.append(k["kin"]), real(*a, **k))[1])
+    ly = Lyrics([Line(1000, 2600, syllables=[Syllable("fue", 1000, 1500, True), Syllable("go", 1500, 2400)])])
+    plan = build_plan(ly, track_id="fx-in-chroma")
+    r = ChromaRenderer(ly, (270, 480), ChromaOptions(transparent=True), plan)
+    word = r.cards[0].words[0]
+    assert word.fx is not None
+    assert not draw_frame(r, 0.9)[..., 3].any() and not calls  # nothing before the onset
+    first = draw_frame(r, 1.8)
+    assert calls and any(len(k.alpha) == len(word.glyphs) for k in calls)
+    assert first[..., 3].any()
+    off = ChromaRenderer(ly, (270, 480), ChromaOptions(transparent=True, semantic=0), plan)
+    n = len(calls)
+    draw_frame(off, 1.8)
+    assert len(calls) == n  # semantic 0 keeps the plain letters
+    for t in (1.2, 2.0, 1.8):  # seeking is bit-exact on this path too
+        draw_frame(r, t)
+    assert np.array_equal(draw_frame(r, 1.8), first)
 
 
 def test_a_fragment_assignment_breaks_letters_into_two_halves(monkeypatch):

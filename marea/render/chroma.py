@@ -28,9 +28,10 @@ from marea.wordfx._math import lerp_rgb
 from marea.wordfx.anim import LetterState, hash01
 from marea.wordfx.composer import seed_for
 from marea.wordfx.contrast import contrast
-from marea.wordfx.kinetic_bridge import KineticLines, _Group
+from marea.wordfx.kinetic_bridge import KinView, KineticLines, _Group
 from marea.wordfx.matcher import word_groups
-from marea.wordfx.render import CENTER_Y, _body_split, _draw_kin_extras, _scratch, _split_paths, _word_blobs, letters_for
+from marea.wordfx.render import (CENTER_Y, _backdrop_dark_factor, _body_split, _draw_kin_extras, _scratch, _split_paths, _word_blobs,
+                                 draw_word_fx, letters_for)
 
 
 _ALIASES = {
@@ -143,6 +144,7 @@ class _Word:
     fragments: bool = False
     departure: "_Departure | None" = None
     pace: float = 1.0  # 1 for a word sung in 0.9 s or more, down to 0.3 for a very fast one: scales how much it moves
+    oleaje: bool = False  # an Oleaje assignment drives this word: its motion plays as authored (no reach, pose or pace caps)
 
 
 @dataclass(slots=True)
@@ -225,7 +227,7 @@ class ChromaRenderer:
             if atm.vhs:
                 self._vhs = Vhs(atm.vhs_amount, (self.w, self.h), seed, options.reduced)
         self._seed = seed
-        self._letterfx, self._fx_tints = LetterFx(), {}
+        self._letterfx, self._fx_tints, self._fx_params = LetterFx(), {}, {}
         self._light = tuple(self._lighting(accent) for accent in self._inks)
         self._clip = skia.Rect.MakeLTRB(self.left * 0.6, self.top * 0.7,
                                       self.right + self.w * 0.02, self.bottom + self.h * 0.025)
@@ -358,6 +360,7 @@ class ChromaRenderer:
                     hero.recipe = recipe_for(hero.text, hero.category)
                 for word in batch:
                     assigned = self.wordfx.kinetic.get((li, word.index)) if self.wordfx is not None else None
+                    word.oleaje = assigned is not None
                     word.fragments = word.end > word.begin and (
                         word.crack > 0 or (assigned is not None and assigned.params.behavior == "fragment"
                                            and assigned.params.intensity > 0.0))
@@ -438,6 +441,8 @@ class ChromaRenderer:
                     row_bottom = row_top + line_height * size * card.sy
                     if single:
                         row_top, row_bottom = lane_top, lane_bottom
+                    if word.oleaje:  # an assigned word may travel over the whole stage lane, not just its own slot
+                        left, right, row_top, row_bottom = self.left, self.right, lane_top, lane_bottom
                     ink = word.bounds
                     cx, cy = word.x + width * card.sx / 2, baseline - size * card.sy * 0.36
                     word.fit_x = ((ink.left() - width / 2) * card.sx, (ink.right() - width / 2) * card.sx,
@@ -505,17 +510,14 @@ class ChromaRenderer:
             word.glyph_blobs = _word_blobs(self.fonts, word.text, word.size)
 
     def _kin_params(self, word, card, hero):
-        """Oleaje's own assignment (Studio, per song or the category defaults) plays as authored; a word without one gets its semantic
-        behavior, otherwise a per-letter elastic pop. Only readability is protected: a sung word is back on its anchors soon enough."""
+        """Oleaje's own assignment (Studio, per song or the category defaults) plays exactly as authored; a word without one gets its
+        semantic behavior, otherwise a per-letter elastic pop."""
         assignment = self.wordfx.kinetic.get((card.line, word.index)) if self.wordfx is not None else None
+        if assignment is not None:
+            return assignment.params.clamped()
         # A fast word settles sooner (rounded so words of similar pace share one simulation).
         settle = max(0.08, round(0.42 * word.pace / 0.02) * 0.02)
         release = max(0.1, round(0.35 * word.pace / 0.02) * 0.02)
-        if assignment is not None:
-            p = assignment.params
-            return replace(p, intensity=min(1.2, p.intensity), settle_s=max(p.settle_s, round(0.7 * settle / 0.02) * 0.02),
-                           release_s=max(p.release_s, round(0.7 * release / 0.02) * 0.02), active_gain=max(p.active_gain, 0.08 if hero else 0.04),
-                           trails=p.trails or hero, blur=p.blur or hero).clamped()
         if word.category:
             params, keep = KineticParams(behavior=_BEHAVIORS[word.category], intensity=1.0 if hero else 0.7, response=1.0), 0.12 if hero else 0.0
         else:
@@ -976,21 +978,51 @@ class ChromaRenderer:
             canvas.drawPath(path, self._edge)
             canvas.restore()
 
+    @staticmethod
+    def _reach_view(view, reach, inked):
+        """`view` with every offset, trail and echo copy scaled by the room the letters have: a huge word has none, so its trails collapse
+        onto the letters. `inked`: per letter, whether it is fully revealed (only those leave copies)."""
+        return replace(view, ghosts=[(g[0], g[1] * reach, g[2] * reach, g[3] * reach, 1.0 + (g[4] - 1.0) * reach, g[5])
+                                     for g in view.ghosts if inked[g[0]]],
+                       trail=[([d * reach for d in tr[0]], [d * reach for d in tr[1]], [d * reach for d in tr[2]],
+                               [1.0 + (d - 1.0) * reach for d in tr[3]], [1.0 + (d - 1.0) * reach for d in tr[4]], tr[5],
+                               [m and ok for m, ok in zip(tr[6], inked)]) for tr in view.trail],
+                       dx=[d * reach for d in view.dx], dy=[d * reach for d in view.dy], rot=[d * reach for d in view.rot],
+                       sx=[1.0 + (d - 1.0) * reach for d in view.sx], sy=[1.0 + (d - 1.0) * reach for d in view.sy],
+                       vx=[v * reach if ok else 0.0 for v, ok in zip(view.vx, inked)], vy=[v * reach if ok else 0.0 for v, ok in zip(view.vy, inked)])
+
+    @staticmethod
+    def _letter_pose(word, i, lt, room, view, hold, rebound, amp):
+        """Letter `i`'s final pose (dx, dy in em, rot in rad, sx, sy, wave): the simulation plus the syllable rebound and the held-syllable
+        wave, kept inside the word's room. An Oleaje-assigned word is only bound by that room; the rest also has a short reach."""
+        size = word.size
+        reach, turn, lo, hi = (4.0, 3.2, -0.9, 1.5) if word.oleaje else (REACH_EM, 0.45, -0.4, 0.5)
+        wave = hold[i] if hold else 0.0
+        bounce = rebound[i] if rebound else 0.0
+        dx = max(-reach, min(reach, view.dx[i] * amp))
+        dy = max(-reach, min(reach, (view.dy[i] - REBOUND.lift * bounce) * amp)) - 0.10 * wave * amp
+        rot = max(-turn, min(turn, view.rot[i] * amp))
+        swell = REBOUND.swell * bounce
+        sx = 1.0 + max(lo, min(hi, (view.sx[i] - 1.0 + swell) * amp)) + 0.08 * wave * amp
+        sy = 1.0 + max(lo, min(hi, (view.sy[i] - 1.0 + swell) * amp)) + 0.08 * wave * amp
+        if room:  # never leave the slot: a huge word has hardly any room, so it pops by scale and rotation within it
+            rl, rr, il, ir, ru, rd, up, down = room
+            hw = lt.w / (2 * size)
+            left, right = rl + max(0.0, lt.x - il) / size, rr + max(0.0, ir - lt.x - lt.w) / size
+            sx, sy = min(sx, 1.0 + min(left, right) / max(hw, 1e-6)), min(sy, 1.0 + min(ru, rd) / max(up, down))
+            gx, gu, gd = hw * max(0.0, sx - 1.0), up * max(0.0, sy - 1.0), down * max(0.0, sy - 1.0)
+            dx = max(min(0.0, gx - left), min(max(0.0, right - gx), dx))
+            dy = max(min(0.0, gu - ru), min(max(0.0, rd - gd), dy))
+            rot *= min(1.0, min(ru, rd, left, right) / 0.12)
+        return dx, dy, rot, sx, sy, wave
+
     def _draw_letters(self, canvas, word, room, view, hold, rebound, t, color, tint, alpha, accent, amp, fall=None):
         """The word letter by letter, each at its own Oleaje pose; a letter exists from its syllable's onset, never before."""
         size, cy = word.size, -CENTER_Y * word.size
         reach = min(1.0, min(room[0], room[1], room[4], room[5]) / REACH_EM) if room else 1.0  # 0 = no free space: trails stay home
         if fall is None and (view.trail or view.ghosts):  # only copy letters that are already fully inked
             inked = [t >= word.syllables[s].begin + word.syllables[s].duration for s in word.letter_syl]
-            # Every copy shares the room the letters have: a huge word has none, so its trails collapse onto the letters.
-            kin = replace(view, ghosts=[(g[0], g[1] * reach, g[2] * reach, g[3] * reach, 1.0 + (g[4] - 1.0) * reach, g[5])
-                                        for g in view.ghosts if inked[g[0]]],
-                          trail=[([d * reach for d in tr[0]], [d * reach for d in tr[1]], [d * reach for d in tr[2]],
-                                  [1.0 + (d - 1.0) * reach for d in tr[3]], [1.0 + (d - 1.0) * reach for d in tr[4]], tr[5],
-                                  [m and ok for m, ok in zip(tr[6], inked)]) for tr in view.trail],
-                          dx=[d * reach for d in view.dx], dy=[d * reach for d in view.dy], rot=[d * reach for d in view.rot],
-                          sx=[1.0 + (d - 1.0) * reach for d in view.sx], sy=[1.0 + (d - 1.0) * reach for d in view.sy],
-                          vx=[v * reach if ok else 0.0 for v, ok in zip(view.vx, inked)], vy=[v * reach if ok else 0.0 for v, ok in zip(view.vy, inked)])
+            kin = self._reach_view(view, reach, inked)
             rest = LetterState(0.0, 0.0, 1.0, 0.0, 1.0, accent, 0.0, 0.0)
             _draw_kin_extras(canvas, kin, [rest] * len(inked), [rest] * len(inked), word.glyph_blobs, [lt.x for lt in word.glyphs],
                              word.glyphs, 0.0, cy, size, alpha * min(1.0, amp), _scratch())
@@ -999,23 +1031,7 @@ class ChromaRenderer:
             elapsed = t - syllable.begin
             if elapsed < 0 and (fall is None or syllable.begin > word.end):
                 continue
-            wave = hold[i] if hold else 0.0
-            bounce = rebound[i] if rebound else 0.0
-            dx = max(-REACH_EM, min(REACH_EM, view.dx[i] * amp))
-            dy = max(-REACH_EM, min(REACH_EM, (view.dy[i] - REBOUND.lift * bounce) * amp)) - 0.10 * wave * amp
-            rot = max(-0.45, min(0.45, view.rot[i] * amp))
-            swell = REBOUND.swell * bounce
-            sx = 1.0 + max(-0.4, min(0.5, (view.sx[i] - 1.0 + swell) * amp)) + 0.08 * wave * amp
-            sy = 1.0 + max(-0.4, min(0.5, (view.sy[i] - 1.0 + swell) * amp)) + 0.08 * wave * amp
-            if room:  # never leave the slot: a huge word has hardly any room, so it pops by scale and rotation within it
-                rl, rr, il, ir, ru, rd, up, down = room
-                hw = lt.w / (2 * size)
-                left, right = rl + max(0.0, lt.x - il) / size, rr + max(0.0, ir - lt.x - lt.w) / size
-                sx, sy = min(sx, 1.0 + min(left, right) / max(hw, 1e-6)), min(sy, 1.0 + min(ru, rd) / max(up, down))
-                gx, gu, gd = hw * max(0.0, sx - 1.0), up * max(0.0, sy - 1.0), down * max(0.0, sy - 1.0)
-                dx = max(min(0.0, gx - left), min(max(0.0, right - gx), dx))
-                dy = max(min(0.0, gu - ru), min(max(0.0, rd - gd), dy))
-                rot *= min(1.0, min(ru, rd, left, right) / 0.12)
+            dx, dy, rot, sx, sy, wave = self._letter_pose(word, i, lt, room, view, hold, rebound, amp)
             ink = lerp_rgb(color, tint, max(min(1.0, view.flash[i] * 0.9), 0.5 * wave))
             cx = lt.x + lt.w / 2
             canvas.save()
@@ -1149,8 +1165,53 @@ class ChromaRenderer:
             canvas.translate(-word.width / 2, word.size * 0.36)
 
     def _letter_amp(self, word, t):
-        return (self._animation / DEFAULT_ANIMATION * (0.5 + 0.5 * word.pace)
+        return (self._animation / DEFAULT_ANIMATION * (1.0 if word.oleaje else 0.5 + 0.5 * word.pace)
                 * (1.0 - smoothstep((t - word.end - EXIT_RIPPLE_S) / EXIT_SETTLE_S)))
+
+    def _word_fx_params(self, word, color, bg):
+        """The word's WordFX params in Chroma's two inks: letters (and the particles that follow them) take `color`, the glow keeps the
+        word's own hue pulled toward `color` until it reads on `bg`. Cached: it only depends on the word and the phrase's palette."""
+        key = id(word), color, bg
+        if key not in self._fx_params:
+            p = word.fx.params
+            hue = p.glow_color or p.color_from
+            glow = next((tuple(int(c) for c in cand) for cand in (lerp_rgb(hue, color, m) for m in (0.0, 0.3, 0.6, 1.0))
+                         if contrast(cand, bg) >= 1.4), color)
+            self._fx_params[key] = replace(p, color_from=color, color_to=color, osc_hz=0.0, tint_spread="", spacing_em=0.0, glow_color=glow)
+        return self._fx_params[key]
+
+    def _fx_kin(self, word, room, view, hold, rebound, t, amp):
+        """The word's per-letter pose as the `KinView` WordFX draws with: Chroma's own bounded poses, plus each letter's reveal in `alpha`
+        (nothing before its syllable's onset, then it fades in over the syllable's reveal window)."""
+        n = len(word.glyphs)
+        reveal = []
+        for s in word.letter_syl:
+            syllable = word.syllables[s]
+            elapsed = t - syllable.begin
+            reveal.append(0.0 if elapsed < 0 else 1.0 if elapsed >= syllable.duration else 0.42 + 0.58 * EASE_OUT(elapsed / syllable.duration))
+        if view is None:
+            zero = [0.0] * n
+            return KinView(zero, zero, zero, [1.0] * n, [1.0] * n, reveal, zero, zero, zero, zero, zero, [], [], False, False)
+        reach = min(1.0, min(room[0], room[1], room[4], room[5]) / REACH_EM) if room else 1.0
+        inked = [t >= word.syllables[s].begin + word.syllables[s].duration for s in word.letter_syl]
+        base = self._reach_view(view, reach, inked) if view.trail or view.ghosts else view
+        poses = [self._letter_pose(word, i, lt, room, view, hold, rebound, amp) for i, lt in enumerate(word.glyphs)]
+        return replace(base, dx=[p[0] for p in poses], dy=[p[1] for p in poses], rot=[p[2] for p in poses],
+                       sx=[p[3] for p in poses], sy=[p[4] for p in poses],
+                       alpha=[r * max(0.0, min(1.0, a)) for r, a in zip(reveal, view.alpha)],
+                       sep=[d * reach * min(1.0, amp) for d in view.sep])
+
+    def _draw_fx_word(self, canvas, word, room, view, hold, rebound, t, color, alpha, amp):
+        """The word through Oleaje's own letter renderer: glow, chromatic split, fracture, grain, trails, motifs, particles and sparkles
+        on top of the simulated letters (same `draw_word_fx` the editor and the Oleaje studio use)."""
+        bg = self._palettes[self._inverted_at(t)][0]
+        params = self._word_fx_params(word, color, bg)
+        onsets = [word.syllables[s].begin for s in word.letter_syl]
+        draw_word_fx(canvas, self.fonts, replace(word.fx, params=params), word.glyphs, 0.0, 0.0, word.size, t,
+                     rms=self.wordfx.rms_at(t), reduce=self.options.reduced or not self._animation, strain=self.wordfx.strain_at(t),
+                     onsets=onsets, wipe_alpha=_clamp(alpha * self._alpha_scale), adapted_params=params,
+                     dark_factor=_backdrop_dark_factor(None if self.options.transparent else bg),
+                     kin=self._fx_kin(word, room, view, hold, rebound, t, amp))
 
     def _draw_word(self, canvas, word, card, hero, focused, t, fg, accent):
         if not self._word_visible(word, card, t):
@@ -1166,7 +1227,10 @@ class ChromaRenderer:
         hold = self._hold(word, t) if self._animation else None
         rebound = self._rebound(word, t) if view is not None else None
         cracking = bool(word.cracks) and t < word.end
-        if view is not None and (hold or rebound or cracking or not self._resting(view)):
+        if (self._animation and word.fx is not None and word.letter_syl and not word.cracks and self.options.semantic > 0
+                and not card.approx and not card.background):
+            self._draw_fx_word(canvas, word, self._room(word, card, *pose), view, hold, rebound, t, color, alpha, self._letter_amp(word, t))
+        elif view is not None and (hold or rebound or cracking or not self._resting(view)):
             self._draw_letters(canvas, word, self._room(word, card, *pose), view, hold, rebound, t, color, fg if hero else accent,
                                alpha, accent, self._letter_amp(word, t))
         elif card.approx:
