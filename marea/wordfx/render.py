@@ -69,20 +69,42 @@ def _word_blobs(fonts, text: str, size: float) -> tuple[skia.TextBlob, ...]:
     return tuple(fonts.text(ch, size)[0] for ch in text)
 
 
-@lru_cache(maxsize=240)  # ~0.4 MB max at 60 px across 3 spread tiers
-def _glow_sprite(fonts, ch: str, size: float, w: float, sigma_em: float, asc: float, desc: float) -> tuple[skia.Image, int]:
-    """Pre-blurred white glyph sprite cached by its full geometry (zero per-frame blur cost); config changes just miss the cache."""
-    sigma = sigma_em * size
+GLOW_SPRITE_MAX_PX = 128.0  # a glow is a heavy blur: letters bigger than this get a sprite of this size, drawn scaled up
+
+
+@lru_cache(maxsize=240)  # ~0.3 MB max per sprite (128 px letters), across 3 spread tiers
+def _glow_sprite(fonts, ch: str, size: float, w: float, sigma_em: float, asc: float, desc: float,
+                 rgb: tuple[int, int, int] | None = None) -> tuple[skia.Image, float, float]:
+    """Pre-blurred glyph sprite cached by its full geometry (zero per-frame blur cost); config changes just miss the cache.
+    Returns (image, pad in full-size px, k). The image is `k` times the letter's size: k < 1 only for letters over `GLOW_SPRITE_MAX_PX`
+    (a 400 px word would otherwise blur and draw ~1 Mpx per letter per frame), and then it is already painted in `rgb`, because a
+    colour filter makes Skia's scaled image draw ~20x slower. Small letters keep the white sprite that `_draw_glow_sprite` tints."""
+    k = min(1.0, GLOW_SPRITE_MAX_PX / size)
+    sigma = sigma_em * size * k
     pad = math.ceil(3 * sigma)
-    surf = skia.Surface(math.ceil(w) + 2 * pad, math.ceil((asc + desc) * size) + 2 * pad)
-    surf.getCanvas().drawTextBlob(fonts.text(ch, size)[0], pad, pad + asc * size, skia.Paint(
-        AntiAlias=True, Color=skia.ColorWHITE, MaskFilter=skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, sigma)))
-    return surf.makeImageSnapshot(), pad
+    surf = skia.Surface(math.ceil(w * k) + 2 * pad, math.ceil((asc + desc) * size * k) + 2 * pad)
+    surf.getCanvas().drawTextBlob(fonts.text(ch, size * k)[0], pad, pad + asc * size * k, skia.Paint(
+        AntiAlias=True, Color=skia.ColorSetRGB(*rgb) if k < 1.0 and rgb is not None else skia.ColorWHITE,
+        MaskFilter=skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, sigma)))
+    return surf.makeImageSnapshot(), pad / k, k
 
 
-def _glow_image(fonts, ch: str, size: float, w: float, tier: int = 1) -> tuple[skia.Image, int]:
+def _glow_image(fonts, ch: str, size: float, w: float, tier: int, rgb: tuple[int, int, int]) -> tuple[skia.Image, float, float]:
     fx = config.FX
-    return _glow_sprite(fonts, ch, size, w, fx.glow_sigmas[tier], fx.glow_asc, fx.glow_desc)
+    # Big letters bake the colour into the sprite (cached per colour, quantized to 8 levels so a drifting colour cannot thrash the cache).
+    baked = tuple(min(255, round(c / 8) * 8) for c in rgb) if size > GLOW_SPRITE_MAX_PX else None
+    return _glow_sprite(fonts, ch, size, w, fx.glow_sigmas[tier], fx.glow_asc, fx.glow_desc, baked)
+
+
+def _draw_glow_sprite(canvas, sprite, x: float, y: float, paint, rgb: tuple[int, int, int], alpha: float) -> None:
+    """Draw a `_glow_image` sprite in `rgb` at `alpha`, its top-left corner (pad included) at (x, y). `paint` is never shared between sizes."""
+    img, _, k = sprite
+    paint.setAlphaf(alpha)
+    if k >= 1.0:
+        paint.setColorFilter(_tint_cf(_argb(rgb, 1.0)))
+        canvas.drawImage(img, x, y, _SAMP_LINEAR, paint)
+    else:
+        canvas.drawImageRect(img, skia.Rect.MakeXYWH(x, y, img.width() / k, img.height() / k), _SAMP_LINEAR, paint)
 
 
 def _glow_tier(glow_spread: float) -> int:
@@ -983,7 +1005,8 @@ def draw_word_fx(canvas: skia.Canvas, fonts, fx: FxWord, letters: Sequence[Lette
         gain = fx.glow_gain * p.glow_gain * build
         gain *= 1.0 - (1.0 - df) * (1.0 - fx.glow_bright_floor)
         add_inner = df > 0.05 and p.glow_spread >= 0.30 and not reduce
-        plus_paint = skia.Paint(BlendMode=skia.BlendMode.kPlus) if add_inner else None
+        big = size > GLOW_SPRITE_MAX_PX  # Skia draws a scaled image ~25x slower when it is rotated or added (kPlus): big glows skip both
+        plus_paint = skia.Paint(BlendMode=skia.BlendMode.kSrcOver if big else skia.BlendMode.kPlus) if add_inner else None
         for i, st in enumerate(states):
             a = min(1.0, st.glow * 0.7 * gain) * st.alpha * wipe_alpha
             if c_letters is not None:
@@ -991,19 +1014,15 @@ def draw_word_fx(canvas: skia.Canvas, fonts, fx: FxWord, letters: Sequence[Lette
             if a < 0.01:
                 continue
             gcol = p.glow_color if p.glow_color is not None else st.color
-            img, pad_g = _glow_image(fonts, letters[i].ch, size, letters[i].w, tier)
-            _enter(canvas, st, xs[i] + letters[i].w / 2, cy, size)
-            glow_paint.setAlphaf(a)
-            glow_paint.setColorFilter(_tint_cf(_argb(gcol, 1.0)))
-            canvas.drawImage(img, xs[i] - pad_g, base - config.FX.glow_asc * size - pad_g, _SAMP_LINEAR, glow_paint)
+            _enter(canvas, replace(st, rot_deg=0.0) if big else st, xs[i] + letters[i].w / 2, cy, size)
+            sprite = _glow_image(fonts, letters[i].ch, size, letters[i].w, tier, gcol)
+            _draw_glow_sprite(canvas, sprite, xs[i] - sprite[1], base - config.FX.glow_asc * size - sprite[1], glow_paint, gcol, a)
             if plus_paint is not None and st.glow > 0.25:
                 a_plus = min(0.45, a * 0.42 * df * p.glow_spread)
                 if a_plus >= 0.01:
                     inner_col = (255, 224, 150) if p.particle_kind == "ember" else lerp_rgb(gcol, (255, 255, 255), config.FX.glow_core_white)
-                    img0, pad0 = _glow_image(fonts, letters[i].ch, size, letters[i].w, 0)
-                    plus_paint.setAlphaf(a_plus)
-                    plus_paint.setColorFilter(_tint_cf(_argb(inner_col, 1.0)))
-                    canvas.drawImage(img0, xs[i] - pad0, base - config.FX.glow_asc * size - pad0, _SAMP_LINEAR, plus_paint)
+                    sprite0 = _glow_image(fonts, letters[i].ch, size, letters[i].w, 0, inner_col)
+                    _draw_glow_sprite(canvas, sprite0, xs[i] - sprite0[1], base - config.FX.glow_asc * size - sprite0[1], plus_paint, inner_col, a_plus)
             canvas.restore()
 
     sigma = states[0].blur_em * size * 0.5

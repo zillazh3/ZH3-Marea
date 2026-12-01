@@ -1170,14 +1170,16 @@ class ChromaRenderer:
 
     def _word_fx_params(self, word, color, bg):
         """The word's WordFX params in Chroma's two inks: letters (and the particles that follow them) take `color`, the glow keeps the
-        word's own hue pulled toward `color` until it reads on `bg`. Cached: it only depends on the word and the phrase's palette."""
+        word's own hue pulled toward `color` until it reads on `bg`. No word-level blur and no ghost trail: on a ~400 px word they cost
+        about 250 and 70 ms a frame, the letters stay sharp, and Oleaje's own trails and echoes already cover the trail.
+        Cached: it only depends on the word and the phrase's palette."""
         key = id(word), color, bg
         if key not in self._fx_params:
             p = word.fx.params
             hue = p.glow_color or p.color_from
             glow = next((tuple(int(c) for c in cand) for cand in (lerp_rgb(hue, color, m) for m in (0.0, 0.3, 0.6, 1.0))
                          if contrast(cand, bg) >= 1.4), color)
-            self._fx_params[key] = replace(p, color_from=color, color_to=color, osc_hz=0.0, tint_spread="", spacing_em=0.0, glow_color=glow)
+            self._fx_params[key] = replace(p, color_from=color, color_to=color, osc_hz=0.0, tint_spread="", spacing_em=0.0, blur_em=0.0, trail=0.0, glow_color=glow)
         return self._fx_params[key]
 
     def _fx_kin(self, word, room, view, hold, rebound, t, amp):

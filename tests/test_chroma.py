@@ -616,6 +616,21 @@ def test_a_fragment_assignment_breaks_letters_into_two_halves(monkeypatch):
     assert worst > 200 and calls  # the halves were really drawn
 
 
+def test_big_chroma_words_keep_their_glow_cheap():
+    """A 400 px word used to blur and draw a megapixel glow per letter per frame (0.3 s stalls, audio underruns)."""
+    import marea.wordfx.render as wfx
+    from marea.render.text import Fonts
+    fonts, color = Fonts(), (255, 120, 40)
+    big = wfx._glow_image(fonts, "A", 400, 240, 2, color)
+    assert big[2] < 1.0 and big[0].width() < 300 and big[0].height() < 400  # small sprite, scaled up when drawn
+    small = wfx._glow_image(fonts, "A", 76, 46, 2, color)
+    assert small[2] == 1.0 and wfx._glow_image(fonts, "A", 76, 46, 2, (1, 2, 3))[0] is small[0]  # editor sizes: same white sprite, any tint
+    ly = Lyrics([Line(1000, 2600, syllables=[Syllable("fuego", 1000, 2400)])])
+    r = ChromaRenderer(ly, (270, 480), ChromaOptions(transparent=True), build_plan(ly, track_id="cheap-glow"))
+    params = r._word_fx_params(r.cards[0].words[0], (255, 255, 255), (0, 0, 0))
+    assert params.blur_em == 0.0 and params.trail == 0.0  # the two costliest word effects stay off in Chroma
+
+
 def test_particles_finish_behind_the_next_phrase(monkeypatch):
     ly = Lyrics([Line(1000, 2250, syllables=[Syllable("amor", 1000, 2250)]),
                  Line(2250, 4400, syllables=[Syllable("siguiente", 2250, 4400)])])
