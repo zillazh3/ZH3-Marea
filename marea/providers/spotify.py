@@ -6,6 +6,7 @@ Respeta los límites de la API: 429 se informa con el tiempo de espera; no se re
 import base64
 import hashlib
 import json
+import logging
 import secrets
 import socket
 import threading
@@ -21,6 +22,8 @@ from marea.i18n import t
 from marea.providers.errors import PositionSample, ProviderError
 from marea.providers.track import Track  # re-exported for backward compatibility
 from marea.secrets import KeyringSecrets
+
+log = logging.getLogger("marea")
 
 REDIRECT_PORT = 8765
 REDIRECT_URI = f"http://127.0.0.1:{REDIRECT_PORT}/callback"  # exactamente lo registrado en el dashboard de Spotify
@@ -235,6 +238,8 @@ class SpotifyClient:
                 raise SpotifyError(t("errors.spotify.rateLimited", wait=wait) if wait else t("errors.spotify.rateLimitedShort"))
             if r.status_code in allow:
                 return r
+            if r.status_code >= 400 and r.status_code != 404:  # the toast hides the status: leave it in marea.log (path only, never the token)
+                log.warning("Spotify %s %s -> HTTP %s: %s", method, urlparse(url).path, r.status_code, " ".join(r.text[:200].split()))
             if r.status_code in (401, 403):
                 raise SpotifyError(t("errors.spotify.accessRejected"))
             if r.status_code >= 400 and r.status_code != 404:

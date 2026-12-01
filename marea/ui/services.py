@@ -1,4 +1,6 @@
 """Servicios de la app (Spotify, Deezer, enlaces, letras) con estado y sondeo; la UI solo escucha señales."""
+import logging
+import time
 from dataclasses import dataclass
 
 import httpx
@@ -22,6 +24,9 @@ from marea.providers.track import Track
 from marea.secrets import KeyringSecrets
 from marea.ui import lang
 
+log = logging.getLogger("marea")
+WARN_AFTER_FAILS = 3  # a flaky answer from Spotify (fail, ok, fail...) is not worth a toast: only a streak of this many
+WARN_EVERY_S = 60  # and never more than one poll warning per minute, however the streak restarts
 POLL_MS = 5000  # una consulta de «ahora suena» cada 5 s: lejos de los límites de Spotify
 CONTROL_REFRESH_MS = 600  # tras play/pausa/siguiente: espera a que Spotify refleje el cambio antes de consultar
 
@@ -57,6 +62,7 @@ class Services(QObject):
             self._make_client()
         self._covers: dict[str, bytes] = {}
         self._polling = self._failing = self._controlling = False
+        self._fails, self._warned_at, self._clock = 0, -WARN_EVERY_S, time.monotonic
         self.playback: Playback | None = None  # lo último que reportó «ahora suena»
         self._timer = QTimer(self, interval=poll_ms)
         self._timer.timeout.connect(self.poll)
@@ -128,13 +134,17 @@ class Services(QObject):
 
         def ok(pb: Playback | None):
             self._polling = self._failing = False
+            self._fails = 0
             self.playback = pb
             self.now_playing.emit(pb)
 
         def err(e):
             self._polling = False
-            if not self._failing:
-                self._failing = True
+            self._fails += 1
+            log.warning("now-playing poll failed (%d in a row): %s", self._fails, e)
+            now = self._clock()
+            if not self._failing and self._fails >= WARN_AFTER_FAILS and now - self._warned_at >= WARN_EVERY_S:
+                self._failing, self._warned_at = True, now
                 self.problem.emit(str(e) if isinstance(e, ProviderError) else lang.t("services.pollFailed"))
 
         run_async(self.spotify.now_playing, ok, err)

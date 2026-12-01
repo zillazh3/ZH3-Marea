@@ -348,22 +348,44 @@ def test_settings_connect_flow_and_errors(make_window, qapp, tmp_path):
     assert body.status.text() == "Sin conectar" and not win.sidebar.spotify.dot.ok and not sp.connected
 
 
+def _poll(services):
+    services._polling = False
+    services.poll()
+    assert until(lambda: not services._polling)  # el sondeo terminó (el callback baja la bandera)
+
+
 def test_poll_failure_warns_once_per_streak(env):
     win, sp, _, services = env
     sp.fail = "Spotify no respondió."
-    for _ in range(3):
-        services._polling = False
-        services.poll()
-        assert until(lambda: not services._polling)  # el sondeo terminó (el callback baja la bandera)
-    assert win.toasts.count() == 1  # un aviso, no uno cada 5 s
+    for _ in range(2):
+        _poll(services)
+    assert win.toasts.count() == 0  # dos fallos todavía no son una racha
+    _poll(services)
+    _poll(services)
+    assert win.toasts.count() == 1  # un aviso al tercero, no uno cada 5 s
     sp.fail = None
-    services._polling = False
-    services.poll()
-    assert until(lambda: not services._polling and not services._failing)  # terminó bien: la racha se reinicia
+    _poll(services)
+    assert not services._failing  # terminó bien: la racha se reinicia
     sp.fail = "otra vez"
-    services._polling = False
-    services.poll()
-    assert until(lambda: win.toasts.count() == 2)  # una racha nueva sí avisa
+    services._warned_at = -1e9  # pasó más de un minuto
+    for _ in range(3):
+        _poll(services)
+    assert win.toasts.count() == 2  # una racha nueva sí avisa
+
+
+def test_a_flaky_spotify_does_not_flood_toasts(env):
+    win, sp, _, services = env
+    for _ in range(4):  # falla, responde, falla, responde...: nunca tres seguidas
+        sp.fail = "Spotify returned an error."
+        _poll(services)
+        sp.fail = None
+        _poll(services)
+    assert win.toasts.count() == 0
+    sp.fail = "Spotify returned an error."
+    services._warned_at = services._clock()  # ya se avisó hace un instante
+    for _ in range(3):
+        _poll(services)
+    assert win.toasts.count() == 0  # una racha nueva dentro del minuto tampoco repite el aviso
 
 
 def test_changing_client_id_drops_the_old_session(env):
