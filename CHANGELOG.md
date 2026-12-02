@@ -7,6 +7,17 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-02
+
+### Added
+
+- **Pliegue lyric mode (experimental):** an origami mode next to Standard and Chroma Kinetic. Each line starts as a folded paper strip and opens in 2 to 4 panels with real 3D rotation, one light source, handmade paper texture, film grain and a faceted background tinted from the cover. The ink arrives as a wave, each letter taking color and giving a small jump as it is sung, held notes stretch their fold open, past lines fold away and the next one waits closed.
+- **Pliegue · WordFX and Oleaje:** word categories speak in paper (water ripples, fire chars the creases, flight takes off like a paper bird, sadness droops, joy pops, fear crumples, love closes the neighbouring panels), at most one strong word per line, and the Oleaje presets assigned to categories move the letters. Each layer has its own switch.
+- **Pliegue · torn paper:** the words that crack in Chroma (broken, pain, fear, strained notes…) open a slit while they are sung; when they end, the paper tears off and flies away, leaving a hole. At most one per line.
+- **Pliegue · hero effects:** each line's strong word throws paper droplets, embers and ash, confetti, folded hearts, ink drops or an origami bird, behind the lines so the type stays readable, with motion trails and a gentle camera push.
+- **Pliegue · chorus wave:** a paper wave crosses the frame into each chorus, detected from repeated lines or marked by hand.
+- **Pliegue · controls:** its own Editor tab (intensity, folds, fold speed, paper texture, light direction, chorus), saved in presets.
+
 ## [0.2.4] - 2026-12-01
 
 ### Added

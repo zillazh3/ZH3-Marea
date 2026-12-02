@@ -52,8 +52,9 @@ engine, so what you see is what you get.
 - 🌐 **English and Spanish UI**, picked automatically from your Windows language.
 - 📦 **Portable**: one folder, one `.exe`, nothing to install.
 
-## 🆕 What's new in v0.2.4
+## 🆕 What's new in v0.2.5
 
+- 📜 **Pliegue (experimental)**: an origami lyric mode: paper strips that unfold in 3D with texture and grain, ink that arrives as a wave, words that tear off and fly, with WordFX and Oleaje speaking in paper and a chorus wave.
 - 🌊 **Chroma Kinetic plays Oleaje's letter effects**: glow, chromatic split, grain, particles and sparkles now show on the moving letters, and an Oleaje assignment plays exactly as authored, no longer clipped.
 - 💿 **Album**: turn a list of songs into one gapless, sample-exact album audio and one album video (OKLab background crossfades, lyric hand-over at every boundary), with YouTube chapters and a DaVinci Resolve marker EDL. Renders in parallel chunks and resumes after a cancel. See [Album](#-album).
 - 📐 **9:16, 16:9 and 1:1 across the app**: a live aspect switcher under the Editor preview and a layout designed for each ratio (9:16 frames are unchanged bit for bit).
@@ -79,7 +80,7 @@ Full list in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### 📦 Option A: portable (recommended)
 
-1. Download `ZH3-Marea-v0.2.4-portable.zip` from [Releases](https://github.com/zillazh3/ZH3-Marea/releases/latest) and unzip it anywhere. You can verify the download with `SHA256SUMS.txt`.
+1. Download `ZH3-Marea-v0.2.5-portable.zip` from [Releases](https://github.com/zillazh3/ZH3-Marea/releases/latest) and unzip it anywhere. You can verify the download with `SHA256SUMS.txt`.
 2. Open **`ZH3 Marea.exe`**. Done.
 
 ffmpeg is included, and the folder contains `README.md`, `LEEME.md` and `CHANGELOG.md`. Settings, cache and log live in `data/` next to
@@ -102,7 +103,7 @@ py -3.12 -m venv .venv
 ### 🏗️ Build your own portable
 
 ```powershell
-.\.venv\Scripts\python tools\build_exe.py --zip   # dist\ZH3 Marea\ and dist\ZH3-Marea-v0.2.4-portable.zip
+.\.venv\Scripts\python tools\build_exe.py --zip   # dist\ZH3 Marea\ and dist\ZH3-Marea-v0.2.5-portable.zip
 ```
 
 > ⚖️ The bundled ffmpeg is a GPL build (Gyan): respect its license if you redistribute the folder.

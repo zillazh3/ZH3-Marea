@@ -52,8 +52,9 @@ exactamente el mismo motor, así que lo que ves es lo que sale.
 - 🌐 **Interfaz en español e inglés**, elegida sola según el idioma de Windows.
 - 📦 **Portable**: una carpeta, un `.exe`, nada que instalar.
 
-## 🆕 Novedades en v0.2.4
+## 🆕 Novedades en v0.2.5
 
+- 📜 **Pliegue (experimental)**: modo de letras tipo origami: tiras de papel que se despliegan en 3D con textura y grano, tinta que llega como ola, palabras que se rasgan y salen volando, con WordFX y Oleaje traducidos a papel y ola en el coro.
 - 🌊 **Chroma Kinetic usa los efectos de letra de Oleaje**: glow, separación cromática, grano, partículas y destellos ahora se ven sobre las letras en movimiento, y una asignación de Oleaje se reproduce tal cual fue creada, sin recortes.
 - 💿 **Álbum**: convierte una lista de canciones en un solo audio de álbum continuo y exacto a la muestra y un video de álbum (fundidos de fondo en OKLab, relevo de letra en cada cambio), con capítulos de YouTube y un EDL de marcadores para DaVinci Resolve. Renderiza en bloques en paralelo y se reanuda tras cancelar. Ver [Álbum](#-álbum).
 - 📐 **9:16, 16:9 y 1:1 en toda la app**: selector de proporción en vivo bajo la vista previa del Editor y un diseño pensado para cada proporción (los cuadros 9:16 no cambian ni un bit).
@@ -79,7 +80,7 @@ Lista completa en [`CHANGELOG.md`](CHANGELOG.md).
 
 ### 📦 Opción A: portable (recomendada)
 
-1. Descarga `ZH3-Marea-v0.2.4-portable.zip` de [Releases](https://github.com/zillazh3/ZH3-Marea/releases/latest) y descomprímelo donde quieras. Si quieres, verifica la descarga con `SHA256SUMS.txt`.
+1. Descarga `ZH3-Marea-v0.2.5-portable.zip` de [Releases](https://github.com/zillazh3/ZH3-Marea/releases/latest) y descomprímelo donde quieras. Si quieres, verifica la descarga con `SHA256SUMS.txt`.
 2. Abre **`ZH3 Marea.exe`**. Listo.
 
 ffmpeg viene incluido, y la carpeta trae `README.md`, `LEEME.md` y `CHANGELOG.md`. Ajustes, caché y registro viven en `data/` junto al `.exe`, así que mover o borrar la carpeta es todo lo
@@ -102,7 +103,7 @@ py -3.12 -m venv .venv
 ### 🏗️ Construir tu propio portable
 
 ```powershell
-.\.venv\Scripts\python tools\build_exe.py --zip   # dist\ZH3 Marea\ and dist\ZH3-Marea-v0.2.4-portable.zip
+.\.venv\Scripts\python tools\build_exe.py --zip   # dist\ZH3 Marea\ and dist\ZH3-Marea-v0.2.5-portable.zip
 ```
 
 > ⚖️ El ffmpeg que se empaqueta es una build GPL (Gyan): respeta su licencia si redistribuyes la carpeta.
