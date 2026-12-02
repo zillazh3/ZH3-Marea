@@ -378,7 +378,7 @@
       "right": "Esquina inferior derecha",
       "text": "Texto"
     },
-    "chroma_loop_hint": "El loop perfecto usa el modo Estándar. Apágalo para usar Chroma Kinetic.",
+    "chroma_loop_hint": "El loop perfecto usa el modo Estándar. Apágalo para usar el modo de letras elegido.",
     "chroma_fixed_aspect_hint": "Chroma Kinetic usa {aspect}. Cambia la relación de aspecto de Chroma en Ajustes para seguir el formato de exportación."
   },
   "errors": {
@@ -1401,10 +1401,29 @@
     "profileSaveFailed": "No pude guardar el perfil: {error}",
     "syncError": "Efectos por palabra: {error} Se mantiene el plan anterior."
   },
+  "pliegue": {
+    "tab": "Pliegue",
+    "intensity": "Intensidad",
+    "folds": "Pliegues",
+    "speed": "Velocidad del pliegue",
+    "texture": "Textura de papel",
+    "light": "Dirección de la luz",
+    "semantic": "Efectos semánticos (WordFX)",
+    "oleaje": "Movimiento Oleaje",
+    "wave": "Ola de papel en el coro",
+    "chorus": "Coro",
+    "chorus_auto": "Coro detectado: versos {lines}",
+    "chorus_manual": "Coro marcado a mano: versos {lines}",
+    "chorus_none": "ninguno",
+    "mark": "Marcar selección como coro",
+    "unmark": "Quitar selección del coro",
+    "detect": "Volver a detectar"
+  },
   "lyrics_mode": {
     "label": "Modo de letras",
     "standard": "Estándar",
     "chroma": "Chroma Kinetic (experimental)",
+    "pliegue": "Pliegue (experimental)",
     "aspect": "Relación de aspecto de Chroma",
     "auto": "Auto (sigue la exportación)"
   },

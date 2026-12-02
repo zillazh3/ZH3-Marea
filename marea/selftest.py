@@ -52,6 +52,14 @@ def run() -> int:
         loaded = {c: i18n.catalog(c).get("settings.language.title") for c in i18n.SUPPORTED}
         extra.append("idiomas: " + ", ".join(f"{c}={'ok' if v else 'FALTA'}" for c, v in loaded.items()))
         ok = ok and all(loaded.values())
+        import skia  # Pliegue reads the font's kerning tables through fontTools, which loads them by name
+        from marea.model.pliegue import PliegueOptions
+        from marea.render.pliegue import PliegueRenderer
+        renderer = PliegueRenderer(exact_lyrics(), (270, 480), PliegueOptions())
+        renderer.draw(skia.Surface(270, 480).getCanvas(), start / 1000 + 0.5)
+        kerned = renderer.kerning.pair(*renderer.fonts.font(100).textToGlyphs("AV")) < 0
+        extra.append("pliegue: " + ("ok" if kerned else "FALTA kerning"))
+        ok = ok and kerned
     except Exception as e:
         ok = False
         extra.append(f"FALLO {type(e).__name__}: {e}")

@@ -28,7 +28,7 @@ from marea.wordfx._math import lerp_rgb
 from marea.wordfx.anim import LetterState, hash01
 from marea.wordfx.composer import seed_for
 from marea.wordfx.contrast import contrast
-from marea.wordfx.kinetic_bridge import KinView, KineticLines, _Group
+from marea.wordfx.kinetic_bridge import KinView, host_group, pick_hero, sample
 from marea.wordfx.matcher import word_groups
 from marea.wordfx.render import (CENTER_Y, _backdrop_dark_factor, _body_split, _draw_kin_extras, _scratch, _split_paths, _word_blobs,
                                  draw_word_fx, letters_for)
@@ -50,7 +50,7 @@ _BEHAVIORS = {
     "loneliness": "neutral", "time": "echo", "anger": "impact", "freedom": "wave", "water": "wave",
 }
 # Words whose meaning is fragile crack open as they are sung (strength 0..1 of the crack).
-_CRACK = {"broken": 1.0, "anguish": 1.0, "death": 1.0, "scream": 0.9, "fear": 0.75, "anger": 0.7, "sadness": 0.7, "loss": 0.7, "shadow": 0.6}
+CRACK = {"broken": 1.0, "anguish": 1.0, "death": 1.0, "scream": 0.9, "fear": 0.75, "anger": 0.7, "sadness": 0.7, "loss": 0.7, "shadow": 0.6}
 CRACK_STRAIN = 0.75  # a word sung this strained cracks too, whatever it means
 MIN_READ_S = 0.55  # a phrase's last word stays on screen at least this long after its onset (unless the next phrase starts)
 OUT_MIN_S, OUT_MAX_S, OUT_MIN_ROOM_S = 0.080, 0.160, 0.050
@@ -339,7 +339,7 @@ class ChromaRenderer:
                                max(max(s.begin, s.end) for s in group) / 1000, tuple(group), wi + offset, fx, category))
             words[-1].pace = max(0.3, min(1.0, (words[-1].end - words[-1].begin) / 0.9))
             if self._animation and self.options.semantic > 0 and not background:
-                crack = max((_CRACK.get(raw.split(".")[0], 0.0) for raw in fx.match.categories), default=0.0) if fx else 0.0
+                crack = max((CRACK.get(raw.split(".")[0], 0.0) for raw in fx.match.categories), default=0.0) if fx else 0.0
                 strained = self.wordfx is not None and words[-1].end - words[-1].begin >= 0.5                     and self.wordfx.strain_at((words[-1].begin + words[-1].end) / 2) >= CRACK_STRAIN
                 words[-1].crack = max(crack, 0.6 if strained else 0.0) * min(1.0, self.options.semantic * 1.6)
         # Keep line-only or unusable timing legible for the full line.
@@ -353,7 +353,7 @@ class ChromaRenderer:
             card = _Card(begin, max(begin + 0.04, end), batch, li, background, approx,
                          seed_for("chroma", " ".join(w.text for w in batch), 0))
             candidates = [(w.fx.match.score, w.end - w.begin, len(w.text), i) for i, w in enumerate(batch) if w.category]
-            card.hero = max(candidates)[-1] if candidates and self.options.semantic > 0 else -1
+            card.hero = pick_hero(candidates) if self.options.semantic > 0 else -1
             if self._animation and not approx and not background:
                 if card.hero >= 0:
                     hero = batch[card.hero]
@@ -545,7 +545,7 @@ class ChromaRenderer:
             reach = max(w.width / w.size for w in words) + 3.0
             sim = LineSim(glyphs, spans, params, card.seed, (-3.0, -3.0, reach, 3.0), line_start_s=card.begin,
                           line_end_s=card.end, origin_s=card.begin - 0.15, lead_s=0.1, tail_s=0.6)
-            group = _Group(sim, None, slices)
+            group = host_group(sim, slices)
             for word in words:
                 word.group = group
         for word in card.words:
@@ -868,7 +868,7 @@ class ChromaRenderer:
         key = id(group), t, extras
         views = self._frame.get(key)
         if views is None:
-            views = self._frame[key] = KineticLines._views(group, t, extras and group.sim.want_trail)
+            views = self._frame[key] = sample(group, t, extras and group.sim.want_trail)
         return views.get(word.index)
 
     @staticmethod

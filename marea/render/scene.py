@@ -18,6 +18,7 @@ from marea.engine.engine import Engine, Params
 from marea.engine.tuning import TUNING
 from marea.model.background import BackgroundConfig
 from marea.model.chroma import ChromaOptions
+from marea.model.pliegue import PliegueOptions
 from marea.model.cinematic import CinematicConfig
 from marea.model.moments import TUNING as MOMENT_TUNING, MomentPlan, MomentState
 from marea.render.background import Background
@@ -214,9 +215,12 @@ class Scene:
         mode_changed = (self.chroma is None) != (options is None)
         renderer = None
         if options is not None:
-            from marea.render.chroma import ChromaRenderer
+            if isinstance(options, PliegueOptions):  # the other full-frame lyric renderer: same contract as Chroma
+                from marea.render.pliegue import PliegueRenderer as Renderer
+            else:
+                from marea.render.chroma import ChromaRenderer as Renderer
 
-            renderer = ChromaRenderer(self._wfx_lyrics_ref(), (self.w, self.h), options, wordfx)
+            renderer = Renderer(self._wfx_lyrics_ref(), (self.w, self.h), options, wordfx)
         self.chroma, self._chroma_renderer, self._chroma_wordfx = options, renderer, wordfx
         if mode_changed:
             self.set_background(self.background)

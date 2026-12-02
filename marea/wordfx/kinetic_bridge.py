@@ -54,6 +54,21 @@ class _Group:
         self.sim, self.sig, self.slices, self.last = sim, sig, slices, None
 
 
+def host_group(sim: LineSim, slices: dict) -> _Group:
+    """For a renderer with its own layout (Chroma, Pliegue): a simulation plus {word id: (first, last) glyph} to `sample`."""
+    return _Group(sim, None, slices)
+
+
+def sample(group: _Group, t_s: float, extras: bool = False) -> dict:
+    """{word id: KinView} of a hosted simulation at `t_s`."""
+    return KineticLines._views(group, t_s, extras)
+
+
+def pick_hero(candidates) -> int:
+    """The one word of a line that gets strong motion: `candidates` are (match score, duration, length, index); -1 when there is none."""
+    return max(candidates)[-1] if candidates else -1
+
+
 class KineticLines:
     def __init__(self, fonts):
         self.fonts = fonts

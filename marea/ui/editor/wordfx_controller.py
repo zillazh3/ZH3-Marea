@@ -159,7 +159,7 @@ class WordFXController:
     def sync(self, rebuild: bool = True):
         ed = self.editor
         on = ed.settings.value("experimental/wordfx", False, type=bool)
-        chroma = ed.lyrics_mode() == "chroma"
+        chroma = ed.lyrics_mode() != "standard"  # full-frame modes share the plan and the cover palette
         kinetic = on and ed.settings.value("experimental/kinetic", False, type=bool)
         active = on or chroma
         for w in (ed.cb_fxdebug, ed.cb_fxbg, ed.fx_row, ed.fx_label):

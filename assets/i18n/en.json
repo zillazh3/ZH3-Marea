@@ -378,7 +378,7 @@
       "right": "Bottom-right corner",
       "text": "Text"
     },
-    "chroma_loop_hint": "Perfect loop uses Standard lyrics mode. Turn it off to use Chroma Kinetic.",
+    "chroma_loop_hint": "Perfect loop uses Standard lyrics mode. Turn it off to use the chosen lyrics mode.",
     "chroma_fixed_aspect_hint": "Chroma Kinetic uses {aspect}. Change the Chroma aspect ratio in Settings to follow the export format."
   },
   "errors": {
@@ -1401,10 +1401,29 @@
     "profileSaveFailed": "Couldn't save the profile: {error}",
     "syncError": "Word effects: {error} Keeping the previous plan."
   },
+  "pliegue": {
+    "tab": "Pliegue",
+    "intensity": "Intensity",
+    "folds": "Folds",
+    "speed": "Fold speed",
+    "texture": "Paper texture",
+    "light": "Light direction",
+    "semantic": "Semantic effects (WordFX)",
+    "oleaje": "Oleaje motion",
+    "wave": "Paper wave on the chorus",
+    "chorus": "Chorus",
+    "chorus_auto": "Detected chorus: lines {lines}",
+    "chorus_manual": "Chorus marked by hand: lines {lines}",
+    "chorus_none": "none",
+    "mark": "Mark selection as chorus",
+    "unmark": "Remove selection from chorus",
+    "detect": "Detect again"
+  },
   "lyrics_mode": {
     "label": "Lyrics mode",
     "standard": "Standard",
     "chroma": "Chroma Kinetic (experimental)",
+    "pliegue": "Pliegue (experimental)",
     "aspect": "Chroma aspect ratio",
     "auto": "Auto (follows export)"
   },

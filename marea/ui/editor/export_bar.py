@@ -102,7 +102,7 @@ class ExportBarController:
             action.toggled.connect(chip.setChecked)
 
     def fixed_chroma_preset(self) -> str | None:
-        if self.editor.chroma_active():
+        if self.editor.chroma_active() and self.editor.lyrics_mode() == "chroma":
             return CHROMA_PRESETS.get(self.editor.settings.value("chroma/aspect", "auto"))
         return None
 
@@ -245,7 +245,7 @@ class ExportBarController:
     def target_picked(self, target: str):
         """Un formato con alfa necesita el fondo transparente: se cambia solo y se avisa."""
         ed = self.editor
-        if ed.project and ed.lyrics_mode() == "chroma":
+        if ed.project and ed.lyrics_mode() != "standard":
             ed.refresh_loop()
         if (not ed.chroma_active() and target in ffmpeg.ALPHA_TARGETS
                 and ed.project and ed.project.background.source != "transparent"):

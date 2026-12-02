@@ -430,7 +430,7 @@ class SettingsBody(QWidget):
 
     def _chroma_section(self, lay: QVBoxLayout):
         self.chroma_mode = QComboBox()
-        lang.bind_items(self.chroma_mode, [("lyrics_mode.standard", "standard"), ("lyrics_mode.chroma", "chroma")])
+        lang.bind_items(self.chroma_mode, [("lyrics_mode.standard", "standard"), ("lyrics_mode.chroma", "chroma"), ("lyrics_mode.pliegue", "pliegue")])
         lang.bind(self.chroma_mode, "lyrics_mode.label", "setAccessibleName")
         self._row(lay, "lyrics_mode.label", self.chroma_mode)
         note = QLabel()

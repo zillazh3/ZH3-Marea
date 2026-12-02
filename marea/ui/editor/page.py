@@ -52,6 +52,7 @@ from marea.ui import lang, theme
 from marea.ui.dialogs import CandidateDialog, CandidateItem
 from marea.ui.editor._pkg import pkg_attr
 from marea.ui.editor.atmosphere_tab import AtmosphereController
+from marea.ui.editor.pliegue_tab import PliegueController
 from marea.ui.editor.audio_tab import AudioController
 from marea.ui.editor.cinematic_tab import CinematicController
 from marea.ui.editor.export_bar import ExportBarController
@@ -321,7 +322,7 @@ class EditorPage(QWidget):
         left.addLayout(ctrl)
         layout = self._export_bar.build_aspect_switch()
         self.lyrics_mode_picker = QComboBox()
-        lang.bind_items(self.lyrics_mode_picker, [("lyrics_mode.standard", "standard"), ("lyrics_mode.chroma", "chroma")])
+        lang.bind_items(self.lyrics_mode_picker, [("lyrics_mode.standard", "standard"), ("lyrics_mode.chroma", "chroma"), ("lyrics_mode.pliegue", "pliegue")])
         lang.bind(self.lyrics_mode_picker, "lyrics_mode.label", "setAccessibleName")
         self.lyrics_mode_picker.setCurrentIndex(self.lyrics_mode_picker.findData(self.lyrics_mode()))
         self.lyrics_mode_picker.currentIndexChanged.connect(lambda: self.set_lyrics_mode(self.lyrics_mode_picker.currentData()))
@@ -389,6 +390,9 @@ class EditorPage(QWidget):
         self._atmosphere = AtmosphereController(self)
         self._atmosphere_tab = self._add_tab(self._atmosphere.build_tab(), lambda: lang.t("editor.tabs.atmosphere"))
         self.tabs.setTabVisible(self._atmosphere_tab, False)  # only in Chroma mode: see refresh_chroma
+        self._pliegue = PliegueController(self)
+        self._pliegue_tab = self._add_tab(self._pliegue.build_tab(), lambda: lang.t("pliegue.tab"))
+        self.tabs.setTabVisible(self._pliegue_tab, False)  # only in Pliegue mode
         tl.addWidget(self.tabs)
         right.addWidget(tabs_card, 2)
         container = QWidget()
@@ -447,6 +451,7 @@ class EditorPage(QWidget):
                            else AtmosphereOptions.from_project(editor_state.get("chroma_atmosphere")))
         self._bgctl.sync_chroma()
         self._atmosphere.sync()
+        self._pliegue.load((editor_state or {}).get("pliegue"))
         self._cinematic.reset_generation()
         self.style = Style(
             bloom=self.cb_bloom.isChecked(),
@@ -516,6 +521,7 @@ class EditorPage(QWidget):
             "loop": self._loops.requested,
             **({"chroma_colors": asdict(self.chroma_colors)} if self.chroma_colors != ChromaColors() else {}),
             **({"chroma_atmosphere": self.atmosphere.to_dict()} if self.atmosphere != AtmosphereOptions() else {}),
+            **({"pliegue": self._pliegue.state()} if self._pliegue.state() else {}),
             **({"loop_end_ms": self._loops.adjusted_end} if self._loops.adjusted_end is not None else {}),
         }
 
@@ -572,7 +578,8 @@ class EditorPage(QWidget):
         bg = copy.copy(self.project.background) if self.project else BackgroundConfig()
         ms = self.project.cinematic.moments if self.project else MomentSettings()
         fx = preset_schema.FxSettings(self.sl_fx.value() / 100, self.cb_fxbg.isChecked(), ms.enabled, ms.intensity, ms.frequency,
-                                      ms.min_duration_s, ms.letterbox, ms.time_dilation, ms.grade, ms.length)
+                                      ms.min_duration_s, ms.letterbox, ms.time_dilation, ms.grade, ms.length,
+                                      **self._pliegue.values())
         return replace(self.style), replace(self.params), bg, fx
 
     def set_look(self, style: Style, params: Params, bg: BackgroundConfig, fx, rebuild: bool = True):
@@ -599,6 +606,7 @@ class EditorPage(QWidget):
         self.lb_fx.setText(f"{self.sl_fx.value()} %")
         with blocked_signals(self.ed_wm):
             self.ed_wm.setText(style.wm_text)
+        self._pliegue.apply_look(fx)
         if self.project:
             self.project.background = bg.clamped()
             self._cinematic.apply_look(fx)
@@ -727,18 +735,20 @@ class EditorPage(QWidget):
             sound = spec is not None and self.mode == "song" and self.cmb_source.currentData() == "local"
             watermark = self.settings.value("export/alpha_watermark", True, type=bool)
             self.preview.configure_range(self._clip_range(), spec, sound, target, watermark, seek=seek)
-            if self.lyrics_mode() == "chroma":
+            if self.lyrics_mode() != "standard":
                 self.refresh_chroma()
             self._cinematic.sync_moments()  # the moments are planned inside the clip: a new range means a new plan
 
     def lyrics_mode(self) -> str:
-        return "chroma" if self.settings.value("chroma/mode") == "chroma" else "standard"
+        mode = self.settings.value("chroma/mode")
+        return mode if mode in ("chroma", "pliegue") else "standard"
 
     def chroma_active(self) -> bool:
-        return self.lyrics_mode() == "chroma" and self._loops.current() is None
+        """A full-frame lyric renderer (Chroma or Pliegue) is drawing."""
+        return self.lyrics_mode() != "standard" and self._loops.current() is None
 
     def set_lyrics_mode(self, mode: str):
-        if mode in ("standard", "chroma") and mode != self.lyrics_mode():
+        if mode in ("standard", "chroma", "pliegue") and mode != self.lyrics_mode():
             self.settings.setValue("chroma/mode", mode)
             self.refresh_chroma()
             self.lyrics_mode_changed.emit()
@@ -752,7 +762,9 @@ class EditorPage(QWidget):
         self._apply_chroma_preview()
         self._bgctl.sync_chroma()
         self.tabs.setTabVisible(self._atmosphere_tab, self.lyrics_mode() == "chroma")
+        self.tabs.setTabVisible(self._pliegue_tab, self.lyrics_mode() == "pliegue")
         self._atmosphere.sync()
+        self._pliegue.sync()
 
     def flush_atmosphere_edits(self):
         self._atmosphere.flush_pending()
@@ -818,12 +830,21 @@ class EditorPage(QWidget):
             colors=self.chroma_colors, atmosphere=self.atmosphere,
         )
 
+    def full_frame_options(self, target: str):
+        """Options of the active full-frame lyric mode, or None in Standard."""
+        mode = self.lyrics_mode()
+        if mode == "standard":
+            return None
+        if mode == "pliegue":
+            return self._pliegue.options(target, reduced=system_reduces_motion(), palette=self._fx_palette[1])
+        return self._chroma_options(target)
+
     def _apply_chroma_preview(self, *, apply=True):
         active = self.chroma_active()
-        self.chroma_loop_note.setVisible(self.lyrics_mode() == "chroma" and not active)
-        options = self._chroma_options(self.settings.value("export/target", "mp4")) if active else None
+        self.chroma_loop_note.setVisible(self.lyrics_mode() != "standard" and not active)
+        options = self.full_frame_options(self.settings.value("export/target", "mp4")) if active else None
         self.preview.set_chroma(options, self._wordfx.chroma_plan if active else None,
-                                self._export_bar.canvas_size(chroma=active), apply=apply)
+                                self._export_bar.canvas_size(chroma=active and self.lyrics_mode() == "chroma"), apply=apply)
         self._export_bar.sync_aspect()
 
     # ---------------- preview ----------------
@@ -1267,13 +1288,14 @@ class EditorPage(QWidget):
         """`first`/`last`: versos del nombre del archivo (por omisión, la selección actual). `look_preset`: PresetInfo de una Corriente
         que se aplica completa sobre copias del look actual (variantes A/B); el nombre de la Corriente va en el archivo."""
         self.flush_atmosphere_edits()
+        self._pliegue.flush_pending()
         if start_ms is None:
             start_ms, end_ms = self._clip_range()
         target = self.settings.value("export/target", "mp4")
         target = target if target in TARGETS else "mp4"
         first, last = (self.first if first is None else first), (self.last if last is None else last)
         loop = self._loops.spec(start_ms, end_ms, first, last, full=full)
-        chroma = self._chroma_options(target) if self.lyrics_mode() == "chroma" and loop is None and look_preset is None else None
+        chroma = self.full_frame_options(target) if loop is None and look_preset is None else None
         encoder, codec = self._resolve_encoder() if target == "mp4" else ("cpu", "h264")  # los destinos con alfa traen su códec
         style, params, background, fx = self.look()
         background = copy.deepcopy(background)
@@ -1301,7 +1323,7 @@ class EditorPage(QWidget):
             self._output_dir() / name,
             start_ms,
             end_ms,
-            size=self._export_bar.canvas_size(chroma=chroma is not None),
+            size=self._export_bar.canvas_size(chroma=isinstance(chroma, ChromaOptions)),
             fps=60,
             prefer_gpu=accel.prefer_gpu(accel.mode(self.settings)),
             require_gpu=accel.require_gpu(accel.mode(self.settings)),

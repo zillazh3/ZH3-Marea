@@ -1,5 +1,5 @@
 # PyInstaller, carpeta portable: dist/ZH3 Marea/ZH3 Marea.exe. Se construye con `python tools/build_exe.py`.
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, collect_submodules
 from PyInstaller.utils.win32.versioninfo import FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo, VarStruct, VSVersionInfo
 from pathlib import Path
 
@@ -36,7 +36,8 @@ a = Analysis(
     datas=[("assets/fonts", "assets/fonts"), ("assets/icons", "assets/icons"), ("assets/wordfx", "assets/wordfx"), ("assets/presets", "assets/presets"), ("assets/hooks", "assets/hooks"), ("assets/i18n", "assets/i18n"),
            ("assets/logo/marea.svg", "assets/logo"), ("assets/logo/marea-16.svg", "assets/logo"),
            ] + SIDECAR + skia[0] + audio[0],
-    hiddenimports=["keyring.backends.Windows", "win32ctypes.pywin32"] + skia[2] + audio[2],
+    hiddenimports=["keyring.backends.Windows", "win32ctypes.pywin32"] + skia[2] + audio[2]
+    + collect_submodules("fontTools.ttLib.tables"),  # loaded by name at run time: the Pliegue mode reads kerning
     excludes=EXCLUDE,
 )
 pyz = PYZ(a.pure)

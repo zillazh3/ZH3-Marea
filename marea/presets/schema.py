@@ -49,6 +49,15 @@ class FxSettings:
     mom_time_dilation: bool = True
     mom_grade: bool = True
     mom_length: str = "stanza"  # a new look moves the moments over the whole stanza; "phrase" keeps the trigger line and its tail
+    # Pliegue lyric mode (the song-specific chorus marks and end card are never part of a look)
+    pl_intensity: float = 0.65
+    pl_folds: float = 3.0
+    pl_speed: float = 1.0
+    pl_texture: float = 0.8
+    pl_light: float = -35.0
+    pl_semantic: bool = True
+    pl_oleaje: bool = True
+    pl_wave: bool = True
 
 
 # clave -> (sección, destino, tipo, extra). destino: style | params | bg | fx. El nombre del atributo es la clave.
@@ -93,6 +102,14 @@ FIELDS: dict[str, tuple[str, str, str, object]] = {
     "mom_time_dilation": ("cinematica", "fx", "bool", None),
     "mom_grade": ("cinematica", "fx", "bool", None),
     "mom_length": ("cinematica", "fx", "choice", LENGTHS),
+    "pl_intensity": ("efectos", "fx", "num", (0.0, 1.0)),
+    "pl_folds": ("efectos", "fx", "num", (2.0, 4.0)),
+    "pl_speed": ("efectos", "fx", "num", (0.5, 2.0)),
+    "pl_texture": ("efectos", "fx", "num", (0.0, 1.0)),
+    "pl_light": ("efectos", "fx", "num", (-80.0, 80.0)),
+    "pl_semantic": ("efectos", "fx", "bool", None),
+    "pl_oleaje": ("efectos", "fx", "bool", None),
+    "pl_wave": ("efectos", "fx", "bool", None),
     "wm_text": ("marca_de_agua", "style", "str", 60),
     "wm_side": ("marca_de_agua", "style", "choice", ("left", "right")),
     "wm_glyph": ("marca_de_agua", "style", "bool", None),
