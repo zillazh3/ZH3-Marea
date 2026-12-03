@@ -392,6 +392,7 @@ class EditorPage(QWidget):
         self.tabs.setTabVisible(self._atmosphere_tab, False)  # only in Chroma mode: see refresh_chroma
         self._pliegue = PliegueController(self)
         self._pliegue_tab = self._add_tab(self._pliegue.build_tab(), lambda: lang.t("pliegue.tab"))
+        self._bgctl.form.addRow(self._pliegue.build_colors())
         self.tabs.setTabVisible(self._pliegue_tab, False)  # only in Pliegue mode
         tl.addWidget(self.tabs)
         right.addWidget(tabs_card, 2)

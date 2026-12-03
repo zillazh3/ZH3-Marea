@@ -58,6 +58,13 @@ class FxSettings:
     pl_semantic: bool = True
     pl_oleaje: bool = True
     pl_wave: bool = True
+    pl_font: str = "Segoe Print"  # handwriting that ships with Windows; the renderer falls back to the bundled font
+    pl_wet: float = 0.6
+    pl_pen: bool = True
+    pl_paper: tuple[int, int, int] | None = None  # Pliegue colors; None = taken from the cover
+    pl_background: tuple[int, int, int] | None = None
+    pl_ink: tuple[int, int, int] | None = None
+    pl_accent: tuple[int, int, int] | None = None
 
 
 # clave -> (sección, destino, tipo, extra). destino: style | params | bg | fx. El nombre del atributo es la clave.
@@ -110,6 +117,13 @@ FIELDS: dict[str, tuple[str, str, str, object]] = {
     "pl_semantic": ("efectos", "fx", "bool", None),
     "pl_oleaje": ("efectos", "fx", "bool", None),
     "pl_wave": ("efectos", "fx", "bool", None),
+    "pl_font": ("efectos", "fx", "str", 80),
+    "pl_wet": ("efectos", "fx", "num", (0.0, 1.0)),
+    "pl_pen": ("efectos", "fx", "bool", None),
+    "pl_paper": ("color", "fx", "rgb_or_none", None),
+    "pl_background": ("color", "fx", "rgb_or_none", None),
+    "pl_ink": ("color", "fx", "rgb_or_none", None),
+    "pl_accent": ("color", "fx", "rgb_or_none", None),
     "wm_text": ("marca_de_agua", "style", "str", 60),
     "wm_side": ("marca_de_agua", "style", "choice", ("left", "right")),
     "wm_glyph": ("marca_de_agua", "style", "bool", None),

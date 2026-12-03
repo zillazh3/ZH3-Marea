@@ -15,5 +15,13 @@ class PliegueOptions:
     chorus_lines: tuple | None = None  # line indices marked by hand; None = detect repeated blocks
     reduced: bool = False  # no motion: strips fade in already open, the grain holds still
     palette: tuple = ()  # dominant colors of the cover art
+    # hand-picked colors (r, g, b); None = taken from the cover
+    paper: tuple | None = None
+    background: tuple | None = None
+    ink: tuple | None = None
+    accent: tuple | None = None  # the letters while they are being sung
+    font: str = ""  # installed family; empty = the bundled Inter Tight
+    wet: float = 0.6  # ink physics (bleed, pools, drips, splatter), 0..1
+    pen: bool = True  # draw the nib that writes
     transparent: bool = False
     watermark: bool = True

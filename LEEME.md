@@ -54,7 +54,7 @@ exactamente el mismo motor, así que lo que ves es lo que sale.
 
 ## 🆕 Novedades en v0.2.5
 
-- 📜 **Pliegue (experimental)**: modo de letras tipo origami: tiras de papel que se despliegan en 3D con textura y grano, tinta que llega como ola, palabras que se rasgan y salen volando, con WordFX y Oleaje traducidos a papel y ola en el coro.
+- 📜 **Pliegue (experimental)**: modo de letras tipo origami: tiras de papel que se despliegan en 3D con textura y grano, letra escrita por una pluma al ritmo de cada sílaba, con físicas de tinta, cualquier fuente instalada, colores a mano o del álbum, coros en papel vegetal, palabras que se rasgan y salen volando, con WordFX y Oleaje traducidos a papel y ola en el coro.
 - 🌊 **Chroma Kinetic usa los efectos de letra de Oleaje**: glow, separación cromática, grano, partículas y destellos ahora se ven sobre las letras en movimiento, y una asignación de Oleaje se reproduce tal cual fue creada, sin recortes.
 - 💿 **Álbum**: convierte una lista de canciones en un solo audio de álbum continuo y exacto a la muestra y un video de álbum (fundidos de fondo en OKLab, relevo de letra en cada cambio), con capítulos de YouTube y un EDL de marcadores para DaVinci Resolve. Renderiza en bloques en paralelo y se reanuda tras cancelar. Ver [Álbum](#-álbum).
 - 📐 **9:16, 16:9 y 1:1 en toda la app**: selector de proporción en vivo bajo la vista previa del Editor y un diseño pensado para cada proporción (los cuadros 9:16 no cambian ni un bit).

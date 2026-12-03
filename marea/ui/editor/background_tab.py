@@ -42,6 +42,7 @@ class BackgroundController:
 
     def build(self, form: QFormLayout):
         ed = self.ed
+        self.form = form
         ed.cmb_bgsrc = QComboBox()
         lang.bind_items(ed.cmb_bgsrc, [(label, key) for key, label in SOURCE_LABELS.items()])
         lang.bind(ed.cmb_bgsrc, "background.sourceTip", "setToolTip")

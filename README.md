@@ -54,7 +54,7 @@ engine, so what you see is what you get.
 
 ## 🆕 What's new in v0.2.5
 
-- 📜 **Pliegue (experimental)**: an origami lyric mode: paper strips that unfold in 3D with texture and grain, ink that arrives as a wave, words that tear off and fly, with WordFX and Oleaje speaking in paper and a chorus wave.
+- 📜 **Pliegue (experimental)**: an origami lyric mode: paper strips that unfold in 3D with texture and grain, lyrics written by a pen in step with every syllable, with ink physics, any installed font, hand-picked or album colors, backing vocals on tracing paper, words that tear off and fly, with WordFX and Oleaje speaking in paper and a chorus wave.
 - 🌊 **Chroma Kinetic plays Oleaje's letter effects**: glow, chromatic split, grain, particles and sparkles now show on the moving letters, and an Oleaje assignment plays exactly as authored, no longer clipped.
 - 💿 **Album**: turn a list of songs into one gapless, sample-exact album audio and one album video (OKLab background crossfades, lyric hand-over at every boundary), with YouTube chapters and a DaVinci Resolve marker EDL. Renders in parallel chunks and resumes after a cancel. See [Album](#-album).
 - 📐 **9:16, 16:9 and 1:1 across the app**: a live aspect switcher under the Editor preview and a layout designed for each ratio (9:16 frames are unchanged bit for bit).

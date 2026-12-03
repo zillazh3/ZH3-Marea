@@ -2,7 +2,7 @@
 
 Every pose is a pure function of the seconds since the word's onset and is back at rest within SETTLE_S, so each word is readable
 shortly after it becomes active. Amplitude (`amp`) already carries global intensity, hero/subtle and chorus damping. The showy
-part (particles, the origami bird) is only for a line's hero; particles are closed-form too: no state is kept between frames.
+particles are the effect's own (marea.wordfx.render); the origami bird is only for a line's hero and is closed-form too.
 """
 import math
 
@@ -115,7 +115,6 @@ class PaperFx:
         self._band = skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style)  # keeps a blur: never reused for sharp lines
         self._wash = skia.Paint()
         self._bit = skia.Paint(AntiAlias=True)
-        self._glow = skia.Paint(AntiAlias=True, BlendMode=skia.BlendMode.kPlus)
         self._ring = skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style)
         self._path = skia.Path()
         self._blurs = {}
@@ -215,129 +214,17 @@ class PaperFx:
         path.close()
         canvas.drawPath(path, paint)
 
-    # ---- particles (screen space, hero only) ----
-    def particles(self, canvas, behavior, left, right, middle, size, u, amp, seed, colors):
-        """`left`/`right`/`middle`: the word on screen. `colors`: cover colors for the confetti."""
-        if not 0.0 < u < PARTICLE_S or amp <= 0.02:
-            return
-        draw = getattr(self, "_p_" + behavior, None) if behavior else None
-        if draw is not None:
-            draw(canvas, left, right, middle, size, u, min(1.3, amp), seed, colors)
-
-    @staticmethod
-    def _life(u, born, span):
-        """(age 0..1, fade) of a particle born at `born` that lives `span`; None outside its life."""
-        age = (u - born) / span
-        if not 0.0 < age < 1.0:
-            return None
-        return age, min(1.0, age * 8.0) * (1.0 - smoothstep(max(0.0, (age - 0.6) / 0.4)))
-
-    def _p_ripple(self, canvas, left, right, middle, size, u, amp, seed, colors):
-        for n in range(round(22 * amp)):
-            a, b, c = (hash01(seed, n, salt) for salt in (31, 32, 33))
-            life = self._life(u, 0.35 * c, 0.75)
-            if life is None:
-                continue
-            v = life[0] * 0.75
-            x = left + (right - left) * a + (a - 0.5) * size * 2.2 * v
-            y = middle - 0.3 * size - size * (3.6 + 2.4 * b) * v + size * 6.5 * v * v
-            r = size * (0.03 + 0.045 * b)
-            self._bit.setColor(skia.ColorSetARGB(round(235 * life[1]), 150, 205, 255))
-            canvas.drawOval(skia.Rect.MakeLTRB(x - r, y - r * 1.5, x + r, y + r * 1.5), self._bit)
-            self._bit.setColor(skia.ColorSetARGB(round(220 * life[1]), 255, 255, 255))
-            canvas.drawCircle(x - r * 0.3, y - r * 0.5, r * 0.35, self._bit)
-
-    def _p_burn(self, canvas, left, right, middle, size, u, amp, seed, colors):
-        self._glow.setMaskFilter(self.blur(0.025 * size))
-        for n in range(round(30 * amp)):
-            a, b, c = (hash01(seed, n, salt) for salt in (41, 42, 43))
-            life = self._life(u, 0.6 * c, 0.9)
-            if life is None:
-                continue
-            v = life[0]
-            x = left + (right - left) * a + size * 0.35 * math.sin(7.0 * v + b * 6.28) * v
-            y = middle - 0.2 * size - size * (0.8 + 2.2 * b) * v
-            r = size * (0.04 + 0.055 * c) * (1.0 - 0.55 * v)
-            flicker = 0.7 + 0.3 * math.sin(40.0 * u + n)
-            self._glow.setColor(skia.ColorSetARGB(round(255 * life[1] * flicker), 255, round(190 - 140 * v), 40))
-            canvas.drawCircle(x, y, r * 1.7, self._glow)
-            self._bit.setColor(skia.ColorSetARGB(round(240 * life[1] * flicker), 255, round(214 - 90 * v), 120))
-            canvas.drawCircle(x, y, r * 0.55, self._bit)  # the hot core
-            if n % 4 == 0:  # an ash flake tumbling up with the sparks
-                w, h = r * 2.6, r * 2.0 * abs(math.cos(9.0 * u + b * 6.0)) + 1.0
-                self._bit.setColor(skia.ColorSetARGB(round(190 * life[1]), 60, 44, 36))
-                self._polygon(canvas, ((x - w, y), (x, y - h), (x + w, y + h * 0.4), (x, y + h)), self._bit)
-
-    def _p_pop(self, canvas, left, right, middle, size, u, amp, seed, colors):
-        center = (left + right) / 2
-        tones = tuple(colors) + ((255, 196, 80), (255, 250, 240), (255, 120, 140))
-        for n in range(round(36 * amp)):
-            a, b, c = (hash01(seed, n, salt) for salt in (51, 52, 53))
-            life = self._life(u, 0.06 * c, 1.15)
-            if life is None:
-                continue
-            v = life[0] * 1.15
-            angle = math.pi * (1.08 + 0.84 * a)  # upwards, fanned out
-            speed = size * (4.2 + 4.2 * b)
-            drag = (1.0 - math.exp(-3.0 * v)) / 3.0
-            x = center + (a - 0.5) * (right - left) + math.cos(angle) * speed * drag + 0.12 * size * math.sin(11.0 * v + n) * v
-            y = middle - 0.2 * size + math.sin(angle) * speed * drag + size * 2.3 * v * v
-            w, h = size * (0.05 + 0.04 * c), size * (0.09 + 0.05 * c) * abs(math.cos(12.0 * v + b * 6.28)) + 1.0
-            turn = 5.0 * v * (b - 0.5) + a * 6.28
-            cos, sin = math.cos(turn), math.sin(turn)
-            self._bit.setColor(skia.ColorSetARGB(round(255 * life[1]), *tones[n % len(tones)]))
-            self._polygon(canvas, tuple((x + dx * cos - dy * sin, y + dx * sin + dy * cos)
-                                        for dx, dy in ((-w, -h), (w, -h), (w, h), (-w, h))), self._bit)
-
-    def _p_hug(self, canvas, left, right, middle, size, u, amp, seed, colors):
-        for n in range(round(8 * amp)):
-            a, b, c = (hash01(seed, n, salt) for salt in (61, 62, 63))
-            life = self._life(u, 0.5 * c, 1.1)
-            if life is None:
-                continue
-            v = life[0]
-            x = left + (right - left) * a + size * 0.3 * math.sin(4.5 * v + b * 6.28)
-            y = middle - 0.5 * size - size * (0.9 + 1.2 * b) * v
-            r = size * (0.09 + 0.08 * c) * min(1.0, v * 6.0)
-            sway = math.cos(5.0 * v + a * 6.28)
-            # a folded heart: two halves, one catching the light
-            for side, rgb in ((-1.0, (255, 112, 134)), (1.0, (206, 62, 96))):
-                w = r * (0.55 + 0.45 * abs(sway)) * side
-                path = self._path
-                path.rewind()
-                path.moveTo(x, y + r)
-                path.cubicTo(x + w * 1.5, y + r * 0.1, x + w * 1.15, y - r * 1.05, x, y - r * 0.35)
-                path.close()
-                self._bit.setColor(skia.ColorSetARGB(round(245 * life[1]), *rgb))
-                canvas.drawPath(path, self._bit)
-
-    def _p_droop(self, canvas, left, right, middle, size, u, amp, seed, colors):
-        for n in range(round(9 * amp)):
-            a, b, c = (hash01(seed, n, salt) for salt in (71, 72, 73))
-            life = self._life(u, 0.7 * c, 0.8)
-            if life is None:
-                continue
-            v = life[0] * 0.8
-            x = left + (right - left) * a
-            y = middle + 0.35 * size + size * (0.4 * v + 3.4 * v * v)
-            r = size * (0.045 + 0.04 * b)
-            self._bit.setColor(skia.ColorSetARGB(round(220 * life[1]), 122, 156, 205))
-            path = self._path
-            path.rewind()
-            path.moveTo(x, y - r * 3.0)
-            path.quadTo(x + r * 1.5, y, x, y + r)
-            path.quadTo(x - r * 1.5, y, x, y - r * 3.0)
-            path.close()
-            canvas.drawPath(path, self._bit)
-
-    def _p_bird(self, canvas, left, right, middle, size, u, amp, seed, colors):
-        """An origami bird unfolds out of the word, flaps along a rising arc and leaves."""
+    # ---- the bird (screen space, hero only) ----
+    def bird(self, canvas, left, right, middle, size, u, amp, seed):
+        """An origami bird unfolds out of the word, flaps along a rising arc and leaves.
+        `left`/`right`/`middle`: the word on screen."""
+        amp = min(1.3, amp)
         start, span = 0.08, PARTICLE_S - 0.1
         v = (u - start) / span
-        if not 0.0 < v < 1.0:
+        if amp <= 0.02 or not 0.0 < v < 1.0:
             return
         side = 1.0 if hash01(seed, 81) > 0.4 else -1.0
-        p0 = ((left + right) / 2, middle - 0.4 * size)
+        p0 = ((left + right) / 2, middle - 0.65 * size)
         p1 = (p0[0] - side * 1.6 * size, p0[1] - 3.4 * size * amp)
         p2 = (p0[0] + side * 7.5 * size * amp, p0[1] - 4.6 * size * amp)
         t = v * v * (1.6 - 0.6 * v)  # slow take-off, then away

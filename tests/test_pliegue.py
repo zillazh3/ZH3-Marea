@@ -1,14 +1,18 @@
 """Pliegue: seek-safe frames, sharp paper layout with creases between glyphs, safe edges per aspect and mode wiring."""
+import math
+
 import numpy as np
 import pytest
 import skia
 
 from marea.kinetic.presets import load_store
-from marea.model.lyrics import Line, Lyrics, spread
+from marea.model.lyrics import BgVocal, Line, Lyrics, Syllable, spread
 from marea.model.pliegue import PliegueOptions
 from marea.presets.schema import apply, capture
+from marea.render import pliegue_ink
 from marea.render.pliegue import PliegueRenderer, chorus_lines
 from marea.render.scene import Scene
+from marea.render.text import Fonts
 from marea.wordfx import songs
 from marea.wordfx.contrast import contrast
 from marea.wordfx.plan import build_plan
@@ -246,7 +250,7 @@ def test_one_word_per_line_tears_only_after_it_has_been_sung():
     card = renderer._ready(renderer.cards[0])
     assert card.torn is not None and card.torn.hero and [w for w in card.words if w.hero] == [card.torn]
     tear = card.tear
-    assert tear.word is card.torn and tear.time > card.torn.end > tear.start > card.torn.begin
+    assert tear.word is card.torn and tear.time > card.torn.end > tear.start == card.torn.begin
     assert not tear.torn(card.torn.end) and not tear.flying(card.torn.end) and tear.torn(tear.time + 9.0)
     assert tear.slit(card.torn.begin) == () and tear.slit((tear.start + tear.time) / 2)
 
@@ -291,17 +295,111 @@ def test_reduced_motion_and_semantic_off_never_tear_or_throw_particles():
         assert card.torn is None and card.tear is None
     _, still = breaking(PliegueOptions(reduced=True))
     word = still._ready(still.cards[0]).words[0]
-    assert all(still.kick(word, k, word.reach_at[k]) == 0.0 for k in word.reach_at)
+    assert all(still.written(word, k, 0.0) == 1.0 for k in word.write)  # reduced motion: nothing is written on screen
 
 
-def test_ink_arrives_with_the_singing_and_never_ahead_of_it():
-    renderer = PliegueRenderer(song("Navegando despacio"), (270, 480), PliegueOptions())
-    word = renderer._ready(renderer.cards[0]).words[0]
-    letters = sorted(word.reach_at)
-    times = [word.reach_at[k] for k in letters]
-    assert times == sorted(times) and word.begin <= times[0] and times[-1] <= word.end
-    middle = letters[len(letters) // 2]
-    before = word.reach_at[middle] - 0.2
-    assert renderer.ink_at(word, middle, before) == renderer.pending != renderer.ink_at(word, letters[0], before)
-    assert renderer.ink_at(word, middle, word.end + 1.0) == renderer.ink
-    assert renderer.kick(word, middle, word.reach_at[middle]) > 0.2 and renderer.kick(word, middle, word.end + 1.0) == 0.0
+def test_the_pen_writes_each_syllable_in_its_own_time():
+    sung = [Syllable("Na", 1000, 1400), Syllable("ve", 1400, 1800), Syllable("gan", 1900, 2300), Syllable("do", 2300, 2900, True)]
+    renderer = PliegueRenderer(Lyrics([Line(1000, 3000, syllables=sung)]), (270, 480), PliegueOptions())
+    card = renderer._ready(renderer.cards[0])
+    word = card.words[0]
+    times = [word.write[k] for k in sorted(word.write)]
+    assert times == sorted(times) and all(a[1] <= b[0] + 1e-6 for a, b in zip(times, times[1:]))
+    assert times[0][0] == 1.0 and times[1][1] < 1.4 and times[4][0] == pytest.approx(1.9)  # the pause stays
+    assert all(a[1] < b[0] for a, b in zip(times, times[1:]))  # the pen has time to travel between letters
+    assert renderer.written(word, 0, 0.9) == 0.0 and renderer.written(word, 8, 3.0) == 1.0
+    assert 0.0 < renderer.written(word, 0, sum(times[0]) / 2) < 1.0
+    assert renderer.ink_color(word, 0, times[0][1]) == renderer.accent  # fresh, then dry
+    assert renderer.ink_color(word, 0, 9.0) == renderer.ink
+    assert [entry[:2] for entry in card.pen] == times
+
+
+@pytest.mark.parametrize("family", ["", "Segoe Print"])
+def test_pen_strokes_cover_every_glyph(family):
+    fonts = Fonts(family)
+    painter = pliegue_ink.InkPainter(lambda _sigma: None)
+    surface = skia.Surface(200, 220)
+    canvas = surface.getCanvas()
+    canvas.translate(50, 160)
+    canvas.scale(100, 100)
+    for glyph in fonts.font(100.0).textToGlyphs("agñÁ¿!Wiv8"):
+        found = pliegue_ink.strokes(fonts, fonts.bold.getFamilyName(), glyph)
+        masks = []
+        for paint_glyph in (lambda: canvas.drawPath(found.outline, skia.Paint(AntiAlias=True, Color=skia.ColorWHITE)),
+                            lambda: painter.write(canvas, found, 1.0, (255, 255, 255), 1.0, 0.0)):
+            canvas.clear(skia.ColorTRANSPARENT)
+            paint_glyph()
+            masks.append(surface.makeImageSnapshot().toarray(colorType=skia.kRGBA_8888_ColorType)[..., 3] > 127)
+        assert (masks[0] & masks[1]).sum() > 0.96 * masks[0].sum(), glyph
+        tips = [found.partial(i / 400)[1] for i in range(401)]
+        assert max(math.dist(a, b) for a, b in zip(tips, tips[1:])) < 0.1, glyph  # the tip never teleports
+        short, tip = found.partial(0.3)
+        assert short.countPoints() < found.partial(1.0)[0].countPoints() and len(tip) == 2
+
+
+def test_font_is_chosen_and_a_missing_one_falls_back():
+    hand = PliegueRenderer(song(SPANISH), (270, 480), PliegueOptions(font="Segoe Print"))
+    missing = PliegueRenderer(song(SPANISH), (270, 480), PliegueOptions(font="NoSuchFont123"))
+    assert missing.family.startswith("Inter Tight") and missing.type_scale == 1.0 and missing.kerning
+    assert np.array_equal(draw(missing, 2.0), draw(PliegueRenderer(song(SPANISH), (270, 480), PliegueOptions()), 2.0))
+    if hand.family == "Segoe Print":  # ships with Windows
+        assert hand.kerning is None and not np.array_equal(draw(hand, 2.0), draw(missing, 2.0))
+
+
+def test_effect_words_keep_their_own_colors_whatever_the_ink():
+    ly = semantic_song()
+    plan = plan_for(ly)
+    options = PliegueOptions(ink=(10, 10, 10), accent=(0, 120, 0))
+    renderer = PliegueRenderer(ly, (270, 480), options, plan)
+    word = next(w for card in renderer.cards for w in card.words if w.fx is not None)
+    renderer._ready(next(c for c in renderer.cards if word in c.words))
+    params = word.fx.params
+    assert renderer.ink_color(word, 0, word.end + 9.0) == tuple(params.color_from)
+    assert word.color == tuple(params.color_from)
+
+
+def test_hand_picked_colors_replace_the_album_ones_and_travel_in_presets(make_window, qapp):
+    options = PliegueOptions(paper=(20, 20, 30), background=(200, 10, 10), ink=(250, 250, 250), accent=(255, 200, 0))
+    renderer = PliegueRenderer(song(SPANISH), (270, 480), options)
+    assert (renderer.paper, renderer.background, renderer.ink, renderer.accent) == (
+        options.paper, options.background, options.ink, options.accent)
+    draw(renderer, 2.0)
+    window = make_window()
+    window.load_demo()
+    qapp.processEvents()
+    editor = window.editor
+    editor.set_lyrics_mode("pliegue")
+    tab = editor._pliegue
+    assert tab.color_box.parentWidget() is editor._bgctl.form.parentWidget()  # the colors live in the Background tab
+    assert editor.preview.scene.chroma.font == "Segoe Print"
+    tab._store_color("pl_paper", (10, 20, 30))
+    tab._colors_changed()
+    assert editor.preview.scene.chroma.paper == (10, 20, 30) and tab.btn_album.isEnabled()
+    saved = capture(*editor.look())
+    assert saved["color"]["pl_paper"] == "#0A141E" and saved["color"]["pl_ink"] is None
+    tab.btn_album.click()
+    assert editor.preview.scene.chroma.paper is None and not tab.btn_album.isEnabled()
+    editor.set_look(*apply(saved, *editor.look()))
+    assert tab.values()["pl_paper"] == (10, 20, 30)
+
+
+def test_the_tear_grows_with_the_word_and_is_complete_when_it_ends():
+    _, renderer = breaking()
+    card = renderer._ready(renderer.cards[0])
+    tear, word = card.tear, card.torn
+    steps = [tear.progress(word.begin + (word.end - word.begin) * n / 50) for n in range(51)]
+    assert steps[0] == 0.0 and steps == sorted(steps) and steps[-1] == pytest.approx(1.0)
+    assert 0.3 < steps[25] < 0.7 and len(tear.jerks) > 1  # half-way through the word, about half torn
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_backing_vocals_lose_the_parentheses_and_stay_off_the_lead(size):
+    lead = Line(1000, 4000, syllables=spread("Me llevaste a volar", 1000, 4000))
+    lead.bg = [BgVocal(2000, 3800, spread("(me llevaste a volar)", 2000, 3800))]
+    renderer = PliegueRenderer(Lyrics([lead]), size, PliegueOptions())
+    card, backing = renderer.cards[0], renderer.backing[0]
+    assert " ".join(word.text for word in backing.words) == "me llevaste a volar"
+    renderer._ready(card), renderer._ready(backing)
+    gap = abs(sum(s.cy for s in backing.strips) / len(backing.strips) - renderer.cy)
+    assert gap >= (card.height + backing.height) / 2 - 1.0
+    draw(renderer, 2.5, size)

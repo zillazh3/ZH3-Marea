@@ -1417,7 +1417,19 @@
     "chorus_none": "ninguno",
     "mark": "Marcar selección como coro",
     "unmark": "Quitar selección del coro",
-    "detect": "Volver a detectar"
+    "detect": "Volver a detectar",
+    "colors": "Colores",
+    "paper_color": "Papel: {value}",
+    "background_color": "Fondo: {value}",
+    "ink_color": "Letra: {value}",
+    "accent_color": "Tinta fresca: {value}",
+    "font": "Fuente",
+    "wet": "Tinta",
+    "pen": "Mostrar la pluma",
+    "from_album": "{value} (álbum)",
+    "album_colors": "Colores del álbum",
+    "low_contrast": "Poco contraste entre la letra y el papel: cuesta leer.",
+    "pick_color": "Elegir color"
   },
   "lyrics_mode": {
     "label": "Modo de letras",

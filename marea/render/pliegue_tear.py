@@ -1,4 +1,5 @@
-"""A word that breaks: the paper around it tears while it is sung and, when it ends, the pieces fly off, leaving a hole.
+"""A word that breaks: the paper tears in jerks, syllable by syllable, while it is sung and, when it ends, the pieces fly off,
+leaving a hole.
 
 The geometry is built once from the layout (jagged edges in the spaces around the word, cuts between its letters so no glyph is
 split). Everything after that is a closed-form function of the song time, so seeking and export match.
@@ -8,12 +9,14 @@ import math
 import skia
 
 from marea.engine.curves import smoothstep
+from marea.wordfx._math import lerp_rgb
 from marea.wordfx.anim import hash01
 
 DELAY_S = 0.08  # after the word ends, so it has been read
 FLY_S = 1.5
 FADE_S = 0.5
-CRACK_FROM = 0.3  # share of the word already sung when the paper starts to give way
+BURST_S = 0.08  # how fast the paper gives way at each jerk
+SHED_S = 0.5  # how long the fibres of one jerk fall
 STEPS = 14
 
 
@@ -28,8 +31,9 @@ class Tear:
     def __init__(self, word, row, left, right, inner, half, size, seed):
         self.word, self.row, self.size, self.seed = word, row, size, seed
         self.left, self.right = left, right
-        self.start = word.begin + (word.end - word.begin) * CRACK_FROM
+        self.start = word.begin
         self.time = word.end + DELAY_S
+        self.jerks = self._jerks(word, seed)
         top, bottom = -half - 0.06 * size, half + 0.06 * size
         # outer tears are ragged; inner ones only as wild as the space between the two letters allows
         lines = ([self._line(left, top, bottom, 0.055 * size, 0)]
@@ -42,6 +46,26 @@ class Tear:
         self.centers = [((a[0][0] + a[-1][0] + b[0][0] + b[-1][0]) / 4, 0.0) for a, b in zip(lines, lines[1:])]
         self.hole = self._polygon(lines[0] + lines[-1][::-1])
         self.edges = [self._open(lines[0]), self._open(lines[-1])]
+
+    @staticmethod
+    def _jerks(word, seed):
+        """((time, next time, share of the tear), ...): one jerk per syllable, as big as the time the syllable lasts; a long
+        single syllable gets two more of its own."""
+        length = word.end - word.begin
+        last = max(word.begin, word.end - BURST_S)
+        onsets = [begin for _, begin, _ in word.syllables] or [word.begin]
+        if len(onsets) < 2 and length > 0.35:
+            onsets += [word.begin + length * (share + 0.12 * (hash01(seed, 5, n) - 0.5)) for n, share in enumerate((0.4, 0.72))]
+        onsets = [word.begin] + sorted(min(onset, last) for onset in onsets[1:])
+        return tuple((a, b, (b - a) / length) for a, b in zip(onsets, onsets[1:] + [word.end]))
+
+    def progress(self, t):
+        """0..1 of the tear: half of each syllable's share gives way at its onset, the rest creeps while it is held."""
+        total = 0.0
+        for onset, after, share in self.jerks:
+            if t > onset:
+                total += share * 0.5 * (_smooth((t - onset) / BURST_S) + min(1.0, (t - onset) / max(0.01, after - onset)))
+        return min(1.0, total)
 
     def _line(self, x, top, bottom, amplitude, salt):
         points = []
@@ -70,12 +94,16 @@ class Tear:
 
     def slit(self, t):
         """The tear lines as far as they have opened at `t` (before the pieces leave), or () if the paper is still whole."""
-        if not self.start <= t < self.time:
+        if not self.start < t < self.time:
             return ()
-        progress = _smooth((t - self.start) / max(0.05, self.time - self.start))
+        progress = self.progress(t)
         paths = []
         for n, line in enumerate(self.lines):
-            reach = progress * STEPS
+            # the outer tears open first; the cuts between letters only give way in the last third
+            outer = n in (0, len(self.lines) - 1)
+            reach = (progress if outer else max(0.0, (progress - 0.66) / 0.34)) * STEPS
+            if reach <= 0.0:
+                continue
             whole = int(reach)
             points = line[:whole + 1]
             if whole < STEPS:
@@ -116,9 +144,10 @@ class TearPainter:
 
     def __init__(self, paper_rgb, ink_rgb, face, blur):
         self._face = face
+        self._fibre_rgb = lerp_rgb(paper_rgb, (255, 255, 255), 0.75)
         self._back = skia.Paint(AntiAlias=True, Color=skia.ColorSetRGB(*(round(c * k) for c, k in zip(paper_rgb, (0.88, 0.85, 0.80)))))
         self._gap = skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style, Color=skia.ColorSetARGB(215, *ink_rgb))
-        self._fibre = skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style, Color=skia.ColorSetARGB(245, 255, 253, 248),
+        self._fibre = skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style, Color=skia.ColorSetARGB(245, *self._fibre_rgb),
                                  PathEffect=skia.DiscretePathEffect.Make(6.0, 1.8, 7))
         self._shadow = skia.Paint(AntiAlias=True)
         self._crumb = skia.Paint(AntiAlias=True)
@@ -129,10 +158,11 @@ class TearPainter:
 
     def slits(self, canvas, tear, t):
         """In strip coordinates: a dark gap with a torn white lip, growing while the word is sung."""
-        for path in tear.slit(t):
-            self._fibre.setStrokeWidth(max(1.4, 0.045 * tear.size))
+        progress = tear.progress(t)
+        for path in tear.slit(t):  # the gap widens as the tension builds
+            self._fibre.setStrokeWidth(max(1.4, 0.045 * tear.size * (0.5 + progress)))
             canvas.drawPath(path, self._fibre)
-            self._gap.setStrokeWidth(max(1.0, 0.018 * tear.size))
+            self._gap.setStrokeWidth(max(1.0, 0.018 * tear.size * (0.4 + 1.6 * progress)))
             canvas.drawPath(path, self._gap)
 
     def hole_edges(self, canvas, tear):
@@ -185,6 +215,19 @@ class TearPainter:
             canvas.restore()
         self._crumbs(canvas, tear, u, strength, origin_x, origin_y)
 
+    def shed(self, canvas, tear, t, origin_x, origin_y):
+        """A few fibres drop at every jerk of the tear."""
+        size, seed = tear.size, tear.seed
+        for j, (onset, _, _) in enumerate(tear.jerks):
+            u = t - onset
+            if not 0.0 < u < SHED_S:
+                continue
+            for n in range(5):
+                a, b, c = (hash01(seed, 100 + j * 10 + n, salt) for salt in (21, 22, 23))
+                x = origin_x + (tear.left if n % 2 else tear.right) + (a - 0.5) * 1.4 * size * u
+                y = origin_y + (b - 0.5) * size + size * (-0.5 * u + 2.8 * u * u)
+                self._flake(canvas, x, y, (0.02 + 0.03 * c) * size, 9.0 * u + a * 6.0, 1.0 - _smooth((u - 0.3) / 0.2))
+
     def _crumbs(self, canvas, tear, u, strength, origin_x, origin_y):
         if u > 0.9:
             return
@@ -193,14 +236,16 @@ class TearPainter:
             a, b, c = (hash01(seed, n, salt) for salt in (21, 22, 23))
             x = origin_x + (tear.left if n % 2 else tear.right) + (a - 0.5) * 3.2 * size * u * strength
             y = origin_y + (b - 0.5) * size + size * strength * (-(1.0 + 1.6 * c) * u + 2.6 * u * u)
-            r = (0.025 + 0.04 * c) * size
             turn = 9.0 * u * (a - 0.5) * 6.0 + a * 6.0
-            path = self._path
-            path.rewind()
-            for k in range(3):
-                angle = turn + k * 2.094
-                point = (x + r * math.cos(angle), y + r * math.sin(angle))
-                path.lineTo(*point) if k else path.moveTo(*point)
-            path.close()
-            self._crumb.setColor(skia.ColorSetARGB(round(255 * (1.0 - _smooth((u - 0.5) / 0.4))), 250, 246, 238))
-            canvas.drawPath(path, self._crumb)
+            self._flake(canvas, x, y, (0.025 + 0.04 * c) * size, turn, 1.0 - _smooth((u - 0.5) / 0.4))
+
+    def _flake(self, canvas, x, y, r, turn, alpha):
+        path = self._path
+        path.rewind()
+        for k in range(3):
+            angle = turn + k * 2.094
+            point = (x + r * math.cos(angle), y + r * math.sin(angle))
+            path.lineTo(*point) if k else path.moveTo(*point)
+        path.close()
+        self._crumb.setColor(skia.ColorSetARGB(round(255 * alpha), *self._fibre_rgb))
+        canvas.drawPath(path, self._crumb)

@@ -1417,7 +1417,19 @@
     "chorus_none": "none",
     "mark": "Mark selection as chorus",
     "unmark": "Remove selection from chorus",
-    "detect": "Detect again"
+    "detect": "Detect again",
+    "colors": "Colors",
+    "paper_color": "Paper: {value}",
+    "background_color": "Background: {value}",
+    "ink_color": "Lyrics: {value}",
+    "accent_color": "Fresh ink: {value}",
+    "font": "Font",
+    "wet": "Ink",
+    "pen": "Show the pen",
+    "from_album": "{value} (album)",
+    "album_colors": "Album colors",
+    "low_contrast": "Low contrast between lyrics and paper: hard to read.",
+    "pick_color": "Pick a color"
   },
   "lyrics_mode": {
     "label": "Lyrics mode",

@@ -5,8 +5,10 @@ seek and export match. Each row of a line is one strip, hinged into 2..4 panels 
 (or between letters), so no glyph is ever cut. A panel is a plane rotated around the y axis; its projection is a 3x3 perspective
 matrix, which lets skia draw the type as vectors: sharp at any fold angle and export size.
 
-Ink arrives as a wave: each letter takes its color as the sung front reaches it and rides a small kick, so there is no hard
-wipe. A word that means breaking tears out of its strip and flies away when it ends (marea.render.pliegue_tear).
+The line waits in faint pencil and is written over it, letter by letter along the pen's own path, in step with the syllables
+(marea.render.pliegue_ink). A word with a meaning is written in the colors of its effect and throws its particles. A word that
+means breaking tears out of its strip and flies away when it ends
+(marea.render.pliegue_tear). Backing vocals are slips of tracing paper placed around the lead, never over it.
 
 Responsibilities: Pliegue owns the stage (layout, panels, folds, light). WordFX says *what* a word means (category, color, hero);
 Oleaje says *how* its letters move. Inside a panel they compose as: fold transform, letter motion in panel space, semantic color
@@ -24,11 +26,13 @@ from marea.hooks.analyze import load_weights, normalize, repetition_maps
 from marea.kinetic.sim import Glyph, LineSim
 from marea.model.chroma import ALBUM_FALLBACK
 from marea.render import kerning, paper
+from marea.render import pliegue_ink
 from marea.render import pliegue_fx as fx_paper
 from marea.render.chroma import CRACK, CRACK_STRAIN, readable_ink
 from marea.render.pliegue_backdrop import Facets, Wave
 from marea.render.pliegue_tear import Tear, TearPainter
 from marea.render.text import FONTS, Fonts
+from marea.wordfx import render as fx_render
 from marea.wordfx._math import lerp_rgb
 from marea.wordfx.composer import seed_for
 from marea.wordfx.contrast import contrast
@@ -57,8 +61,16 @@ DEFAULT_INTENSITY = 0.65  # the slider value that plays effects at their authore
 WAVE_S, WAVE_MIN_S = 1.0, 0.55
 BASELINE_KIN_EM = -0.36  # y of a letter's anchor in the Oleaje simulation, in em from the baseline
 KIN_CALM_S, KIN_REACH_EM, KIN_TILT_DEG = 0.45, 0.3, 20.0
-# the ink wave: a letter takes color over FEATHER_S around the moment the sung front reaches it, and rides a kick of KICK_S
-FEATHER_S, KICK_S, KICK_LEAD_S, WAVE_TAIL_S = 0.14, 0.11, 0.07, 0.75
+# fresh ink dries over WET_S and soaks into the paper for BLEED_S; the longest held notes also leave a drip
+WET_S, BLEED_S, DRIP_S = 0.6, 1.4, 1.2
+NIB_REST_S = 1.5  # a longer pause lifts the pen off the stage
+HOP_EM = 0.35  # pen travel between letters, as the length of writing that takes the same time
+EDGE_CONTRAST = 3.0  # an effect color fainter than this on the paper gets a thin edge of its own hue
+FX_TAIL_S = 2.5  # how long after its word an effect can still have particles in the air
+PENCIL = 0.62  # how far the guide that waits to be written fades toward the paper
+TREMBLE_EM = 0.012  # a word about to tear shivers
+LEAD_EM, BACKING_EMS = 0.125, (0.09, 0.076, 0.062)  # type size over the short side of the frame
+VELLUM_TILT_DEG, VELLUM_INK = 2.5, 0.86
 PUSH_IN, PUNCH = 0.022, 0.018  # camera: slow push along the line, a small hit on the hero's onset
 
 
@@ -82,6 +94,31 @@ def chorus_lines(lyrics, manual=None) -> frozenset:
     return frozenset(i for i, repeats in enumerate(block) if repeats)
 
 
+def pliegue_colors(options) -> dict:
+    """Every color of the stage: the hand-picked ones, and the rest derived from the cover."""
+    base = next((c for c in options.palette if max(c) - min(c) >= 24), ALBUM_FALLBACK)
+    paper_rgb = tuple(options.paper or lerp_rgb(base, PAPER_WHITE, 0.86))
+    if options.ink:
+        ink = tuple(options.ink)
+    else:
+        ink = lerp_rgb(base, (0, 0, 0), 0.82)
+        ink = ink if contrast(ink, paper_rgb) >= 7.0 else readable_ink(paper_rgb, (22, 20, 18))
+    pending = lerp_rgb(ink, paper_rgb, PENCIL)  # the pencil guide
+    return {"base": base, "paper": paper_rgb, "ink": ink, "pending": pending,
+            "accent": tuple(options.accent) if options.accent else _readable(base, paper_rgb, ink),
+            "background": tuple(options.background or lerp_rgb(base, (0, 0, 0), 0.74))}
+
+
+def _readable(rgb, paper_rgb, fallback):
+    """`rgb` pushed toward black (or white, on dark paper) until it reads on the paper."""
+    toward = max(((0, 0, 0), (255, 255, 255)), key=lambda c: contrast(c, paper_rgb))
+    for step in range(11):
+        candidate = lerp_rgb(rgb, toward, step / 10)
+        if contrast(candidate, paper_rgb) >= 4.5:
+            return candidate
+    return fallback
+
+
 @dataclass(slots=True)
 class _Shape:
     glyphs: list
@@ -100,7 +137,8 @@ class _Word:
     index: int = 0
     approx: bool = False
     behavior: str | None = None  # paper translation of the WordFX category
-    color: tuple | None = None  # semantic color, already readable on the paper
+    color: tuple | None = None  # color of its effect, exactly as assigned
+    fx: object = None  # its WordFX (colors and particles)
     kin: object = None  # Oleaje assignment (KineticWord)
     score: float = 0.0
     hero: bool = False
@@ -109,10 +147,12 @@ class _Word:
     row: int = 0
     x0: float = 0.0  # ink extent inside the strip
     x1: float = 0.0
-    anchors: tuple = ()  # (time, x) of the progressive fill
+    write: dict = field(default_factory=dict)  # letter index -> (begin_s, end_s) of the pen writing it
+    pools: dict = field(default_factory=dict)  # last letter of a held syllable -> how long it was held
     pieces: list = field(default_factory=list)  # (panel index, _Piece)
     group: object = None  # hosted Oleaje simulation
-    reach_at: dict = field(default_factory=dict)  # letter index -> time the sung front reaches it
+    letters: tuple = ()  # WordFX geometry of its letters, from `origin`
+    origin: float = 0.0  # pen x of its first letter in the strip
 
 
 @dataclass(slots=True)
@@ -120,7 +160,7 @@ class _Piece:
     """The letters of one word that fall on one panel."""
     word: _Word
     blob: object
-    letters: list  # (index in word, center x in panel coords, single-glyph blob)
+    letters: list  # (index in word, center x in panel coords, single-glyph blob, glyph id, pen x in panel coords)
 
 
 @dataclass(slots=True)
@@ -141,6 +181,7 @@ class _Strip:
     creases: tuple  # x of every crease in the flat strip
     ink: tuple  # (left, right) of every visible glyph in the flat strip
     first_sign: float
+    glyphs: skia.Path  # outline of the type in the flat strip, y = 0 at its middle: particles never cover it
 
 
 @dataclass(slots=True)
@@ -171,6 +212,7 @@ class _Card:
     strips: list | None = None
     torn: object = None  # the _Word that tears out of this line, if any
     tear: object = None  # its Tear, built with the layout
+    pen: list = field(default_factory=list)  # what the pen writes, in order: (begin_s, end_s, row, strip x, glyph id)
 
 
 class PliegueRenderer:
@@ -178,7 +220,7 @@ class PliegueRenderer:
         self.w, self.h = map(int, size)
         self.options = options
         self.wordfx = wordfx
-        portrait = self.h > self.w * 1.15
+        self.portrait = portrait = self.h > self.w * 1.15
         # The right edge in portrait reserves the social action rail.
         self.left = self.w * (0.07 if portrait else 0.08)
         self.right = self.w * (0.85 if portrait else 0.92)
@@ -195,27 +237,35 @@ class PliegueRenderer:
         norm = math.sqrt(lx * lx + ly * ly + lz * lz)
         self.light = (lx / norm, ly / norm, lz / norm)
 
-        self.fonts = Fonts()
-        self.kerning = kerning.load(str(FONTS / "InterTight-Bold.ttf"))
+        self.fonts = Fonts(options.font)
+        self.family = self.fonts.bold.getFamilyName()  # a missing font falls back to the bundled one
+        bundled = self.family.startswith("Inter Tight")
+        self.kerning = kerning.load(str(FONTS / "InterTight-Bold.ttf")) if bundled else None
+        self.track = TRACK_EM if bundled else 0.0
+        self.type_scale = 1.0 if bundled else self._type_scale()
+        self.ink_amount = 0.0 if options.reduced else _unit(options.wet)
 
-        base = next((c for c in options.palette if max(c) - min(c) >= 24), ALBUM_FALLBACK)
-        self.paper = lerp_rgb(base, PAPER_WHITE, 0.86)
-        ink = lerp_rgb(base, (0, 0, 0), 0.82)
-        self.ink = ink if contrast(ink, self.paper) >= 7.0 else readable_ink(self.paper, (22, 20, 18))
-        # words still to be sung are lighter, but never below the readable minimum
-        self.pending = next((rgb for f in (0.45, 0.36, 0.28, 0.18)
-                             if contrast(rgb := lerp_rgb(self.ink, self.paper, f), self.paper) >= 4.5), self.ink)
-        self.accent = self._readable(base)
-        self.background = lerp_rgb(base, (0, 0, 0), 0.74)
-        glow = lerp_rgb(base, (0, 0, 0), 0.40)
+        colors = pliegue_colors(options)
+        base = colors["base"]
+        self.paper, self.ink, self.pending = colors["paper"], colors["ink"], colors["pending"]
+        self.accent, self.background = colors["accent"], colors["background"]
+        custom = options.background is not None
+        glow = lerp_rgb(self.background, (255, 255, 255), 0.16) if custom else lerp_rgb(base, (0, 0, 0), 0.40)
         self._glow = skia.Paint(Shader=skia.GradientShader.MakeRadial(
             (self.cx, self.cy), max(self.w, self.h) * 0.62, [skia.ColorSetARGB(150, *glow), skia.ColorSetARGB(0, *glow)]))
 
         self._matrix = skia.Matrix()
         self._face = skia.Paint(AntiAlias=True, Color=skia.ColorSetRGB(*self.paper))
         self._edge = skia.Paint(AntiAlias=True, Color=skia.ColorSetRGB(*lerp_rgb(self.paper, self.ink, 0.22)))
+        # on dark paper the slip stays dark, and edges go lighter instead of darker
+        dark = contrast(self.paper, (255, 255, 255)) > contrast(self.paper, (0, 0, 0))
+        self._away = (255, 255, 255) if dark else (0, 0, 0)
+        self._dark_factor = fx_render._backdrop_dark_factor(self.paper)
+        self._vellum = skia.Paint(AntiAlias=True, Color=skia.ColorSetARGB(
+            220 if dark else 195, *lerp_rgb(self.paper, (255, 255, 255), 0.07 if dark else 0.4)))
         self._ink = skia.Paint(AntiAlias=True)
-        self._soft_ink = skia.Paint(AntiAlias=True)  # lift shadow and hero glow: the word again, blurred
+        self._soft_ink = skia.Paint(AntiAlias=True)  # bleed and hero glow: the word again, blurred
+        self._edge_ink = skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeJoin=skia.Paint.kRound_Join)
         self._shade = skia.Paint(AntiAlias=True)
         self._crease = skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style)
         self._valley = skia.Paint(Shader=skia.GradientShader.MakeLinear(  # unit gradient, placed with the canvas transform
@@ -225,8 +275,8 @@ class PliegueRenderer:
         self._rect = skia.Rect.MakeEmpty()
         self._bounds = skia.Rect.MakeEmpty()
         self._fx = fx_paper.PaperFx()
+        self._inkfx = pliegue_ink.InkPainter(self._fx.blur)
         self._tears = TearPainter(self.paper, self.ink, self._face, self._fx.blur)
-        self._confetti = tuple(options.palette[:3]) or (base,)
         texture = _unit(options.texture)
         self.texture = texture
         scale = min(self.w, self.h) / 1080  # same grain on the preview proxy and the export
@@ -234,8 +284,10 @@ class PliegueRenderer:
         self._sheet_scale = scale
         self._backdrop = self._film = self._facets = None
         if not options.transparent:
-            colors = (base,) + tuple(options.palette[1:3])
-            self._facets = Facets((self.w, self.h), colors, self.light, options.reduced)
+            if custom:  # a hand-picked background is used as it is, not darkened
+                self._facets = Facets((self.w, self.h), (self.background,), self.light, options.reduced, shade=(0.0, 0.0))
+            else:
+                self._facets = Facets((self.w, self.h), (base,) + tuple(options.palette[1:3]), self.light, options.reduced)
             if texture > 0:
                 self._backdrop = paper.tile_paint(self._sheet, 2.6 * scale, alpha=0.34 * texture)
                 self._film = paper.tile_paint(paper.film(), max(1.0, 2.0 * scale), alpha=0.55 * texture)  # same size in preview and export
@@ -250,17 +302,25 @@ class PliegueRenderer:
         self._enters = [card.enter for card in self.cards]
         self._sweep_starts = [a for a, _ in self.sweeps]
 
-    # ---------------- cards and timing ----------------
-    def _readable(self, rgb):
-        """`rgb` darkened toward black until it reads on the paper."""
-        for step in range(11):
-            candidate = lerp_rgb(rgb, (0, 0, 0), step / 10)
-            if contrast(candidate, self.paper) >= 4.5:
-                return candidate
-        return self.ink
+    def _type_scale(self):
+        """Another font is sized to the bundled one's cap height, and never so large that it spills off its strip."""
+        font = self.fonts.font(100.0)
+        cap = -font.getBounds(font.textToGlyphs("H"))[0].top()
+        descent = max(box.bottom() for box in font.getBounds(font.textToGlyphs("gjpqy")))
+        ascent = -min(box.top() for box in font.getBounds(font.textToGlyphs("ÁÉhl")))
+        return min(1.25, 73.0 / max(1.0, cap), 31.0 / max(1.0, descent), 101.0 / max(1.0, ascent))
 
+    def _font(self, size):
+        return self.fonts.font(size * self.type_scale)
+
+    def _strokes(self, glyph):
+        return pliegue_ink.strokes(self.fonts, self.family, glyph)
+
+    # ---------------- cards and timing ----------------
     def _word(self, group, line_index, index, approx, background):
         parts = [unicodedata.normalize("NFC", s.text) for s in group]
+        if background:  # the tracing paper says "second voice"; the parentheses would only repeat it
+            parts = [part.replace("(", "").replace(")", "") for part in parts]
         text = "".join(parts).strip()
         parts[0] = parts[0].lstrip()
         parts[-1] = parts[-1].rstrip()
@@ -275,7 +335,8 @@ class PliegueRenderer:
         if fx is not None and self.options.semantic_on:
             word.score = fx.match.score
             word.behavior = fx_paper.behavior_of(fx.match.categories)
-            word.color = self._readable(fx.params.color_from)
+            word.fx = fx
+            word.color = tuple(fx.params.color_from)
         if self.options.semantic_on and not background and not approx and not self.options.reduced:
             # Chroma's rule: words whose meaning is fragile, and long notes sung with strain, break
             crack = max((CRACK.get(raw.split(".")[0], 0.0) for raw in fx.match.categories), default=0.0) if fx else 0.0
@@ -308,7 +369,7 @@ class PliegueRenderer:
             for bg in line.bg:
                 groups_bg = word_groups(bg.syllables)
                 words = [self._word(g, li, offset + wi, False, True) for wi, g in enumerate(groups_bg)
-                         if "".join(s.text for s in g).strip()]
+                         if "".join(s.text for s in g).strip(" ()")]
                 offset += len(groups_bg)
                 if words:
                     begin, end = bg.start / 1000, max(bg.start + 40, bg.end) / 1000
@@ -339,13 +400,14 @@ class PliegueRenderer:
 
     # ---------------- layout (once per line) ----------------
     def _shape(self, text, size):
-        font = self.fonts.font(size)
+        font = self._font(size)
         glyphs = list(font.textToGlyphs(text))
         advances, bounds = font.getWidths(glyphs), font.getBounds(glyphs)
         xs, ink, x = [], [], 0.0
         for i, glyph in enumerate(glyphs):
             if i:
-                x += (self.kerning.pair(glyphs[i - 1], glyph) + TRACK_EM) * size
+                pair = self.kerning.pair(glyphs[i - 1], glyph) if self.kerning else 0.0
+                x += (pair + self.track) * size * self.type_scale
             xs.append(x)
             box = bounds[i]
             ink.append((x + box.left(), x + box.right()) if box.width() > 0 else None)
@@ -401,11 +463,11 @@ class PliegueRenderer:
             chosen.append(min(pool, key=lambda g: abs(g[0] - target))[0])
         return tuple(sorted(chosen))
 
-    def _fit(self, card):
+    def _fit(self, card, em=LEAD_EM):
         """(rows as index ranges, font size)."""
         texts = [w.text for w in card.words]
         safe_w, safe_h = (self.right - self.left) * 0.94, self.bottom - self.top
-        base = size = min(self.w, self.h) * (0.075 if card.kind == "backing" else 0.125)
+        base = size = min(self.w, self.h) * em
         fitted = None
         for _ in range(32):
             avail = safe_w - 2 * PAD_EM * size
@@ -420,19 +482,28 @@ class PliegueRenderer:
             size *= 0.92
         return fitted or ([(0, len(texts))], size)
 
+    def _place_backing(self, card):
+        """(rows, size, center y): the roomier band above or below its lead; if neither holds it, tucked behind the lead's top."""
+        lead = next((c for c in self.cards if c.line == card.line and c.kind == "lead"), None)
+        half = self._ready(lead).height / 2 if lead is not None else 0.0
+        high, low = (self.top, self.bottom) if self.portrait else (0.05 * self.h, 0.95 * self.h)
+        above, below = self.cy - half - high, low - self.cy - half
+        for em in BACKING_EMS:
+            rows, size = self._fit(card, em)
+            need = len(rows) * PITCH_EM * size
+            if need <= max(above, below):
+                away = half + need / 2
+                return rows, size, self.cy + (away if below >= above else -away)
+        return rows, size, max(high + need / 2, self.cy - half - need / 2 + 0.45 * size)
+
     def _layout(self, card):
-        rows, size = self._fit(card)
+        if card.kind == "backing":
+            rows, size, center = self._place_backing(card)
+        else:
+            (rows, size), center = self._fit(card), self.cy
         card.size, pad = size, PAD_EM * size
         card.height = len(rows) * PITCH_EM * size
         half = STRIP_EM * size / 2
-        center = self.cy
-        if card.kind == "backing":  # a small strip under the line it answers
-            lead = next((c for c in self.cards if c.line == card.line and c.kind == "lead"), None)
-            lead_height = 0.0
-            if lead is not None:
-                self._ready(lead)
-                lead_height = lead.height
-            center = min(self.bottom - card.height / 2 + 0.6 * size, self.cy + lead_height / 2 + card.height / 2 + 0.35 * size)
         top = center - (len(rows) - 1) * PITCH_EM * size / 2
         seed = sum(map(ord, "".join(w.text for w in card.words)))
         card.strips = []
@@ -445,7 +516,7 @@ class PliegueRenderer:
             spans, start = [], 0
             for word in words:
                 spans.append((start, start + len(word.text)))
-                self._place(word, r, shape, start, pad)
+                self._place(word, r, shape, start, pad, size)
                 start += len(word.text) + 1
             panels = []
             upper, lower, side = (paper.Deckle(seed + 31 * r + k, 0.022 * size) for k in range(3))
@@ -457,7 +528,8 @@ class PliegueRenderer:
                     if not inside:
                         continue
                     letters = [(sum(shape.ink[k] is not None for k in range(c0, i)),
-                                shape.xs[i] + shape.advances[i] / 2 + pad - a, self._blob(shape, [i], pad - a, size)) for i in inside]
+                                shape.xs[i] + shape.advances[i] / 2 + pad - a, self._blob(shape, [i], pad - a, size),
+                                shape.glyphs[i], shape.xs[i] + pad - a) for i in inside]
                     piece = _Piece(word, self._blob(shape, inside, pad - a, size), letters)
                     pieces.append(piece)
                     word.pieces.append((p, piece))
@@ -467,23 +539,25 @@ class PliegueRenderer:
                 panels.append(_Panel(a, b - a, pieces, self._face_path(a, b, width, half, size, upper, lower, side), sheet,
                                      self._crease_path(half, size, side, a) if a > 0 else None))
             ink = tuple((a + pad, b + pad) for box in shape.ink if box is not None for a, b in (box,))
-            card.strips.append(_Strip(panels, width, top + r * PITCH_EM * size, creases, ink, 1.0 if r % 2 == 0 else -1.0))
+            font, outline = self._font(size), skia.Path()
+            for glyph, x, box in zip(shape.glyphs, shape.xs, shape.ink):
+                letter = font.getPath(glyph) if box is not None else None
+                if letter is not None:
+                    outline.addPath(letter, x + pad, BASELINE_EM * size)
+            card.strips.append(_Strip(panels, width, top + r * PITCH_EM * size, creases, ink, 1.0 if r % 2 == 0 else -1.0,
+                                      outline))
             for word, (c0, c1) in zip(words, spans):
-                word.reach_at = {k: self._reached(word, panels[p].x + center)
-                                 for p, piece in word.pieces for k, center, _ in piece.letters}
+                placed = [i for i in range(c0, min(c1, len(shape.glyphs))) if shape.ink[i] is not None]
+                if placed:
+                    word.origin = shape.xs[placed[0]] + pad
+                    word.letters = tuple(fx_render.Letter(word.text[i - c0], shape.xs[i] + pad - word.origin, shape.advances[i])
+                                         for i in placed)
+                card.pen += [(*word.write[k], r, panels[p].x + ox, glyph)
+                             for p, piece in word.pieces for k, _, _, glyph, ox in piece.letters if k in word.write]
                 if word is card.torn:
                     card.tear = self._tear(word, r, shape, c0, c1, pad, width, half, size, seed)
+        card.pen.sort()
         self._simulate(card, size)
-
-    @staticmethod
-    def _reached(word, x):
-        """When the sung front gets to strip position `x` (the inverse of the fill anchors)."""
-        if not word.anchors:
-            return word.begin
-        for (t0, x0), (t1, x1) in zip(word.anchors, word.anchors[1:]):
-            if x <= x1:
-                return t0 if x1 <= x0 else t0 + (t1 - t0) * _unit((x - x0) / (x1 - x0))
-        return word.anchors[-1][0]
 
     def _tear(self, word, row, shape, c0, c1, pad, width, half, size, seed):
         """Tear lines in the spaces around the word, plus up to two cuts between its letters."""
@@ -506,19 +580,30 @@ class PliegueRenderer:
             self._layout(card)
         return card
 
-    def _place(self, word, row, shape, start, pad):
-        """Where the word sits in its strip, and the (time, x) anchors of its progressive fill."""
-        word.row, word.pieces = row, []
+    def _place(self, word, row, shape, start, pad, size):
+        """Where the word sits in its strip, and when the pen writes each letter: a syllable's time is shared by pen travel."""
+        word.row, word.pieces, word.write, word.pools = row, [], {}, {}
         boxes = [shape.ink[i] for i in range(start, min(start + len(word.text), len(shape.ink))) if shape.ink[i] is not None]
         word.x0 = pad + (boxes[0][0] if boxes else shape.xs[start])
         word.x1 = pad + (boxes[-1][1] if boxes else shape.xs[start])
-        anchors, at = [], start
+        parts, at = [], start
         for count, begin, end in word.syllables:
-            inside = [shape.ink[i] for i in range(at, min(at + count, len(shape.ink))) if shape.ink[i] is not None]
+            inside = [shape.glyphs[i] for i in range(at, min(at + count, len(shape.ink))) if shape.ink[i] is not None]
             if inside:
-                anchors += [(begin, pad + inside[0][0]), (end, pad + inside[-1][1])]
+                parts.append((begin, end, inside))
             at += count
-        word.anchors = tuple(anchors)
+        k = 0
+        for (begin, end, glyphs), after in zip(parts, [part[0] for part in parts[1:]] + [math.inf]):
+            stop = max(begin + 0.06, min(end, after))
+            travel = [found.length if (found := self._strokes(glyph)) else 0.0 for glyph in glyphs]
+            total = sum(travel) + HOP_EM * len(travel)
+            at_s = begin
+            for share in travel:  # each letter is written, then the pen takes a moment to reach the next one
+                span = (stop - begin) * max(share, 0.01) / total
+                word.write[k] = (at_s, at_s + span)
+                at_s, k = at_s + span + (stop - begin) * HOP_EM / total, k + 1
+            if stop - begin >= HELD_S and not word.approx:
+                word.pools[k - 1] = stop - begin
 
     def _simulate(self, card, size):
         """One hosted Oleaje simulation per distinct assignment of the line; letters are anchored where the layout put them."""
@@ -531,7 +616,7 @@ class PliegueRenderer:
             for word in words:
                 first = len(glyphs)
                 panels = card.strips[word.row].panels
-                letters = sorted((k, panels[p].x + center) for p, piece in word.pieces for k, center, _ in piece.letters)
+                letters = sorted((k, panels[p].x + center) for p, piece in word.pieces for k, center, *_ in piece.letters)
                 for k, x in letters:
                     glyphs.append(Glyph(word.text[min(k, len(word.text) - 1)], x / size,
                                         word.row * PITCH_EM + BASELINE_KIN_EM, 0.55, word.index, k))
@@ -547,7 +632,7 @@ class PliegueRenderer:
 
     def _blob(self, shape, indices, offset, size):
         builder = skia.TextBlobBuilder()
-        builder.allocRunPosH(self.fonts.font(size), [shape.glyphs[i] for i in indices],
+        builder.allocRunPosH(self._font(size), [shape.glyphs[i] for i in indices],
                              [shape.xs[i] + offset for i in indices], BASELINE_EM * size)
         return builder.make()
 
@@ -616,26 +701,23 @@ class PliegueRenderer:
         found = self._states[word] = _State(u, pleat, stretch, amp, pose, view, kin_amp)
         return found
 
-    def ink_at(self, word, k, t):
-        """Color of letter `k` of `word`: pending until the front reaches it, then sung, then settled."""
-        done = word.color or self.ink
-        if word.approx:
-            return done
-        at = word.reach_at.get(k, word.begin)
-        arrived = smoothstep(_unit((t - at) / FEATHER_S + 0.5))
-        if arrived <= 0.0:
-            return self.pending
-        sung = word.color or self.accent
-        if t > word.end:
-            sung = lerp_rgb(sung, done, smoothstep(_unit((t - word.end) / 0.35)))
-        return lerp_rgb(self.pending, sung, arrived) if arrived < 1.0 else sung
+    def written(self, word, k, t):
+        """0..1: how much of letter `k` the pen has written."""
+        if self.options.reduced:
+            return 1.0
+        begin, end = word.write.get(k, (word.begin, word.end))
+        return _unit((t - begin) / max(0.001, end - begin))
 
-    def kick(self, word, k, t):
-        """0..1: how far letter `k` is into the little jump it gives as the front passes."""
-        if word.approx or self.options.reduced:
-            return 0.0
-        v = (t - word.reach_at.get(k, word.begin) + KICK_LEAD_S) / KICK_S
-        return v * math.exp(1.0 - v) if 0.0 < v < 7.0 else 0.0
+    def ink_color(self, word, k, t):
+        """Color of written letter `k`: fresh ink dries into the final one. A word with an effect dries into that effect's colors,
+        whatever the lyric ink is."""
+        u = t - word.write.get(k, (word.begin, word.end))[1]
+        wet = 0.0 if self.options.reduced else 1.0 if u <= 0.0 else math.exp(-u / WET_S)
+        if word.fx is None:
+            return lerp_rgb(self.ink, self.accent, wet)
+        params = word.fx.params
+        color = lerp_rgb(params.color_from, params.color_to, k / (len(word.write) - 1) if len(word.write) > 1 else 0.0)
+        return lerp_rgb(color, self._away, 0.4 * wet)  # still wet, it reads deeper: the pale effects stay legible while written
 
     def camera(self, t, current):
         """Zoom of the lyric layer: continuous across lines (the leaving one eases back while the next pushes in)."""
@@ -714,14 +796,19 @@ class PliegueRenderer:
         canvas.translate(self.cx, self.cy)
         canvas.scale(zoom, zoom)
         canvas.translate(-self.cx, -self.cy)
-        self._draw_particles(canvas, t, current, False)  # sparks, confetti, drops: from behind the paper, never over type
-        for _, index, pose in sorted(stage):  # past lines, then the waiting one, then the current line on top
-            self._draw_card(canvas, self._ready(self.cards[index]), t, *pose)
+        stage.sort()  # past lines, then the waiting one, then the backing vocals, and the current line on top of all
+        for rank, index, pose in stage:
+            if rank < 2:
+                self._draw_card(canvas, self._ready(self.cards[index]), t, *pose)
         for card in self.backing:
             if card.enter <= t < card.out:
                 alpha = smoothstep(_unit((t - card.enter) / 0.15)) * (1.0 - smoothstep(_unit((t - card.out + 0.2) / 0.2)))
                 self._draw_card(canvas, self._ready(card), t, 0.0, 1.0, alpha, 0.0)
+        for rank, index, pose in stage:
+            if rank == 2:
+                self._draw_card(canvas, self._ready(self.cards[index]), t, *pose)
         self._draw_flights(canvas, t, current)
+        self._draw_nib(canvas, t, current)
         canvas.restore()
         progress = self.sweep_progress(t)
         if progress is not None:
@@ -743,49 +830,120 @@ class PliegueRenderer:
         dy, scale = pose[0], pose[1]
         return self.cx - scale * strip.width / 2, self.cy + dy + scale * (strip.cy - self.cy), scale
 
-    def _draw_particles(self, canvas, t, current, front):
-        """A hero word's particles, drawn behind the lines; `front` draws the one that really leaves, the origami bird."""
-        if self.options.reduced:
-            return
+    def _draw_particles(self, canvas, t, current):
+        """The particles of every word with an effect, and the hero's bird; never over the type of the current line."""
+        jobs = []
         for index in range(max(0, current - 3), min(len(self.cards), current + 1)):
-            card = self.cards[index]
-            hero = next((w for w in card.words if w.hero), None)
-            if hero is None or not hero.behavior or hero.approx or (hero.behavior == "bird") != front:
-                continue
-            if not 0.0 < t - hero.begin < fx_paper.PARTICLE_S:
-                continue
-            self._ready(card)
-            anchor = self._anchor(index, hero.row, min(t, hero.begin + 0.3))
+            for word in self.cards[index].words:
+                if word.approx:
+                    continue
+                params = word.fx.params if word.fx is not None else None
+                native = (params is not None and (params.particles > 0 or params.sparkle > 0)
+                          and word.begin - 0.1 <= t < word.end + FX_TAIL_S)
+                bird = word.hero and word.behavior == "bird" and 0.0 < t - word.begin < fx_paper.PARTICLE_S
+                if native or bird:
+                    jobs.append((index, word, native, bird))
+        if not jobs:  # the clip below is not free: only when something is in the air
+            return
+        canvas.save()
+        for row, strip in enumerate(self._ready(self.cards[current]).strips):
+            anchor = self._anchor(current, row, t)
             if anchor is not None:
                 x, y, scale = anchor
-                state = self._state(card, hero, t)
-                self._fx.particles(canvas, hero.behavior, x + scale * hero.x0, x + scale * hero.x1, y, card.size * scale,
-                                   state.u, state.amp, seed_for("pliegue-fx", hero.text, card.line), self._confetti)
+                outline = skia.Path(strip.glyphs)
+                outline.transform(skia.Matrix.MakeAll(scale, 0.0, x, 0.0, scale, y, 0.0, 0.0, 1.0))
+                canvas.clipPath(outline, skia.ClipOp.kDifference, True)
+        for index, word, native, bird in jobs:
+            card = self._ready(self.cards[index])
+            anchor = self._anchor(index, word.row, min(t, word.begin + 0.3))
+            if anchor is None or not word.letters:
+                continue
+            x, y, scale = anchor
+            if native:
+                fx_render.draw_word_particles(
+                    canvas, word.fx, word.letters, x + scale * word.origin, y + scale * BASELINE_EM * card.size,
+                    card.size * self.type_scale * scale, t, onsets=[word.write[k][0] for k in sorted(word.write)],
+                    adapted_params=word.fx.params, dark_factor=self._dark_factor)
+            if bird:
+                state = self._state(card, word, t)
+                self._fx.bird(canvas, x + scale * word.x0, x + scale * word.x1, y, card.size * scale, state.u, state.amp,
+                              seed_for("pliegue-fx", word.text, card.line))
+        canvas.restore()
+
+    def _pen_point(self, index, card, entry, p, t):
+        """Screen position of the pen `p` of the way through one letter, and the letter size there."""
+        _, _, row, x, glyph = entry
+        anchor = self._anchor(index, row, t)
+        found = self._strokes(glyph)
+        if anchor is None or found is None:
+            return None
+        ax, ay, scale = anchor
+        em = card.size * self.type_scale
+        tx, ty = found.partial(p)[1]
+        return ax + scale * (x + tx * em), ay + scale * (BASELINE_EM * card.size + ty * em), card.size * scale
+
+    def _draw_nib(self, canvas, t, current):
+        """The pen over the current line: on the stroke, hopping between letters, lifted away during long pauses."""
+        if not self.options.pen or self.options.reduced or current < 0:
+            return
+        card = self._ready(self.cards[current])
+        track = card.pen
+        if not track:
+            return
+        i = bisect_right(track, (t, math.inf)) - 1
+        alpha, hop = 1.0, 0.0
+        if i < 0:  # coming in
+            alpha = 1.0 - _unit((track[0][0] - t) / 0.25)
+            point = self._pen_point(current, card, track[0], 0.0, t)
+            hop = 1.0 - alpha
+        else:
+            begin, end = track[i][0], track[i][1]
+            point = self._pen_point(current, card, track[i], _unit((t - begin) / max(0.001, end - begin)), t)
+            if t >= end:
+                after = track[i + 1][0] if i + 1 < len(track) else math.inf
+                if after - end > NIB_REST_S:  # lift off, and come back just before the next letter
+                    back = 1.0 - _unit((after - t) / 0.25)
+                    alpha = max(1.0 - _unit((t - end) / 0.35), back)
+                    hop = 1.0 - alpha
+                    if back > 0.0:
+                        point = self._pen_point(current, card, track[i + 1], 0.0, t)
+                else:
+                    p = smoothstep(_unit((t - end) / max(0.001, after - end)))
+                    target = self._pen_point(current, card, track[i + 1], 0.0, t)
+                    if point is not None and target is not None:
+                        hop = math.sin(math.pi * p) * min(1.0, (after - end) / 0.25)
+                        point = tuple(a + (b - a) * p for a, b in zip(point, target))
+        if point is not None:
+            x, y, size = point
+            self._inkfx.nib(canvas, x, y - 0.16 * size * hop, size * 0.8, alpha, 0.2 * hop)
 
     def _draw_flights(self, canvas, t, current):
-        """What leaves its strip above the lines: the bird and torn pieces."""
+        """What lives above the lines: particles, the fibres a tearing word sheds and the torn pieces."""
         if self.options.reduced:
             return
-        self._draw_particles(canvas, t, current, True)
+        self._draw_particles(canvas, t, current)
         for index in range(max(0, current - 3), min(len(self.cards), current + 1)):
             card = self.cards[index]
             if card.torn is None or not card.torn.begin <= t < card.torn.end + 2.0:
                 continue
             tear = self._ready(card).tear
-            if tear is None or not tear.flying(t):
+            if tear is None or not (tear.start < t < tear.time or tear.flying(t)):
                 continue
             # the pieces keep flying from where the strip was when they let go, whatever the line does afterwards
-            anchor = self._anchor(index, tear.row, tear.time)
+            anchor = self._anchor(index, tear.row, min(t, tear.time))
             if anchor is None:
                 continue
             x, y, scale = anchor
-            panels = card.strips[tear.row].panels
-            letters = [(panels[p].x, piece.blob) for p, piece in tear.word.pieces]
             canvas.save()
             canvas.translate(x, y)
             canvas.scale(scale, scale)
-            self._tears.pieces(canvas, tear, t, min(1.25, self.strength) * self.damping(card, tear.time), 0.0, 0.0, letters,
-                               tear.word.color or self.ink, panels[0].sheet)
+            if t < tear.time:
+                self._tears.shed(canvas, tear, t, 0.0, 0.0)
+            else:
+                panels = card.strips[tear.row].panels
+                letters = [(panels[p].x, piece.blob) for p, piece in tear.word.pieces]
+                self._tears.pieces(canvas, tear, t, min(1.25, self.strength) * self.damping(card, tear.time), 0.0, 0.0, letters,
+                                   tear.word.color or self.ink, panels[0].sheet)
             canvas.restore()
 
     def _draw_card(self, canvas, card, t, dy, scale, alpha, extra_fold):
@@ -796,6 +954,9 @@ class PliegueRenderer:
             canvas.translate(self.cx, self.cy + dy)
             canvas.scale(scale, scale)
             canvas.translate(-self.cx, -self.cy)
+        if card.kind == "backing":  # pinned a little askew, alternating line by line
+            middle = (card.strips[0].cy + card.strips[-1].cy) / 2
+            canvas.rotate(VELLUM_TILT_DEG * (1.0 if card.line % 2 else -1.0), self.cx, middle)
         if alpha < 0.997:
             self._layer.setAlphaf(alpha)
             margin = 1.6 * card.size  # bounded layer: a whole-frame one would cost far more
@@ -864,7 +1025,7 @@ class PliegueRenderer:
         half = STRIP_EM * size / 2
         offset = 0.12 * size + 0.12 * relief
         self._shadow.setMaskFilter(self._fx.blur(0.11 * size))
-        self._shadow.setColor(skia.ColorSetARGB(105, 0, 0, 0))
+        self._shadow.setColor(skia.ColorSetARGB(45 if card.kind == "backing" else 105, 0, 0, 0))
         x = self.cx - span / 2 - self.light[0] * offset
         self._rect.setLTRB(x, strip.cy - half * 0.8 + offset, x + span, strip.cy + half + offset)
         canvas.drawRect(self._rect, self._shadow)
@@ -887,11 +1048,13 @@ class PliegueRenderer:
             canvas.translate(-panel.x, 0.0)
             canvas.clipPath(tear.hole, skia.ClipOp.kDifference, True)
             canvas.translate(panel.x, 0.0)
-        canvas.save()
-        canvas.translate(0.0, max(1.5, 0.022 * size))
-        canvas.drawPath(panel.face, self._edge)
-        canvas.restore()
-        canvas.drawPath(panel.face, self._face)
+        vellum = card.kind == "backing"
+        if not vellum:  # the thickness of the paper: it would show through the translucent slip
+            canvas.save()
+            canvas.translate(0.0, max(1.5, 0.022 * size))
+            canvas.drawPath(panel.face, self._edge)
+            canvas.restore()
+        canvas.drawPath(panel.face, self._vellum if vellum else self._face)
         effects = [(p.word, self._state(card, p.word, t)) for p in panel.pieces
                    if p.word.behavior and not self.options.reduced and not p.word.approx and t >= p.word.begin]
         if effects:
@@ -901,6 +1064,7 @@ class PliegueRenderer:
                 self._rect.setLTRB(word.x0 - panel.x, -0.45 * size, word.x1 - panel.x, 0.5 * size)
                 self._fx.under_text(canvas, word.behavior, panel.width, half, size, self._rect, state.u, state.amp)
             canvas.restore()
+        self._draw_splatter(canvas, card, panel, t)
         for piece in panel.pieces:
             self._draw_piece(canvas, card, panel, piece, t)
         if effects:
@@ -909,7 +1073,7 @@ class PliegueRenderer:
             for word, state in effects:
                 self._fx.over_text(canvas, word.behavior, panel.width, half, size, state.u, state.amp)
             canvas.restore()
-        if panel.sheet is not None:  # over the type too: the ink sits in the paper, not on top of it
+        if panel.sheet is not None and not vellum:  # over the type too: the ink sits in the paper, not on top of it
             canvas.drawPath(panel.face, panel.sheet)
 
         # Lambert against the single light, relative to a flat sheet (so flat paper keeps its true color).
@@ -953,6 +1117,20 @@ class PliegueRenderer:
             canvas.restore()
         canvas.restore()
 
+    def _draw_splatter(self, canvas, card, panel, t):
+        """Droplets where a strong word begins, on the paper and under the letters."""
+        if not self.ink_amount:
+            return
+        for piece in panel.pieces:
+            word = piece.word
+            if not (word.hero or word.crack) or word.approx or t < word.begin or piece.letters[0][0] != 0:
+                continue
+            canvas.save()
+            canvas.clipPath(panel.face, True)
+            self._inkfx.splatter(canvas, piece.letters[0][4], (BASELINE_EM - 0.3) * card.size, card.size, t - word.begin,
+                                 self.ink_amount, word.color or self.accent, seed_for("pliegue-ink", word.text, card.line))
+            canvas.restore()
+
     def _draw_piece(self, canvas, card, panel, piece, t):
         word = piece.word
         state = self._state(card, word, t)
@@ -960,16 +1138,6 @@ class PliegueRenderer:
         dx, dy, degrees, sx, sy = state.pose
         center = (word.x0 + word.x1) / 2 - panel.x
         baseline = BASELINE_EM * size
-        singing = not word.approx and word.begin - FEATHER_S <= t < word.end + WAVE_TAIL_S
-        if singing and not self.options.reduced and t < word.end + 0.25:  # a patch of light travels with the ink front
-            front = word.x0
-            for k, c, _ in piece.letters:
-                if word.reach_at.get(k, word.begin) <= t:
-                    front = max(front, panel.x + c)
-            if t >= word.begin:
-                glow = 1.0 - smoothstep(_unit((t - word.end) / 0.25))
-                self._rect.setLTRB(front - panel.x - 0.4 * size, -0.4 * size, front - panel.x + 0.4 * size, 0.46 * size)
-                self._fx.halo(canvas, self._rect, (255, 255, 255), 0.42 * glow, 0.2 * size)
         canvas.save()
         canvas.translate(center + dx, baseline + dy)
         if degrees:
@@ -984,11 +1152,20 @@ class PliegueRenderer:
             canvas.drawTextBlob(piece.blob, 0, 0, self._soft_ink)
 
         moves = self._letter_poses(card, piece, t)
-        if moves is None and not singing:  # at rest and one color: the whole run in one call
-            self._ink.setColor(skia.ColorSetRGB(*self.ink_at(word, piece.letters[0][0], t)))
+        opacity = VELLUM_INK if card.kind == "backing" else 1.0
+        # one call for the whole run while it is all pencil, or all dry ink with nothing of its own to leave behind
+        whole = None
+        if moves is None:
+            if not self.options.reduced and t <= word.begin:
+                whole = self.pending
+            elif word.fx is None and not word.pools and t >= max((end for _, end in word.write.values()), default=word.end) + 5 * WET_S:
+                whole = self.ink
+        if whole is not None:
+            self._ink.setColor(skia.ColorSetRGB(*whole))
+            self._ink.setAlphaf(opacity)
             canvas.drawTextBlob(piece.blob, 0, 0, self._ink)
         else:
-            self._letters(canvas, card, piece, moves, baseline, t)
+            self._letters(canvas, card, piece, moves, baseline, t, opacity)
         canvas.restore()
 
     def _letter_poses(self, card, piece, t):
@@ -1000,15 +1177,15 @@ class PliegueRenderer:
         paper_motion = word.behavior in fx_paper.GLYPH_LEVEL and not plain and 0.0 < state.u < fx_paper.SETTLE_S + 0.3
         view, kin_amp = state.view, state.kin_amp
         kinetic = view is not None and kin_amp > 0.0
-        kicks = [self.kick(word, k, t) for k, _, _ in piece.letters]
-        waving = any(v > 0.002 for v in kicks)
-        if not paper_motion and not kinetic and not waving:
+        shiver = 0.0
+        if card.torn is word and card.tear is not None and card.tear.start < t < card.tear.time:
+            shiver = TREMBLE_EM * size * card.tear.progress(t)
+        if not paper_motion and not kinetic and not shiver:
             return None
         seed = seed_for("pliegue", word.text, word.index) if paper_motion else 0
         limit = KIN_REACH_EM * size  # never far from its place in the word
-        ride = min(1.2, self.strength) * self.damping(card, t)
         poses = []
-        for (k, _, _), kick in zip(piece.letters, kicks):
+        for k, *_ in piece.letters:
             dx = dy = degrees = 0.0
             sx = sy = alpha = 1.0
             if kinetic and k < len(view.dx):
@@ -1021,12 +1198,9 @@ class PliegueRenderer:
             if paper_motion:
                 px, py, turn = fx_paper.glyph_pose(word.behavior, state.u, state.amp, size, k, seed)
                 dx, dy, degrees = dx + px, dy + py, degrees + turn
-            if kick > 0.002:  # the wave: up, a touch taller, leaning into the direction of travel
-                lift = kick * ride
-                dy -= 0.13 * size * lift
-                degrees -= 5.0 * lift * (1.0 - kick)
-                sx *= 1.0 + 0.05 * lift
-                sy *= 1.0 + 0.11 * lift
+            if shiver:
+                dx += shiver * math.sin(47.0 * t + 2.1 * k)
+                dy += shiver * math.sin(39.0 * t + 3.7 * k)
             poses.append((dx, dy, degrees, sx, sy, alpha))
         return poses
 
@@ -1049,26 +1223,20 @@ class PliegueRenderer:
         far = 0.3 * size
         return max(-far, min(far, dx)), max(-far, min(far, dy))
 
-    def _letters(self, canvas, card, piece, poses, baseline, t):
+    def _letters(self, canvas, card, piece, poses, baseline, t, opacity):
         word = piece.word
-        size = card.size
         trails = word.hero and not self.options.reduced
-        for i, (k, center, blob) in enumerate(piece.letters):
+        for i, letter in enumerate(piece.letters):
+            k, center = letter[0], letter[1]
             dx, dy, degrees, sx, sy, alpha = poses[i] if poses else (0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
-            color = self.ink_at(word, k, t)
-            self._ink.setColor(skia.ColorSetRGB(*color))
-            if trails and poses:
+            alpha *= opacity
+            if trails and poses and self.written(word, k, t) >= 1.0:
                 back = self._smear(card, piece, k, t)
                 if back is not None:
+                    self._ink.setColor(skia.ColorSetRGB(*self.ink_color(word, k, t)))
                     for share, strength in ((1.0, 0.14), (0.55, 0.26)):
                         self._ink.setAlphaf(alpha * strength)
-                        canvas.drawTextBlob(blob, dx + back[0] * share, dy + back[1] * share, self._ink)
-            kick = self.kick(word, k, t)
-            if kick > 0.2:  # the letter that jumps leaves its shadow on the paper
-                self._soft_ink.setMaskFilter(self._fx.blur(0.045 * size))
-                self._soft_ink.setColor(skia.ColorSetARGB(round(62 * kick), 20, 12, 6))
-                canvas.drawTextBlob(blob, -self.light[0] * 0.05 * size, 0.045 * size * kick, self._soft_ink)
-            self._ink.setAlphaf(alpha)
+                        canvas.drawTextBlob(letter[2], dx + back[0] * share, dy + back[1] * share, self._ink)
             if dx or dy or degrees or sx != 1.0 or sy != 1.0:
                 canvas.save()
                 canvas.translate(center + dx, baseline + dy)
@@ -1076,7 +1244,53 @@ class PliegueRenderer:
                     canvas.rotate(degrees)
                 canvas.scale(sx, sy)
                 canvas.translate(-center, -baseline)
-                canvas.drawTextBlob(blob, 0, 0, self._ink)
+                self._letter(canvas, card, word, letter, t, alpha)
                 canvas.restore()
             else:
-                canvas.drawTextBlob(blob, 0, 0, self._ink)
+                self._letter(canvas, card, word, letter, t, alpha)
+
+    def _letter(self, canvas, card, word, letter, t, alpha):
+        """One letter at `t`: the pencil guide, the ink written over it and what that ink does to the paper."""
+        k, _, blob, glyph, x = letter
+        size = card.size
+        p = self.written(word, k, t)
+        if p < 1.0:
+            self._ink.setColor(skia.ColorSetRGB(*self.pending))
+            self._ink.setAlphaf(alpha)
+            canvas.drawTextBlob(blob, 0, 0, self._ink)
+        if p <= 0.0:
+            return
+        color = self.ink_color(word, k, t)
+        u = t - word.write.get(k, (word.begin, word.end))[1]
+        found = self._strokes(glyph)
+        if p >= 1.0:
+            if self.ink_amount and 0.0 < u < BLEED_S:  # fresh ink feathers into the fibers, then settles
+                spread = smoothstep(_unit(u / 0.5))
+                soak = smoothstep(_unit(u / 0.1)) * (1.0 - smoothstep(_unit((u - 0.5) / (BLEED_S - 0.5))))
+                self._soft_ink.setMaskFilter(self._fx.blur((0.015 + 0.035 * spread) * size))
+                self._soft_ink.setColor(skia.ColorSetARGB(round(190 * soak * self.ink_amount * alpha), *color))
+                canvas.drawTextBlob(blob, 0, 0, self._soft_ink)
+            if word.fx is not None and min(contrast(c, self.paper) for c in
+                                           (word.fx.params.color_from, word.fx.params.color_to)) < EDGE_CONTRAST:
+                self._edge_ink.setStrokeWidth(0.085 * size)  # decided per word, so its letters match
+                self._edge_ink.setColor(skia.ColorSetARGB(round(235 * alpha), *lerp_rgb(color, self._away, 0.6)))
+                canvas.drawTextBlob(blob, 0, 0, self._edge_ink)
+            self._ink.setColor(skia.ColorSetRGB(*color))
+            self._ink.setAlphaf(alpha)
+            canvas.drawTextBlob(blob, 0, 0, self._ink)
+        if found is None:
+            return
+        held = word.pools.get(k, 0.0) if self.ink_amount and p >= 1.0 else 0.0
+        if p >= 1.0 and not held:
+            return
+        em = size * self.type_scale
+        canvas.save()
+        canvas.translate(x, BASELINE_EM * size)
+        canvas.scale(em, em)
+        if p < 1.0:
+            self._inkfx.write(canvas, found, p, color, alpha, 1.0)
+        else:
+            self._inkfx.pool(canvas, found, min(1.0, held / 1.6) * self.ink_amount, color, alpha)
+            if held >= DRIP_S:
+                self._inkfx.drip(canvas, found, u, self.ink_amount, color, alpha)
+        canvas.restore()

@@ -12,14 +12,14 @@ SEED = 2718
 class Facets:
     """Two layers of facets baked once at quarter resolution (blur included); each frame only drifts them."""
 
-    def __init__(self, size, colors, light, still: bool):
+    def __init__(self, size, colors, light, still: bool, shade=(0.74, 0.62)):
         self.w, self.h = size
         self.still = still
         rng = np.random.default_rng(SEED)
         w, h = max(8, round(self.w * 0.3)), max(8, round(self.h * 0.3))
         base = colors[0]
-        tints = [lerp_rgb(color, (0, 0, 0), 0.62) for color in colors]
-        self._far = self._bake(rng, (w, h), base, tints, light, cell=min(w, h) / 3.2, keep=1.0, alpha=255, sigma=w * 0.022)
+        tints = [lerp_rgb(color, (0, 0, 0), shade[1]) for color in colors]  # shade: how far (base, facets) darken
+        self._far = self._bake(rng, (w, h), lerp_rgb(base, (0, 0, 0), shade[0]), tints, light, cell=min(w, h) / 3.2, keep=1.0, alpha=255, sigma=w * 0.022)
         self._near = self._bake(rng, (w, h), None, [lerp_rgb(c, (255, 255, 255), 0.1) for c in colors], light,
                                 cell=min(w, h) / 2.0, keep=0.22, alpha=70, sigma=w * 0.05)
         self._sampling = skia.SamplingOptions(skia.FilterMode.kLinear)
@@ -33,7 +33,7 @@ class Facets:
         ys = (np.arange(rows)[:, None] - 1) * cell + rng.uniform(-0.36, 0.36, (rows, cols)) * cell
         surface = skia.Surface(w, h)
         canvas = surface.getCanvas()
-        canvas.clear(skia.ColorTRANSPARENT if base is None else skia.ColorSetRGB(*lerp_rgb(base, (0, 0, 0), 0.74)))
+        canvas.clear(skia.ColorTRANSPARENT if base is None else skia.ColorSetRGB(*base))
         paint = skia.Paint(AntiAlias=True)
         for r in range(rows - 1):
             for c in range(cols - 1):
