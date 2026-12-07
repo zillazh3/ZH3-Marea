@@ -59,7 +59,7 @@ def test_completion_refreshes_and_failure_or_cancellation_allows_retry(panel, mo
             assert runner.calls[-1][0] == "cancel"
             runner.cancelled.emit()
             assert notes[-1][1] == "info"
-        assert button.isEnabled() and state.text() == "Pendiente"
+        assert button.isEnabled() and state.text() == ("Falló" if outcome == "failed" else "Pendiente")
         button.click()
         assert runner.calls[-1] == ("fetch_separator", {"model": env.KARAOKE_MODEL})
 
@@ -78,8 +78,10 @@ def test_optional_package_installation_precedes_model_request(panel, monkeypatch
     assert runner.calls == [("fetch_separator", {"model": env.KARAOKE_MODEL})]
 
 
-def test_model_settings_navigation_preserves_draft_and_session(make_window, tmp_path, qapp):
+@pytest.mark.parametrize("installed", [True, False])  # without the environment the install button is the thing to press
+def test_model_settings_navigation_preserves_draft_and_session(make_window, tmp_path, qapp, monkeypatch, installed):
     from tests.test_ttml_studio import synced, studio_page
+    monkeypatch.setattr(env, "is_installed", lambda root: installed)
     win, page, runner = studio_page(make_window, tmp_path)
     win.page_studio.layout().addWidget(page)  # the page lives inside the main window, as in the app
     win.show()  # a hidden window never lays out its pages, so the scroll area could not reveal the row
@@ -91,6 +93,6 @@ def test_model_settings_navigation_preserves_draft_and_session(make_window, tmp_
     assert win.pages.currentWidget() is win.page_settings
     assert page.prepare.ed_text.toPlainText() == "Keep my corrected lyric draft" and page.session is session
     panel = win.settings_body._lab_panel
-    button = panel.rows[env.KARAOKE_MODEL][1]
+    button = panel.rows[env.KARAOKE_MODEL][1] if installed else panel.btn_install
     assert win.settings_scroll.viewport().rect().intersects(button.rect().translated(button.mapTo(win.settings_scroll.viewport(), button.rect().topLeft())))
     assert panel._runner is None

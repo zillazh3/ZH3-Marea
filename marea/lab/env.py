@@ -56,6 +56,7 @@ def env_python(root: Path) -> Path:
 
 
 _REQ_FILES = ("requirements-torch-cu128.txt", "requirements.txt")
+_PACKAGES = ("torch", "ctranslate2", "transformers", "faster_whisper", "numpy")  # the ones install() verifies by importing
 
 
 @lru_cache(maxsize=8)
@@ -100,7 +101,9 @@ def is_installed(root: Path, req_dir: Path = REQ_DIR) -> bool:
         ready = json.loads((root / "ready.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    return ready.get("requirements") == requirements_hash(req_dir) and env_python(root).exists() and not env_relocated(root)
+    site = root / "env" / "Lib" / "site-packages"  # someone may have deleted part of the folder after installing
+    return (ready.get("requirements") == requirements_hash(req_dir) and env_python(root).exists() and not env_relocated(root)
+            and (root / "bin" / "uv.exe").is_file() and all((site / name).is_dir() for name in _PACKAGES))
 
 
 def _checked(cancel: threading.Event | None):
@@ -129,7 +132,9 @@ def fetch_uv(root: Path, progress: Progress, cancel: threading.Event | None = No
         if h.hexdigest() != sha256:
             raise InstallError(t("errors.lab.uvHashMismatch"))
         with zipfile.ZipFile(zpath) as z:
-            exe.write_bytes(z.read("uv.exe"))  # un solo miembro, por nombre exacto: nada de rutas del zip se toca
+            part = exe.with_name("uv.exe.part")  # a half-written uv.exe would be trusted by every retry
+            part.write_bytes(z.read("uv.exe"))  # un solo miembro, por nombre exacto: nada de rutas del zip se toca
+            os.replace(part, exe)
     except httpx.HTTPError as e:
         raise InstallError(t("errors.lab.uvDownloadFailed", error=e.__class__.__name__)) from e
     except (zipfile.BadZipFile, KeyError) as e:
@@ -194,8 +199,11 @@ def install(root: Path, progress: Progress, cancel: threading.Event | None = Non
     _run(root, "torch", base + ["-r", str(req_dir / "requirements-torch-cu128.txt"), "--index-url", TORCH_INDEX], progress, cancel,
          t("errors.lab.torchFailed"))
     _run(root, "paquetes", base + ["-r", str(req_dir / "requirements.txt")], progress, cancel, t("errors.lab.depsFailed"))
-    _run(root, "verificación", [str(py), "-c", "import torch, ctranslate2, transformers, faster_whisper, numpy"], progress, cancel,
-         t("errors.lab.envImportFailed"))
+    try:
+        _run(root, "verificación", [str(py), "-c", f"import {', '.join(_PACKAGES)}"], progress, cancel, t("errors.lab.envImportFailed"))
+    except InstallError:
+        shutil.rmtree(root / "env", ignore_errors=True)  # a retry would find every package "installed" and fail the same way
+        raise
     _checked(cancel)  # cancelado: nunca publicar el marcador de instalación completa
     (root / "ready.json").write_text(json.dumps({"requirements": requirements_hash(req_dir), "uv": UV_VERSION}), encoding="utf-8")
     return py
@@ -206,6 +214,16 @@ def uninstall(root: Path):
     if root.name != "lab":
         raise InstallError(t("errors.lab.unexpectedPath"))
     shutil.rmtree(root, ignore_errors=False)
+
+
+def clean(root: Path):
+    """Remove the environment and its download cache so install() starts over. Models and sync results stay."""
+    if root.name != "lab":
+        raise InstallError(t("errors.lab.unexpectedPath"))
+    (root / "ready.json").unlink(missing_ok=True)
+    for name in ("env", "bin", "python", "uv-cache"):
+        if (root / name).exists():
+            shutil.rmtree(root / name)
 
 
 # ---------------- componentes opcionales y modelos ----------------

@@ -25,7 +25,7 @@ from marea.ui.palette import CommandPalette
 from marea.ui.search import SearchPage
 from marea.ui.services import Services
 from marea.ui.settings import SettingsBody
-from marea.ui.sidebar import EXPORTS, ITEMS, OLEAJE, Sidebar
+from marea.ui.sidebar import EXPORTS, ITEMS, OLEAJE, SETTINGS, Sidebar
 from marea.ui.toast import ToastHost
 from marea.ui.widgets import ElidedLabel, FadeStack, Page, scrollable
 
@@ -221,6 +221,7 @@ class MainWindow(QWidget):
         player.play_clicked.connect(lambda: self.services.control("toggle"))
         player.next_clicked.connect(lambda: self.services.control("next"))
         self.sidebar.player.set_connected(self.services.connected)
+        self.settings_body.lab_jobs.connect(lambda count: self.sidebar.set_badge(SETTINGS, count))
         self.queue.changed.connect(self._sync_export_badge)
         self._sync_export_badge()
         self.editor.search_requested.connect(lambda: self._goto_page(self.page_search))
@@ -460,6 +461,7 @@ class MainWindow(QWidget):
         self.settings.sync()  # no esperar a que se destruya el objeto: un cierre brusco perdería las preferencias
         self.queue.shutdown()  # lo que se esté exportando se cancela: sin mp4 a medias ni Spotify sonando
         self.editor.shutdown()
+        self.settings_body.shutdown_lab()
         if self._studio is not None:
             self._studio.shutdown()
         if self._oleaje is not None:

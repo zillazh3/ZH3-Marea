@@ -47,6 +47,7 @@ class SettingsBody(QWidget):
     loop_settings_changed = Signal()
     chroma_changed = Signal()
     kinetic_changed = Signal()  # WordFX or Kinetic switched: the window shows or hides the Oleaje studio
+    lab_jobs = Signal(int)  # installs and downloads running or waiting
 
     def __init__(self, settings: QSettings, on_theme, services, notify):
         super().__init__()
@@ -511,12 +512,18 @@ class SettingsBody(QWidget):
         lay.addWidget(note)
         from marea.ui.lab import LabSettingsPanel
         self._lab_panel = LabSettingsPanel(self.settings, self.notify)
+        self._lab_panel.jobs_changed.connect(self.lab_jobs)
         lay.addWidget(self._lab_panel)
 
     def focus_lab_model(self, model_id: str) -> QWidget:
-        """Refresh the Studio panel and return the row of a given model id."""
+        """Refresh the Studio panel and return the button of a model id ("" = the environment's install button)."""
         self._lab_panel.refresh()
-        return self._lab_panel.rows[model_id][1]
+        return self._lab_panel.rows[model_id][1] if model_id else self._lab_panel.btn_install
+
+    def shutdown_lab(self):
+        """Closing the app stops installs and downloads: left alone they would keep running with no window."""
+        if self._lab_panel.busy:
+            self._lab_panel.cancel()
 
     def refresh_lab_status(self):
         self._lab_panel.refresh()

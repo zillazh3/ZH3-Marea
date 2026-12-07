@@ -117,6 +117,10 @@ class Runner(QObject):
             self.failed.emit(cmd, message)
 
     def _on_exit(self, _code):
-        self._ready = False
-        if self._queue:
+        was_ready, self._ready = self._ready, False
+        if not self._queue:
+            return
+        if was_ready:
             self._ensure_started()
+        else:  # it died while loading (broken environment): starting it again would loop forever
+            self._on_start_failed(t("errors.lab.workerExited"), "")

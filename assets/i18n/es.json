@@ -912,7 +912,14 @@
       "uninstall": "Desinstalar todo",
       "uninstallConfirm": "Se borrará la carpeta «lab» completa: entorno, modelos descargados y cachés de alineación. Tus TTML y audios no se tocan. ¿Continuar?",
       "uninstallFailed": "No pude desinstalar: {error}",
-      "uninstalled": "Sincronía automática desinstalada."
+      "uninstalled": "Sincronía automática desinstalada.",
+      "retry": "Reintentar",
+      "repair": "Reparar",
+      "progressName": "Progreso de la instalación",
+      "active": "Descargando…",
+      "queued": "En cola",
+      "failed": "Falló",
+      "repairConfirm": "¿Reparar el entorno? Se borra y se vuelve a instalar (puede descargar varios GB). Tus modelos se conservan."
     },
     "stage": {
       "align": "Alineando la letra",

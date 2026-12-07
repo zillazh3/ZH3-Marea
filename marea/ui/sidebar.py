@@ -12,6 +12,7 @@ ITEMS = [("house", "nav.home"), ("search", "nav.search"), ("sliders-horizontal",
          ("studio-nav", "nav.ttmlStudio"), ("audio-lines", "nav.oleaje"), ("library", "nav.library"), ("download", "nav.exports"), ("settings", "nav.settings")]  # (ícono, clave i18n)
 OLEAJE = 5  # índice de Oleaje (experimental: su botón solo se ve con el interruptor de Ajustes)
 EXPORTS = 7  # carries the badge with the unfinished render jobs
+SETTINGS = 8  # badge with the installs and model downloads in progress
 GROUPS = {2: "nav.groupCreate", 6: "nav.groupYours"}  # a title goes before that ITEMS index
 ICON = 20
 LABEL_X = 64  # las etiquetas empiezan donde acaba la columna de íconos colapsada

@@ -439,6 +439,8 @@ class StudioPage(QWidget):
     def showEvent(self, e):
         super().showEvent(e)
         self._sync_project()
+        if self.stack.currentIndex() == PREPARE and not self._busy_now:
+            self._refresh_status()  # something may have been installed or deleted since the last visit
 
     @property
     def project(self):
@@ -506,7 +508,7 @@ class StudioPage(QWidget):
     def _open_settings(self):
         win = self.window()
         if hasattr(win, "open_lab_model_settings"):
-            win.open_lab_model_settings(env.KARAOKE_MODEL)
+            win.open_lab_model_settings(env.KARAOKE_MODEL if env.is_installed(self.root) else "")
 
     def _choose_audio(self):
         path, _ = QFileDialog.getOpenFileName(self, lang.t("lab.audio.chooseTitle"), "", lang.t("lab.audio.chooseFilter"))

@@ -912,7 +912,14 @@
       "uninstall": "Uninstall everything",
       "uninstallConfirm": "The whole “lab” folder will be deleted: environment, downloaded models and alignment caches. Your TTML and audio files aren't touched. Continue?",
       "uninstallFailed": "Couldn't uninstall: {error}",
-      "uninstalled": "Automatic sync uninstalled."
+      "uninstalled": "Automatic sync uninstalled.",
+      "retry": "Retry",
+      "repair": "Repair",
+      "progressName": "Installation progress",
+      "active": "Downloading…",
+      "queued": "Queued",
+      "failed": "Failed",
+      "repairConfirm": "Repair the environment? It is removed and installed again (it may download several GB). Your models are kept."
     },
     "stage": {
       "align": "Aligning the lyrics",

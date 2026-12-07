@@ -107,11 +107,32 @@ def test_is_installed_needs_the_marker_the_matching_requirements_and_the_python(
     assert not env.is_installed(root, req)  # marcador sin Python: instalación a medias
     (root / "env" / "Scripts").mkdir(parents=True)
     env.env_python(root).write_bytes(b"")
+    assert not env.is_installed(root, req)  # no uv and no packages yet
+    _fake_packages(root)
     assert env.is_installed(root, req)
     (req / "requirements.txt").write_text("numpy==2\n")  # esta versión de la app pide otra cosa: hay que reinstalar
     assert not env.is_installed(root, req)
     (root / "ready.json").write_text("{no es json")
     assert not env.is_installed(root, req)
+
+
+def _fake_packages(root):
+    (root / "bin").mkdir(parents=True, exist_ok=True)
+    (root / "bin" / "uv.exe").write_bytes(b"")
+    for name in env._PACKAGES:
+        (root / "env" / "Lib" / "site-packages" / name).mkdir(parents=True, exist_ok=True)
+
+
+def test_clean_starts_the_environment_over_but_keeps_the_models(tmp_path):
+    root = tmp_path / "lab"
+    _fake_packages(root)
+    (root / "ready.json").write_text("{}")
+    (root / "hf").mkdir()
+    (root / "separator-models").mkdir()
+    env.clean(root)
+    assert sorted(p.name for p in root.iterdir()) == ["hf", "separator-models"]
+    with pytest.raises(InstallError):
+        env.clean(tmp_path)
 
 
 def test_requirements_are_fully_pinned_and_torch_is_installed_separately():
@@ -261,6 +282,7 @@ def test_a_moved_folder_is_detected_because_the_venv_keeps_absolute_paths(tmp_pa
     base = root / "python"
     base.mkdir(parents=True)
     _fake_env(root, base)
+    _fake_packages(root)
     (root / "ready.json").write_text('{"requirements": "%s"}' % env.requirements_hash(req))
     assert not env.env_relocated(root) and env.is_installed(root, req)
     base.rmdir()  # el Python base ya no está donde el venv cree: así queda una carpeta movida
