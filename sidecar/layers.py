@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import statistics
 import re
+import unicodedata
 
 import numpy as np
 
@@ -20,6 +21,21 @@ BLEED_DB = -12.0  # por debajo de -12 dB con envolvente síncrona respecto al le
 BLEED_CORR = 0.78
 MIN_VOICE_RMS = 1.5e-3
 BG_ROLES = ("backing", "harmony", "adlib")
+
+
+# Over silence Whisper writes the video credits it was trained on; a segment made only of them is never lyrics.
+_CREDITS = ("no olvides suscribirte al canal", "no olvides suscribirte", "dale like y suscribete", "suscribete a mi canal",
+            "suscribete al canal", "suscribanse al canal", "suscribete", "suscribanse", "gracias por ver el video",
+            "gracias por ver este video", "gracias por ver", "please subscribe to my channel", "subscribe to my channel",
+            "please subscribe", "like and subscribe", "thank you for watching", "thanks for watching")
+_CREDIT_ONLY = re.compile(rf"(?:(?:{'|'.join(_CREDITS)})(?: |$))+")
+
+
+def is_whisper_credit(text: str) -> bool:
+    plain = unicodedata.normalize("NFKD", text.casefold())
+    plain = "".join(c for c in plain if not unicodedata.combining(c))
+    plain = " ".join(re.sub(r"[^a-z0-9]+", " ", plain).split())
+    return "amara org" in plain or bool(_CREDIT_ONLY.fullmatch(plain))
 
 
 def _slice_pcm(pcm: np.ndarray, start_ms: int, end_ms: int, rate: int = 16000) -> np.ndarray:

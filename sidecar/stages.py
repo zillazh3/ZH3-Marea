@@ -564,8 +564,8 @@ def asr(ctx: Ctx, audio: str, ffmpeg: str, model: str = ASR_DEFAULT, lang: str =
     clasificando coros/armonías/ad-libs/duetos/inciertos sin concatenarlos jamás en el verso principal). Sin `karaoke`, detecta
     solapes polifónicos en el stem común y los reporta como `uncertain` sin fingir haber separado las voces."""
     from sidecar import device as dev_mod
-    from sidecar.layers import (classify_layer, detect_polyphonic_overlaps, has_active_backing, stem_metrics, suggest_backing,
-                                suggest_roles)
+    from sidecar.layers import (classify_layer, detect_polyphonic_overlaps, has_active_backing, is_whisper_credit, stem_metrics,
+                                suggest_backing, suggest_roles)
 
     d = decode(ctx, audio, ffmpeg)
     sha = d["audio_sha256"]
@@ -606,7 +606,7 @@ def asr(ctx: Ctx, audio: str, ffmpeg: str, model: str = ASR_DEFAULT, lang: str =
             for s in segments:  # generador perezoso: se puede cancelar entre segmentos
                 ctx.check()
                 text = s.text.strip()
-                if text:
+                if text and not is_whisper_credit(text):
                     suspect = s.no_speech_prob > NO_SPEECH_ABOVE or s.avg_logprob < LOGPROB_BELOW
                     entry = {"text": text, "start": round(s.start * 1000), "end": round(s.end * 1000),
                              "avg_logprob": round(s.avg_logprob, 3), "no_speech_prob": round(s.no_speech_prob, 3),
@@ -623,7 +623,7 @@ def asr(ctx: Ctx, audio: str, ffmpeg: str, model: str = ASR_DEFAULT, lang: str =
                 for s in b_segs:
                     ctx.check()
                     text = s.text.strip()
-                    if not text:
+                    if not text or is_whisper_credit(text):
                         continue
                     s_ms, e_ms = round(s.start * 1000), round(s.end * 1000)
                     suspect = s.no_speech_prob > NO_SPEECH_ABOVE or s.avg_logprob < LOGPROB_BELOW
@@ -658,7 +658,8 @@ def asr(ctx: Ctx, audio: str, ffmpeg: str, model: str = ASR_DEFAULT, lang: str =
             json.dump(payload, f, ensure_ascii=False)
         return {"device": dev["device"], "language": info.language}
 
-    key = {"model": model, "lang": lang, "source": source, "karaoke": karaoke, "device": dev["device"], "vocal_layers_version": 2}
+    key = {"model": model, "lang": lang, "source": source, "karaoke": karaoke, "device": dev["device"], "vocal_layers_version": 2,
+           "credit_filter": 1}  # drafts cached before the filter are transcribed again
     path = run_stage(ctx, sha, "asr", key, "json", compute)
     return {"audio_sha256": sha, "duration_ms": d["duration_ms"], "model": model, "device": dev, "source": source,
             "separate": separate, "karaoke": karaoke, "stems": stems or {}, **json.loads(path.read_text("utf-8"))}
