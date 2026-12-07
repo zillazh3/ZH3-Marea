@@ -40,7 +40,7 @@ class FxSettings:
     """Ajustes de efectos por palabra que viven en los controles del editor (no en Style ni en Params)."""
     fx_intensity: float = 1.0
     adapt_bg: bool = True
-    # cinematic emotional moments (the song-specific `marks` are never part of a look); they only render while the Cinematic mode is on
+    # cinematic emotional moments (the song-specific `marks` are never part of a look)
     mom_enabled: bool = True
     mom_intensity: float = 0.5
     mom_frequency: str = "balanced"

@@ -177,6 +177,7 @@ def test_cinematic_is_a_per_track_toggle_that_needs_lyrics(env):
     with_clip, without = m.index(0, CINEMATIC), m.index(1, CINEMATIC)
     assert m.flags(with_clip) & Qt.ItemIsUserCheckable and not m.flags(without) & Qt.ItemIsUserCheckable
     assert m.setData(with_clip, Qt.Checked, Qt.CheckStateRole) and env.page.album.tracks[0].clip.cinematic.enabled
+    assert env.page.album.tracks[0].clip.cinematic.moments.enabled  # the column switches the moments too
     assert m.data(with_clip, Qt.CheckStateRole) == Qt.Checked and not m.setData(without, Qt.Checked, Qt.CheckStateRole)
 
 

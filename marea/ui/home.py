@@ -1,5 +1,5 @@
 """Inicio, como en la web: tarjeta principal con las formas de empezar, «Sonando en Spotify» y proyectos recientes."""
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QLabel, QListView, QListWidget, QVBoxLayout,
                                QWidget)
@@ -14,14 +14,18 @@ from marea.ui.source_tag import SourceTagButton
 from marea.ui.widgets import make_button, placeholder_pixmap, rounded_pixmap, scrollable
 
 COVER = 200
+DISC = 112  # the empty-cover disc inside it
 LYRICS_STATUS = {"syllable": "home.lyricsSyllable", "line": "home.lyricsLine", "none": "home.lyricsNone",
                  "error": "home.lyricsError"}  # tipo de letra -> clave i18n
 
 
 class NowPlayingCard(QWidget):
+    art_changed = Signal()  # `art` is the cover of the track shown, or None until it arrives
+
     def __init__(self, services, on_open_track, extra_actions=()):
         super().__init__()
-        self.services, self.on_open_track, self.track, self._token, self._has_cover = services, on_open_track, None, 0, False
+        self.services, self.on_open_track, self.track, self._token = services, on_open_track, None, 0
+        self.art: QPixmap | None = None
         lay = QHBoxLayout(self)
         lay.setAlignment(Qt.AlignCenter)
         lay.setSpacing(theme.SPACE[6])
@@ -67,8 +71,8 @@ class NowPlayingCard(QWidget):
         self._placeholder()
 
     def _placeholder(self):
-        if not self._has_cover:
-            self.cover.setPixmap(placeholder_pixmap(COVER, theme.RADIUS["card"], 64))
+        if self.art is None:
+            self.cover.setPixmap(placeholder_pixmap(COVER, theme.RADIUS["card"], DISC))
 
     def set_playback(self, pb: Playback):
         t = pb.track
@@ -78,7 +82,7 @@ class NowPlayingCard(QWidget):
             lang.bind(self.state, "home.paused")
         if self.track and self.track.id == t.id:
             return  # misma canción: solo cambió play/pausa
-        self.track, self._has_cover = t, False
+        self.track, self.art = t, None
         self._token += 1
         token = self._token
         self.title.setText(t.title)
@@ -86,6 +90,7 @@ class NowPlayingCard(QWidget):
         lang.bind(self.badge, "home.lyricsLooking")
         self.source_tag.hide()
         self._placeholder()
+        self.art_changed.emit()
         if t.cover_url:
             run_async(lambda: self.services.cover_bytes(t.cover_url), lambda data: self._set_cover(token, data), lambda e: None)
         run_async(lambda: self.services.lyrics_probe(t), lambda p: self._set_probe(token, p),
@@ -94,8 +99,9 @@ class NowPlayingCard(QWidget):
     def _set_cover(self, token: int, data: bytes):
         px = QPixmap()
         if token == self._token and px.loadFromData(data):
-            self._has_cover = True
+            self.art = px
             self.cover.setPixmap(rounded_pixmap(px, COVER, theme.RADIUS["card"]))
+            self.art_changed.emit()
 
     def _set_probe(self, token: int, probe):
         if token == self._token:
@@ -133,7 +139,11 @@ class RecentProjects(QListWidget):
         self.setWordWrap(True)
         self.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.itemClicked.connect(lambda it: on_open_project(it.data(Qt.UserRole)[1]))
-        lang.signals.changed.connect(self.reload)  # los subtítulos de las tarjetas llevan texto traducido
+        lang.signals.changed.connect(self.reload_if_visible)  # los subtítulos de las tarjetas llevan texto traducido
+
+    def reload_if_visible(self):
+        if self.isVisible():  # hidden: HomePage.showEvent rebuilds the strip anyway
+            self.reload()
 
     def reload(self) -> int:
         self.clear()
@@ -144,6 +154,8 @@ class RecentProjects(QListWidget):
 
 
 class HomePage(QWidget):
+    art_changed = Signal(object)  # cover of what is playing (QPixmap | None), for the sidebar player
+
     def __init__(self, services, on_open_track, on_open_ttml, on_open_project_dialog, on_demo, on_search,
                  on_open_project, on_settings, queue=None):
         super().__init__()
@@ -164,6 +176,7 @@ class HomePage(QWidget):
         row.setSpacing(theme.SPACE[6])
         self.hero_cover = QLabel()
         self.hero_cover.setFixedSize(COVER, COVER)
+        self._project_art: QPixmap | None = None
         info = QVBoxLayout()
         info.setSpacing(theme.SPACE[3])
         self.title = QLabel()
@@ -230,20 +243,33 @@ class HomePage(QWidget):
         lay.addWidget(self.recents_title)
         lay.addWidget(self.recents)
         lay.addStretch()
-        theme.signals.changed.connect(self._placeholder)
-        self._placeholder()
+        self.card.art_changed.connect(self._sync_art)
+        theme.signals.changed.connect(self._sync_art)
         self.reload_recents()
         services.now_playing.connect(self._on_playback)
         services.connection_changed.connect(lambda _: self._sync())
         self._sync()
 
-    def _placeholder(self):
-        self.hero_cover.setPixmap(placeholder_pixmap(COVER, theme.RADIUS["card"], 64))
+    def set_project_art(self, art: QPixmap | None):
+        self._project_art = art
+        self._sync_art()
+
+    def _sync_art(self):
+        """The big square: what is playing, else the open project's cover, else the empty disc."""
+        playing = self.card.art if self.services.connected and self._pb is not None else None
+        art = playing or self._project_art
+        self.hero_cover.setPixmap(rounded_pixmap(art, COVER, theme.RADIUS["card"]) if art
+                                  else placeholder_pixmap(COVER, theme.RADIUS["card"], DISC))
+        self.art_changed.emit(playing)
 
     def reload_recents(self):
         has = self.recents.reload() > 0
         self.recents_title.setVisible(has)
         self.recents.setVisible(has)
+
+    def reload_recents_if_visible(self):
+        if self.isVisible():
+            self.reload_recents()
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -266,3 +292,4 @@ class HomePage(QWidget):
         self.connect_hint.setVisible(not connected)
         self.card.setVisible(playing)
         self.now.setVisible(not connected or playing)
+        self._sync_art()

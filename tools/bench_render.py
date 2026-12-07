@@ -7,6 +7,7 @@ Extra options for the GPU-offload work:
   --wordfx           render with a word-FX plan on the demo lyrics
   --kinetic [PRESET] with --wordfx: kinetic motion. No value = each category's default preset; a preset id (e.g. falling-apart) = every line of the demo
   --normal-only      skip the cinematic background pass
+  --style NAME       standard (default), chroma (atmosphere, aurora, VHS and a glitch span on) or pliegue; the cinematic pass is skipped
   --profile          cProfile the render+encode loop and print the top 25 by cumulative time
   --dump DIR         decode a few frames of the encoded mp4 into DIR/<name>/frame_N.npy (compare with tools/compare_frames.py)
   --name NAME        label for the dump folder (default: <size>_<encoder>)
@@ -38,7 +39,9 @@ sys.path.insert(0, str(ROOT))
 from marea.demo_cover import demo_cover  # noqa: E402
 from marea.demo_song import exact_lyrics  # noqa: E402
 from marea.export import ffmpeg  # noqa: E402
+from marea.model.chroma import AtmosphereOptions, ChromaOptions  # noqa: E402
 from marea.model.cinematic import CinematicConfig  # noqa: E402
+from marea.model.pliegue import PliegueOptions  # noqa: E402
 from marea.render.cinematic import probe_video  # noqa: E402
 from marea.render.gpu import make_context  # noqa: E402
 from marea.render.scene import Scene, Style  # noqa: E402
@@ -114,8 +117,17 @@ def p(values, q):
     return statistics.quantiles(values, n=100)[q - 1] if len(values) > 1 else values[0]
 
 
+def style_options(style: str):
+    """Full-frame renderer options for a non-standard style, with the costly extras on."""
+    if style == "chroma":
+        s = START_MS / 1000
+        return ChromaOptions(atmosphere=AtmosphereOptions(enabled=True, fx=("sparkles", "rain", "aurora", "dust"), vhs=True,
+                                                          glitch="custom", glitch_spans=((s + 2, s + 5, 0.7),)))
+    return PliegueOptions() if style == "pliegue" else None
+
+
 def bench(ctx, size, seconds, fps, cinematic, encoder, tmp: Path, wordfx=False, profile=False, dump: Path | None = None,
-          raw: str = "yuv420p", kinetic: str | None = None):
+          raw: str = "yuv420p", kinetic: str | None = None, style: str = "standard"):
     yuv = raw == "yuv420p" and ctx.yuv and ctx.yuv_fits(*size)
     cfg = None
     if cinematic:
@@ -136,7 +148,7 @@ def bench(ctx, size, seconds, fps, cinematic, encoder, tmp: Path, wordfx=False, 
             kin = dict(kinetic_store=Store(), overrides=[Override(line=i, kinetic=kinetic) for i in range(len(lyrics.lines))] if kinetic != "default" else [])
         plan = build_plan(lyrics, library.load(library.BUNDLED), track_id="bench", **kin)
     scene = Scene(lyrics, demo_cover(), size, style=Style(title="Marea de luz", artist="Demo"), gpu=ctx.gpu,
-                  cinematic=cfg, async_video=False, wordfx=plan)
+                  cinematic=cfg, async_video=False, wordfx=plan, chroma=style_options(style))
     frames = round(seconds * fps)
     dt = 1 / fps
     t_sim, t_draw, t_read, t_write = [], [], [], []
@@ -171,6 +183,9 @@ def bench(ctx, size, seconds, fps, cinematic, encoder, tmp: Path, wordfx=False, 
             c = time.perf_counter()
             frame = (ctx.read_yuv420 if yuv else ctx.read_rgba)(surface)  # GPU work is submitted here, so this includes the GPU wait
             d = time.perf_counter()
+            if dump is not None and writer is None and i in DUMP_FRAMES:  # lossless frames, for pixel-identical checks
+                dump.mkdir(parents=True, exist_ok=True)
+                np.save(dump / f"frame_{i}.npy", ctx.read_rgba(surface)[..., :3])
             if writer is not None:
                 pending.put(frame)  # blocks only when the encoder is the bottleneck
             e = time.perf_counter()
@@ -211,6 +226,7 @@ def main():
     ap.add_argument("--wordfx", action="store_true")
     ap.add_argument("--kinetic", nargs="?", const="default", help="with --wordfx: kinetic motion (see the module docstring)")
     ap.add_argument("--normal-only", action="store_true")
+    ap.add_argument("--style", default="standard", choices=("standard", "chroma", "pliegue"))
     ap.add_argument("--profile", action="store_true")
     ap.add_argument("--dump", type=Path)
     ap.add_argument("--name")
@@ -221,12 +237,12 @@ def main():
     w, h = (int(v) for v in args.size.lower().split("x"))
     ctx = make_context(True)
     tmp = Path(tempfile.mkdtemp())
-    print(f"context: {'GPU' if ctx.gpu else 'CPU'}  size {w}x{h}@{args.fps}  {args.seconds:g} s  wordfx={args.wordfx} kinetic={args.kinetic}")
+    print(f"context: {'GPU' if ctx.gpu else 'CPU'}  size {w}x{h}@{args.fps}  {args.seconds:g} s  wordfx={args.wordfx} kinetic={args.kinetic} style={args.style}")
     try:
-        for cinematic in (False,) if args.normal_only else (False, True):
+        for cinematic in (False,) if args.normal_only or args.style != "standard" else (False, True):
             for enc in ("none", args.encoder) if args.encoder != "none" and not args.no_render_only else (args.encoder,):
                 dump = args.dump / (args.name or f"{w}x{h}_{enc}") if args.dump and not cinematic else None
-                runs = [bench(ctx, (w, h), args.seconds, args.fps, cinematic, enc, tmp, args.wordfx, args.profile, dump, args.raw, args.kinetic)
+                runs = [bench(ctx, (w, h), args.seconds, args.fps, cinematic, enc, tmp, args.wordfx, args.profile, dump, args.raw, args.kinetic, args.style)
                         for _ in range(args.repeat)]
                 if args.repeat > 1:  # other apps (Parsec, Discord...) share the GPU/NVENC: judge by the median, check enc% on non-NVENC runs
                     med = {k: statistics.median(r[k] or 0 for r in runs) for k in runs[0]}

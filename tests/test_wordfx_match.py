@@ -126,4 +126,7 @@ def test_user_library_overrides_bundled(tmp_path, monkeypatch):
     user.write_text(json.dumps({"x": {"lemmas": {"es": ["sol"]}, "vector": dict.fromkeys(library.AXES, 0.0),
                                       "primitives": ["glow"]}}), encoding="utf-8")
     monkeypatch.setattr(library, "user_path", lambda: user)
-    assert set(library.load().categories) == {"x"}
+    first = library.load()
+    assert set(first.categories) == {"x"} and library.load() is first  # parsed once
+    user.write_text(user.read_text(encoding="utf-8").replace('"x"', '"yy"'), encoding="utf-8")
+    assert set(library.load().categories) == {"yy"}  # an edited file is read again

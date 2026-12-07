@@ -9,7 +9,7 @@ def load_base(lyrics, track_id: str = "", stats=None) -> tuple:
     key = plan.track_key(lyrics, track_id)
     lib, rls = library.load(), rules.load()
     matches = match_lyrics(lyrics, lib, rules=rls)
-    return lib, rls, matches, songs.load_profile(key) or classify(lyrics, lib, stats, track_id=key)
+    return lib, rls, matches, songs.load_profile(key) or classify(lyrics, lib, stats, track_id=key, rules=rls)
 
 
 def make_plan(lyrics, base: tuple, *, for_chroma: bool, intensity: float = 1.0, adapt_bg: bool = True, kinetic_store=None,

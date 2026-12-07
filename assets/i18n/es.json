@@ -280,7 +280,8 @@
         "tooShort": "no queda espacio suficiente en este clip",
         "top": "Lo más fuerte: {signals}",
         "trigger": "aquí empieza un momento"
-      }
+      },
+      "markHint": "Clic derecho en un verso para forzar o silenciar su momento."
     },
     "noMoments": "No encontré momentos claros en esta canción. Puedes añadir uno manual con «+ Momento».",
     "noVideo": "Ningún video cargado. El audio del video se excluye siempre.",
@@ -293,7 +294,7 @@
     "removeTip": "Elimina el momento seleccionado",
     "replaceVideo": "Reemplazar video…",
     "saturation": "Saturación",
-    "scrim": "Velo",
+    "scrim": "Velo de lectura",
     "song": "Canción",
     "suggest": "Sugerir",
     "suggestTip": "Sugiere momentos usando interludios, pausas, acentos y cambios de energía",
@@ -354,7 +355,7 @@
     "chooseCover": "Elegir portada",
     "defaultProjectName": "proyecto",
     "empty": {
-      "message": "Abre un .ttml o la canción demo desde Inicio, o busca una canción de Spotify; aquí eliges los versos y el estilo.",
+      "message": "Busca una canción o abre un proyecto; aquí eliges los versos y el estilo.",
       "title": "Elige una canción para editar"
     },
     "encoderFallback": "{backend} no puede codificar {codec} en este equipo: se usó {usedBackend} con {usedCodec}.",
@@ -380,13 +381,12 @@
     "saved": "Proyecto guardado: {name}",
     "stop": "Detener y volver al inicio",
     "tabs": {
-      "audio": "Audio",
       "background": "Fondo",
-      "cinematic": "Cinemático",
-      "hooks": "Anzuelo",
       "style": "Estilo",
-      "watermark": "Marca de agua",
-      "atmosphere": "Atmósfera"
+      "atmosphere": "Atmósfera",
+      "moments": "Momentos",
+      "song": "Canción",
+      "output": "Salida"
     },
     "thisMachine": "Este equipo",
     "title": "Editor",
@@ -405,7 +405,28 @@
       "text": "Texto"
     },
     "chroma_loop_hint": "El loop perfecto usa el modo Estándar. Apágalo para usar el modo de letras elegido.",
-    "chroma_fixed_aspect_hint": "Chroma Kinetic usa {aspect}. Cambia la relación de aspecto de Chroma en Ajustes para seguir el formato de exportación."
+    "chroma_fixed_aspect_hint": "Chroma Kinetic usa {aspect}. Cambia la relación de aspecto de Chroma en Ajustes para seguir el formato de exportación.",
+    "section": {
+      "font": "Tipografía",
+      "motion": "Movimiento",
+      "details": "Detalles",
+      "accessibility": "Accesibilidad",
+      "experimental": "Experimental",
+      "bgVideo": "Video de fondo",
+      "framing": "Encuadre",
+      "treatment": "Tratamiento",
+      "cinematic": "Video cinemático",
+      "selectedMoment": "Momento de video seleccionado",
+      "momentTreatment": "Tratamiento del video",
+      "effects": "Efectos",
+      "view": "Vista",
+      "colors": "Colores",
+      "info": "Información",
+      "audio": "Audio",
+      "watermark": "Marca de agua",
+      "hooks": "Anzuelo",
+      "paper": "Papel y tinta"
+    }
   },
   "errors": {
     "album": {
@@ -931,8 +952,8 @@
   },
   "nav": {
     "album": "Álbum",
-    "commandButton": "Buscar o ir a…    Ctrl K",
-    "commandTooltip": "Buscar o ir a… (Ctrl+K)",
+    "commandButton": "Ir a…    Ctrl K",
+    "commandTooltip": "Ir a… (Ctrl+K)",
     "connectSpotify": "Conecta Spotify",
     "editor": "Editor",
     "exports": "Exportaciones",
@@ -943,10 +964,13 @@
     "playerNext": "Siguiente",
     "playerPlayPause": "Reproducir / pausar",
     "playerPrev": "Anterior",
-    "search": "Buscar",
+    "search": "Buscar canción",
     "settings": "Ajustes",
     "toggleMenu": "Alternar menú (Ctrl+B)",
-    "ttmlStudio": "TTML Studio"
+    "ttmlStudio": "TTML Studio",
+    "groupCreate": "Crear",
+    "groupYours": "Tus clips",
+    "spotifyConnected": "Spotify conectado"
   },
   "oleaje": {
     "experimental": "Experimental: estudio de tipografía cinética. Lo que guardes aquí lo usan el editor y las exportaciones.",
@@ -1247,7 +1271,9 @@
     "theme": {
       "dark": "Oscuro",
       "label": "Tema",
-      "light": "Claro"
+      "light": "Claro",
+      "mica": "Transparencia Mica",
+      "micaNote": "El fondo translúcido de Windows 11. Al apagarlo, la vista previa usa menos CPU. Se aplica la próxima vez que abras la app."
     },
     "chroma_hint": "Chroma Kinetic convierte las letras en una composición animada a color. Sus ajustes se aplican a la vista previa y a la exportación.",
     "chroma_animation": "Intensidad de animación",
@@ -1260,8 +1286,8 @@
     }
   },
   "style": {
-    "bloom": "Bloom",
-    "blur": "Blur",
+    "bloom": "Resplandor",
+    "blur": "Desenfoque de letra",
     "bounce": "Rebote",
     "credit": "Crédito de la letra al final",
     "creditTip": "«Written by…» y «Provided by…» tras el último verso, como en Spicetify",
@@ -1477,7 +1503,7 @@
     "backToLyrics": "Letra y fuentes",
     "empty": {
       "title": "Abre una canción primero",
-      "body": "El TTML Studio trabaja con la canción abierta en el Editor. Abre una canción o un archivo de letra desde Inicio y vuelve."
+      "body": "El TTML Studio trabaja con la canción abierta en el Editor. Busca una o abre un proyecto."
     },
     "sources": {
       "title": "Fuentes",

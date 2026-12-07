@@ -6,6 +6,7 @@ Solo vocabulario: nunca letras de canciones. Los lemas se normalizan (minúscula
 import json
 import re
 from dataclasses import dataclass, field
+from functools import cached_property, lru_cache
 from pathlib import Path
 
 from marea.wordfx.lexicon import normalize
@@ -53,7 +54,7 @@ class Library:
                 names.sort(key=lambda n: -self.categories[n].priority)
             self.index[lang] = idx
 
-    @property
+    @cached_property  # asked once per lyric line; `index` never changes after __post_init__
     def known(self) -> dict[str, set[str]]:
         """Lemas por idioma, para `lexicon.guess_lang`."""
         # shortcut: los lemas de varias palabras («para siempre») viven aquí pero no casan por token; frases = fase 3
@@ -118,14 +119,21 @@ def user_path() -> Path:
     return app_data() / "wordfx" / "library.json"
 
 
+@lru_cache(maxsize=4)  # the stamp invalidates an edited file; errors are not cached
+def _parsed(path: Path, mtime_ns: int, size: int) -> Library:
+    return parse(json.loads(path.read_text(encoding="utf-8")), path)
+
+
 def load(path: Path | None = None) -> Library:
-    """`path` explícito, o la copia del usuario si existe, o la incluida. LibraryError si el JSON no es válido."""
+    """`path` explícito, o la copia del usuario si existe, o la incluida. LibraryError si el JSON no es válido.
+    The result is shared between callers: do not mutate it."""
     if path is None:
         path = user_path()
         if not path.is_file():
             path = BUNDLED
     try:
-        return parse(json.loads(path.read_text(encoding="utf-8")), path)
+        st = path.stat()
+        return _parsed(path, st.st_mtime_ns, st.st_size)
     except (OSError, ValueError) as e:
         if isinstance(e, LibraryError):
             raise LibraryError(f"{path.name}: {e}") from e

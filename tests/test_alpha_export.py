@@ -155,7 +155,7 @@ def test_alpha_watermark_toggle_and_mp4_with_transparent_background(win):
     e = win.editor
     e.target_actions["prores"].trigger()
     assert e.build_job().style.wm_text == e.style.wm_text  # por defecto, incluida
-    e.act_alpha_wm.setChecked(False)
+    e.cb_alpha_wm.setChecked(False)
     assert e.build_job().style.wm_text == "" and e.style.wm_text != ""
     e.target_actions["mp4"].trigger()
     assert e.project.background.transparent  # el fondo sigue transparente...

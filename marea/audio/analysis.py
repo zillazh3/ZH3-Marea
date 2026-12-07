@@ -5,6 +5,7 @@ import math
 import threading
 import weakref
 from collections import OrderedDict
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -31,6 +32,7 @@ class AudioAnalysis:
 _ANALYSIS_CACHE: OrderedDict[tuple[int, tuple, int], AudioAnalysis] = OrderedDict()
 _ANALYSIS_REFS: dict[tuple[int, tuple, int], weakref.ref] = {}
 _ANALYSIS_LOCK = threading.Lock()
+_ANALYSIS_RUNNING: dict[tuple[int, tuple, int], Future] = {}  # one computation per key in flight
 _ANALYSIS_CACHE_MAX = 4
 _analysis_computations = 0  # observable in tests to verify cache hits
 
@@ -134,14 +136,36 @@ def cached_audio_analysis(samples: np.ndarray, sample_rate: int = 48000) -> Audi
 
 
 def analyze_audio(samples: np.ndarray, sample_rate: int = 48000) -> AudioAnalysis:
-    """Extract RMS, tempo/beats, section contrast, pauses, and accents using `align.onset_envelope` with LRU cache."""
+    """Extract RMS, tempo/beats, section contrast, pauses, and accents using `align.onset_envelope` with LRU cache.
+    Concurrent callers of the same key share one computation; a failure reaches all of them and is not cached."""
     global _analysis_computations
-    key = (id(samples), tuple(samples.shape), int(sample_rate))
+    key = (id(samples), tuple(samples.shape), int(sample_rate))  # id is stable while in flight: the computing caller holds `samples`
     with _ANALYSIS_LOCK:
         cached = _cache_lookup_locked(key, samples)
         if cached is not None:
             return cached
+        running = _ANALYSIS_RUNNING.get(key)
+        if running is None:
+            mine = _ANALYSIS_RUNNING[key] = Future()
+    if running is not None:
+        return running.result()
 
+    try:
+        res = _compute_analysis(samples, sample_rate)
+        with _ANALYSIS_LOCK:
+            _analysis_computations += 1
+            _cache_store_locked(key, samples, res)
+            del _ANALYSIS_RUNNING[key]
+    except BaseException as e:
+        with _ANALYSIS_LOCK:
+            _ANALYSIS_RUNNING.pop(key, None)
+        mine.set_exception(e)
+        raise
+    mine.set_result(res)
+    return res
+
+
+def _compute_analysis(samples: np.ndarray, sample_rate: int) -> AudioAnalysis:
     mono = samples.mean(axis=1) if samples.ndim > 1 else samples
     mono = np.asarray(mono, dtype=np.float32)
     duration_ms = len(mono) / max(1, sample_rate) * 1000.0
@@ -149,14 +173,7 @@ def analyze_audio(samples: np.ndarray, sample_rate: int = 48000) -> AudioAnalysi
     env_rate = sample_rate / hop
     if len(mono) < hop * 4:
         empty = np.zeros(0, np.float32)
-        res = AudioAnalysis(env_rate, duration_ms, empty, empty, empty, [], [], empty)
-        with _ANALYSIS_LOCK:
-            existing = _cache_lookup_locked(key, samples)
-            if existing is not None:
-                return existing
-            _analysis_computations += 1
-            _cache_store_locked(key, samples, res)
-        return res
+        return AudioAnalysis(env_rate, duration_ms, empty, empty, empty, [], [], empty)
 
     win = 2 * hop
     n_rms = 1 + max(0, (len(mono) - win) // hop)
@@ -190,17 +207,10 @@ def analyze_audio(samples: np.ndarray, sample_rate: int = 48000) -> AudioAnalysi
     accents_ms = _find_accents(novelty, env_rate)
     tempo_bpm, beat_period_ms, beats_ms = _estimate_tempo_and_beats(novelty, env_rate)
 
-    res = AudioAnalysis(
+    return AudioAnalysis(
         env_rate, duration_ms, smooth_rms, onset_norm, contrast, pauses_ms, accents_ms,
         macro_contrast=macro_contrast, tempo_bpm=tempo_bpm, beat_period_ms=beat_period_ms, beats_ms=beats_ms,
     )
-    with _ANALYSIS_LOCK:
-        existing = _cache_lookup_locked(key, samples)
-        if existing is not None:
-            return existing
-        _analysis_computations += 1
-        _cache_store_locked(key, samples, res)
-    return res
 
 
 def _section_contrast(smooth_rms: np.ndarray, env_rate: float, window_s: float) -> np.ndarray:

@@ -5,7 +5,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, QSettings, Qt, QTimer
-from PySide6.QtGui import QCursor, QGuiApplication, QImage, QKeySequence, QPainter, QShortcut
+from PySide6.QtGui import QCursor, QGuiApplication, QImage, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from marea.async_util import run_async
@@ -25,7 +25,7 @@ from marea.ui.palette import CommandPalette
 from marea.ui.search import SearchPage
 from marea.ui.services import Services
 from marea.ui.settings import SettingsBody
-from marea.ui.sidebar import OLEAJE, Sidebar
+from marea.ui.sidebar import EXPORTS, ITEMS, OLEAJE, Sidebar
 from marea.ui.toast import ToastHost
 from marea.ui.widgets import ElidedLabel, FadeStack, Page, scrollable
 
@@ -144,11 +144,13 @@ class MainWindow(QWidget):
         self.setMinimumSize(*MIN_SIZE)
         self.settings = settings or make_settings()
         self._gpu = gpu
-        self._mica_wanted = mica and mica_supported()
+        # Off = an opaque window, where the preview shows the render texture directly instead of copying it through the CPU.
+        self._mica_wanted = mica and mica_supported() and self.settings.value("ui/mica", True, type=bool)
         self._mica = False
         if self._mica_wanted:
             self.setAttribute(Qt.WA_TranslucentBackground)  # Mica se ve a través de la ventana
         self._veil: QImage | None = None
+        self._cover_source = None  # skia cover the veil was made from
         self._project_title: str | None = None
         self._playing_title: str | None = None
         self._narrow = False
@@ -184,11 +186,12 @@ class MainWindow(QWidget):
             lambda: self._goto_page(self.page_search), self.open_project_file,
             lambda: self._goto_page(self.page_settings), self.queue,
         )
-        self.editor.library_changed.connect(self.page_home.reload_recents)
+        self.editor.library_changed.connect(self.page_home.reload_recents_if_visible)
+        self.page_home.art_changed.connect(self.sidebar.player.set_cover)
         self.page_search = SearchPage(self.services, self.open_track, lambda: self._goto_page(self.page_settings), self.toast)
         self.page_library = LibraryPage(self.open_project_file, lambda: self._goto_page(self.page_home))
-        self.editor.library_changed.connect(self.page_library.reload)
-        self.queue.item_done.connect(lambda _: self.page_library.reload())
+        self.editor.library_changed.connect(self.page_library.reload_if_visible)
+        self.queue.item_done.connect(lambda _: self.page_library.reload_if_visible())
         self.page_editor = self.editor
         self.page_exports = ExportsPage(self.queue)
         self.page_album = AlbumPage(self.services, self.settings, self.toast, self.edit_album_track, prefer_gpu=gpu, queue=self.queue)
@@ -210,14 +213,20 @@ class MainWindow(QWidget):
         self.sidebar.navigated.connect(self._on_navigated)
         self.settings_body.kinetic_changed.connect(self._sync_oleaje)
         self._sync_oleaje()
-        self.services.connection_changed.connect(self.sidebar.spotify.set_connected)
+        self.services.connection_changed.connect(self.sidebar.player.set_connected)
         self.services.now_playing.connect(self._on_playback)
         self.services.problem.connect(lambda msg: self.toast(msg, "error"))
         player = self.sidebar.player
         player.prev_clicked.connect(lambda: self.services.control("previous"))
         player.play_clicked.connect(lambda: self.services.control("toggle"))
         player.next_clicked.connect(lambda: self.services.control("next"))
-        self.sidebar.spotify.set_connected(self.services.connected)
+        self.sidebar.player.set_connected(self.services.connected)
+        self.queue.changed.connect(self._sync_export_badge)
+        self._sync_export_badge()
+        self.editor.search_requested.connect(lambda: self._goto_page(self.page_search))
+        self.editor.open_requested.connect(self.open_project_dialog)
+        for i in range(len(ITEMS)):  # Ctrl+1…9 follow the sidebar positions
+            QShortcut(QKeySequence(f"Ctrl+{i + 1}"), self, activated=lambda i=i: self._shortcut_page(i)).setContext(Qt.ApplicationShortcut)
         self.sidebar.collapsed_changed.connect(lambda c: self._remember_collapse(c))
         QShortcut(QKeySequence("Ctrl+B"), self, activated=self.toggle_sidebar).setContext(Qt.ApplicationShortcut)
         QShortcut(QKeySequence("Ctrl+K"), self, activated=self.open_palette).setContext(Qt.ApplicationShortcut)
@@ -260,6 +269,13 @@ class MainWindow(QWidget):
         if not on and self.pages.currentWidget() is self.page_oleaje:
             self._goto_page(self.page_home)
 
+    def _sync_export_badge(self):
+        self.sidebar.set_badge(EXPORTS, sum(not item.finished for item in self.queue.items))
+
+    def _shortcut_page(self, index: int):
+        if self.sidebar.buttons[index].isVisibleTo(self.sidebar):  # Oleaje may be switched off
+            self._goto_page(self.pages.widget(index))
+
     def _goto_page(self, page: QWidget):
         idx = self.pages.indexOf(page)
         if idx >= 0:
@@ -276,7 +292,18 @@ class MainWindow(QWidget):
     def _on_editor_project_changed(self, title: str | None):
         self.set_song(title)
         if self.editor.project is not None:
-            self.set_cover(qimage_from_skia(self.editor.project.cover))
+            self._show_cover_of(self.editor.project.cover)
+        else:
+            self._cover_source = None
+            self.page_home.set_project_art(None)
+
+    def _show_cover_of(self, img):
+        """Converting a skia cover is too slow to repeat on every title/artist keystroke."""
+        if img is not self._cover_source:
+            cover = qimage_from_skia(img)
+            self.set_cover(cover)
+            self.page_home.set_project_art(QPixmap.fromImage(cover))
+            self._cover_source = img
 
     def set_song(self, title: str | None):
         self._project_title = title
@@ -335,14 +362,14 @@ class MainWindow(QWidget):
 
     def load_project(self, project: ClipProject, editor_state: dict | None = None):
         self.end_album_session()
-        self.set_cover(qimage_from_skia(project.cover))
+        self._show_cover_of(project.cover)
         self.editor.set_project(project, editor_state=editor_state)
         self._goto_page(self.page_editor)
 
     def edit_album_track(self, track):
         """An album song in the Editor with its own look; the look and the clip go back to the album on the way out."""
         self.end_album_session()
-        self.set_cover(qimage_from_skia(track.clip.cover))
+        self._show_cover_of(track.clip.cover)
         self._album_session = AlbumSession(self.editor, self.settings_body, self.page_album.album, track,
                                            lambda: self._goto_page(self.page_album))
         self.editor.leave_album = self.end_album_session
@@ -360,6 +387,7 @@ class MainWindow(QWidget):
     def set_cover(self, cover: QImage):
         """Velo muy sutil con los colores de la portada actual (tapa ya borrosa: 8 px escalados suavemente)."""
         self._veil = cover.scaled(8, 8, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        self._cover_source = None
         self.update()
 
     def set_theme(self, name: str):

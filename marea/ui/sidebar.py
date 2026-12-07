@@ -5,13 +5,14 @@ from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QFrame, QHBoxLayou
                                QWidget)
 
 from marea.ui import lang, theme
-from marea.ui.widgets import ElidedLabel
+from marea.ui.widgets import ElidedLabel, rounded_pixmap
 
 # mismo orden que la web: crear (Inicio, Buscar, Editor, Álbum, TTML Studio) | guardado (Biblioteca, Exportaciones) | Ajustes al fondo
 ITEMS = [("house", "nav.home"), ("search", "nav.search"), ("sliders-horizontal", "nav.editor"), ("disc-3", "nav.album"),
          ("studio-nav", "nav.ttmlStudio"), ("audio-lines", "nav.oleaje"), ("library", "nav.library"), ("download", "nav.exports"), ("settings", "nav.settings")]  # (ícono, clave i18n)
 OLEAJE = 5  # índice de Oleaje (experimental: su botón solo se ve con el interruptor de Ajustes)
-SEPARATOR_BEFORE = 6  # índice de ITEMS tras el cual se dibuja la línea divisoria
+EXPORTS = 7  # carries the badge with the unfinished render jobs
+GROUPS = {2: "nav.groupCreate", 6: "nav.groupYours"}  # a title goes before that ITEMS index
 ICON = 20
 LABEL_X = 64  # las etiquetas empiezan donde acaba la columna de íconos colapsada
 
@@ -20,9 +21,10 @@ class NavButton(QAbstractButton):
     def __init__(self, icon_name: str, label_key: str):
         super().__init__()
         self.icon_name, self.label_key, self._hover = icon_name, label_key, 0.0
+        self.badge = 0
         self.vis_w = theme.SIDEBAR["expanded"]  # ancho visible del sidebar (el botón siempre mide 220)
         self.setCheckable(True)
-        self.setFixedHeight(44)
+        self.setFixedHeight(40)  # with the group titles, 44 px no longer fits the minimum window
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.TabFocus)
         self._anim = QVariantAnimation(self, valueChanged=self._set_hover)
@@ -76,6 +78,44 @@ class NavButton(QAbstractButton):
         p.setFont(f)
         p.setPen(theme.qc(t.text if self.isChecked() or self._hover > 0.5 else t.text_muted))
         p.drawText(QRectF(LABEL_X, 0, 160, h), Qt.AlignVCenter | Qt.AlignLeft, self.label)
+        if not self.badge:
+            return
+        p.setPen(Qt.NoPen)
+        p.setBrush(theme.qc(t.accent))
+        if self.vis_w <= theme.SIDEBAR["collapsed"]:
+            p.drawEllipse(QRectF(LABEL_X // 2 + 6, h // 2 - 13, 8, 8))
+            return
+        f.setPixelSize(theme.FONT_SIZES["xs"])
+        p.setFont(f)
+        w = max(20, p.fontMetrics().horizontalAdvance(str(self.badge)) + 12)
+        box = QRectF(self.vis_w - 16 - w, (h - 20) / 2, w, 20)
+        p.drawRoundedRect(box, 10, 10)
+        p.setPen(theme.qc(t.on_accent))
+        p.drawText(box, Qt.AlignCenter, str(self.badge))
+
+
+class NavHeader(QWidget):
+    """Group title of the nav; collapsed it is a short rule of the same height, so nothing jumps."""
+
+    def __init__(self, label_key: str):
+        super().__init__()
+        self.label_key, self.vis_w = label_key, theme.SIDEBAR["expanded"]
+        self.setFixedHeight(20)
+        lang.bind(self, label_key, "setAccessibleName")
+        theme.signals.changed.connect(self.update)
+        lang.signals.changed.connect(self.update)
+
+    def paintEvent(self, e):
+        t, p = theme.current, QPainter(self)
+        if self.vis_w <= 100:
+            p.fillRect(QRectF(16, self.height() // 2, self.vis_w - 32, 1), theme.qc(t.border))
+            return
+        f = self.font()
+        f.setWeight(f.Weight.DemiBold)
+        f.setPixelSize(theme.FONT_SIZES["xs"])
+        p.setFont(f)
+        p.setPen(theme.qc(t.text_faint))
+        p.drawText(QRectF(22, 0, self.vis_w - 30, self.height()), Qt.AlignVCenter | Qt.AlignLeft, lang.t(self.label_key))
 
 
 class StatusDot(QWidget):
@@ -97,23 +137,6 @@ class StatusDot(QWidget):
         p.drawEllipse(self.rect())
 
 
-class StatusRow(QWidget):
-    def __init__(self, name: str):
-        super().__init__()
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(LABEL_X // 2 - 4, 2, 0, 2)  # el punto queda centrado en la columna de íconos
-        lay.setSpacing(LABEL_X - LABEL_X // 2 - 4)
-        self.dot = StatusDot()
-        self.label = QLabel(name)
-        self.label.setObjectName("Muted")
-        lay.addWidget(self.dot)
-        lay.addWidget(self.label)
-        lay.addStretch()
-
-    def set_connected(self, ok: bool):
-        self.dot.set_ok(ok)
-
-
 class MiniPlayer(QWidget):
     """Qué suena en Spotify, con anterior / play-pausa / siguiente (los comandos los ejecuta quien escuche las señales)."""
     prev_clicked, play_clicked, next_clicked = Signal(), Signal(), Signal()
@@ -130,6 +153,9 @@ class MiniPlayer(QWidget):
         self.cover.setFixedSize(40, 40)
         self.cover_icon = QLabel(self.cover)
         self.cover_icon.setGeometry(10, 10, 20, 20)
+        self.dot = StatusDot()  # Spotify connection, on the corner of the cover (also visible collapsed)
+        self.dot.setParent(self.cover)
+        self.dot.move(29, 29)
         text = QVBoxLayout()
         text.setSpacing(0)
         self.title, self.artist = ElidedLabel(), ElidedLabel()
@@ -153,8 +179,8 @@ class MiniPlayer(QWidget):
             row.addWidget(b)
         row.addStretch()
         col.addWidget(self.controls)
-        self.playing = False
-        self._title = self._artist = None
+        self.playing = self.connected = False
+        self._title = self._artist = self.art = None
         theme.signals.changed.connect(self._refresh)
         lang.bind_fn(self, "texts", self._texts)
         self.set_track(None, None)
@@ -176,13 +202,31 @@ class MiniPlayer(QWidget):
             b.setEnabled(self.has_track)
         self._refresh()
 
+    def set_cover(self, art):
+        """`art`: QPixmap of what is playing, or None for the disc."""
+        self.art = art
+        self._refresh()
+
+    def set_connected(self, ok: bool):
+        self.connected = ok
+        self.dot.set_ok(ok)
+        self._texts()
+
     def _texts(self):
+        state = lang.t("nav.spotifyConnected" if self.connected else "nav.connectSpotify")
         self.title.set_full_text(self._title or lang.t("nav.nothingPlaying"))
-        self.artist.set_full_text(self._artist or lang.t("nav.connectSpotify"))
+        self.artist.set_full_text(self._artist or state)
+        self.cover.setToolTip(state)  # the dot is only colour: say it in words too
+        self.cover.setAccessibleName(state)
 
     def _refresh(self):
         t, dpr = theme.current, self.devicePixelRatioF()
-        self.cover_icon.setPixmap(theme.icon_pixmap("disc-3", t.text_faint, ICON, dpr))
+        if self.art is None:
+            self.cover_icon.setGeometry(10, 10, ICON, ICON)
+            self.cover_icon.setPixmap(theme.icon_pixmap("disc-3", t.text_faint, ICON, dpr))
+        else:
+            self.cover_icon.setGeometry(0, 0, 40, 40)
+            self.cover_icon.setPixmap(rounded_pixmap(self.art, 40, theme.RADIUS["control"]))
         color = t.text if self.has_track else t.text_faint
         self.prev.setIcon(theme.icon("skip-back", color, 16))
         self.play.setIcon(theme.icon("pause" if self.playing else "play", color, 16))
@@ -227,29 +271,28 @@ class Sidebar(QFrame):
         lay.addLayout(head)
         lay.addSpacing(theme.SPACE[2])
 
-        self.command = QPushButton()  # paleta Ctrl+K; colapsado solo se ve el ícono
-        lang.bind(self.command, "nav.commandButton")
+        self.command = QPushButton()  # paleta Ctrl+K; colapsado solo se ve el ícono (texto en _describe)
         self.command.setObjectName("CommandBtn")
         self.command.setCursor(Qt.PointingHandCursor)
         self.command.clicked.connect(self.palette_requested)
         cmd_row = QHBoxLayout()
         cmd_row.setContentsMargins(12, 0, 12, 0)
-        cmd_row.addWidget(self.command)
+        cmd_row.addWidget(self.command, 1)
+        cmd_row.addStretch()  # takes the rest when the button shrinks, so the icon stays in the visible column
         lay.addLayout(cmd_row)
         lay.addSpacing(theme.SPACE[2])
 
-        self.spotify = StatusRow("Spotify")
-        self.group, self.buttons = QButtonGroup(self), []
+        self.group, self.buttons, self.headers = QButtonGroup(self), [], []
         for i, (icon_name, label_key) in enumerate(ITEMS):
             b = NavButton(icon_name, label_key)
             b.clicked.connect(lambda _=False, i=i: self.navigated.emit(i))
             self.group.addButton(b, i)
             self.buttons.append(b)
-            if i == SEPARATOR_BEFORE:
-                lay.addWidget(self._separator())
+            if i in GROUPS:
+                self.headers.append(NavHeader(GROUPS[i]))
+                lay.addWidget(self.headers[-1])
             if i == len(ITEMS) - 1:
-                lay.addStretch()  # el estado de Spotify y Ajustes quedan fijos abajo, en ese orden
-                lay.addWidget(self.spotify)
+                lay.addStretch()  # Ajustes queda fijo abajo
             lay.addWidget(b)
         self.buttons[0].setChecked(True)
 
@@ -258,23 +301,12 @@ class Sidebar(QFrame):
         lay.addWidget(self.player)
         theme.signals.changed.connect(self._refresh)
         self._refresh()
-        lang.bind_fn(self, "tooltips", self._tooltips)
+        lang.bind_fn(self, "tooltips", self._describe)
         self.set_collapsed(False, animate=False)
-
-    @staticmethod
-    def _separator() -> QWidget:
-        holder = QWidget()
-        row = QHBoxLayout(holder)
-        row.setContentsMargins(16, 4, 16, 4)
-        line = QFrame()
-        line.setObjectName("NavSep")
-        line.setFixedHeight(1)
-        row.addWidget(line)
-        return holder
 
     def _refresh(self):
         self.toggle.setIcon(theme.icon("menu", theme.current.text_muted, 20))
-        self.command.setIcon(theme.icon("search", theme.current.text_muted, 16))
+        self.command.setIcon(theme.icon("command", theme.current.text_muted, 16))
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -283,17 +315,29 @@ class Sidebar(QFrame):
     def _set_width(self, w):
         w = round(w)
         self.setFixedWidth(w)
-        for b in self.buttons:
-            b.vis_w = w
-            b.update()
+        for item in (*self.buttons, *self.headers):
+            item.vis_w = w
+            item.update()
 
-    def _tooltips(self):
-        for b in self.buttons:  # tooltip solo cuando las etiquetas no se ven
-            b.setToolTip(b.label if self._collapsed else "")
+    def _describe(self):
+        """Accessible names and tooltips: the shortcut always, the name too when the labels are hidden."""
+        for i, b in enumerate(self.buttons):
+            name = f"{b.label} ({b.badge})" if b.badge else b.label
+            b.setAccessibleName(name)
+            b.setToolTip(f"{name} · Ctrl+{i + 1}" if self._collapsed else f"Ctrl+{i + 1}")
+        # collapsed there is only room for the icon (a clipped label reads as a broken button)
+        self.command.setText("" if self._collapsed else lang.t("nav.commandButton"))
+        self.command.setMaximumWidth(40 if self._collapsed else theme.SIDEBAR["expanded"])
+        self.command.setAccessibleName(lang.t("nav.commandTooltip"))
         self.command.setToolTip(lang.t("nav.commandTooltip") if self._collapsed else "")
 
     def current(self) -> int:
         return self.group.checkedId()
+
+    def set_badge(self, index: int, count: int):
+        self.buttons[index].badge = count
+        self.buttons[index].update()
+        self._describe()
 
     def set_item_visible(self, index: int, on: bool):
         self.buttons[index].setVisible(on)
@@ -308,7 +352,7 @@ class Sidebar(QFrame):
     def set_collapsed(self, collapsed: bool, animate: bool = True):
         self._collapsed = collapsed
         target = theme.SIDEBAR["collapsed" if collapsed else "expanded"]
-        self._tooltips()
+        self._describe()
         self.player.controls.setVisible(not collapsed)
         self._anim.stop()
         if animate and theme.duration() and self.isVisible():

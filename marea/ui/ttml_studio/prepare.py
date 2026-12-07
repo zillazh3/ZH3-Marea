@@ -4,7 +4,6 @@ from pathlib import Path
 from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QSyntaxHighlighter, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -20,7 +19,7 @@ from marea.lab.align_job import TAGS
 from marea.ui import lang, theme
 from marea.ui.ttml_studio.lyric_editor import LEADING_TAG as _LEADING_TAG, LyricEditor
 from marea.ui.ttml_studio.timeline import lane_color
-from marea.ui.widgets import make_button
+from marea.ui.widgets import ToggleSwitch, make_button
 
 LANGS = [("Español", "es"), ("English", "en")]  # native names: never translated
 
@@ -161,7 +160,7 @@ class PrepareView(QWidget):
             self._pickers[kind] = (holder, path)
             cl.addWidget(holder)
             self._show_path(kind)
-        self.cb_layers = QCheckBox()  # only for an all-vocals file: split it into lead and backing as well
+        self.cb_layers = ToggleSwitch()  # only for an all-vocals file: split it into lead and backing as well
         lang.bind(self.cb_layers, "studio.sep.alsoSplit")
         self.cb_layers.toggled.connect(lambda _: self.options_changed.emit())
         cl.addWidget(self.cb_layers)

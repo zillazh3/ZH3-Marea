@@ -39,17 +39,20 @@ def test_sidebar_toggle_widths_tooltips_and_shortcut(qapp, make_window):
     win = make_window()
     win.resize(1400, 800)
     win.show()
-    assert win.sidebar.width() == 220 and not win.sidebar.buttons[0].toolTip()
+    assert win.sidebar.width() == 220 and win.sidebar.buttons[0].toolTip() == "Ctrl+1"  # expanded: just the shortcut
     shortcut = next(s for s in win.findChildren(QShortcut) if s.key() == QKeySequence("Ctrl+B"))
     assert shortcut.context() == Qt.ApplicationShortcut
     shortcut.activated.emit()  # offscreen no tiene ventana activa: se verifica el cableado, no el teclado
     settle(qapp)
     assert until(lambda: win.sidebar.width() == 64)  # espera a que termine la animación (con la máquina cargada tarda más)
-    assert win.sidebar.collapsed and win.sidebar.buttons[6].toolTip() == "Biblioteca"
+    assert win.sidebar.collapsed and win.sidebar.buttons[6].toolTip() == "Biblioteca · Ctrl+7"
+    assert win.sidebar.command.text() == "" and win.sidebar.command.accessibleName()
+    assert win.sidebar.command.geometry().right() < 64  # the icon is inside the collapsed column
     win.sidebar.toggle.click()
     settle(qapp)
     assert until(lambda: win.sidebar.width() == 220)
-    assert not win.sidebar.collapsed and not win.sidebar.buttons[6].toolTip()
+    assert not win.sidebar.collapsed and win.sidebar.buttons[6].toolTip() == "Ctrl+7"
+    assert win.sidebar.command.width() == 196  # full width again
 
 
 def test_auto_collapse_below_1200_keeps_user_preference(qapp, make_window):
@@ -200,15 +203,50 @@ def test_reduced_motion_disables_animation(qapp, make_window, monkeypatch):
     assert theme.duration() == 0
 
 
-def test_spotify_status_sits_above_the_settings_button(qapp):
+def test_sidebar_groups_fit_the_minimum_window_and_spotify_lives_in_the_player(qapp):
     from marea.ui.sidebar import Sidebar
-    sb = Sidebar()
-    sb.resize(220, 800)
+    sb = Sidebar()  # every item visible, Oleaje included
+    sb.resize(220, 660)  # what the 700 px minimum window leaves under the title bar
     sb.show()
     qapp.processEvents()
-    assert sb.spotify.geometry().bottom() <= sb.buttons[-1].geometry().top()
+    assert sb.inner.layout().minimumSize().height() <= 660
+    assert sb.buttons[1].geometry().bottom() < sb.headers[0].geometry().top() < sb.buttons[2].geometry().top()
+    assert sb.buttons[5].geometry().bottom() < sb.headers[1].geometry().top() < sb.buttons[6].geometry().top()
     assert sb.buttons[-1].geometry().bottom() <= sb.player.geometry().top()
+    assert sb.buttons[2].accessibleName() == "Editor" and sb.player.artist._full == "Conecta Spotify"
+    sb.player.set_connected(True)
+    assert sb.player.dot.ok and sb.player.cover.accessibleName() == "Spotify conectado"
     sb.close()
+
+
+def test_export_badge_counts_unfinished_jobs(qapp, make_window, monkeypatch):
+    from types import SimpleNamespace as NS
+    from marea.ui.sidebar import EXPORTS
+    win = make_window()
+    button = win.sidebar.buttons[EXPORTS]
+    assert button.badge == 0
+    jobs = [NS(finished=False), NS(finished=True)]
+    monkeypatch.setattr(win.queue, "items", jobs)
+    win._sync_export_badge()  # what queue.changed calls
+    assert button.badge == 1 and button.accessibleName() == "Exportaciones (1)"
+    jobs[0].finished = True
+    win._sync_export_badge()
+    assert button.badge == 0 and button.accessibleName() == "Exportaciones"
+
+
+def test_number_shortcuts_and_empty_editor_buttons_navigate(qapp, make_window):
+    win = make_window()
+    win.show()
+    keys = {s.key().toString(): s for s in win.findChildren(QShortcut)}
+    keys["Ctrl+3"].activated.emit()
+    assert win.pages.currentWidget() is win.page_editor
+    qapp.processEvents()
+    body = win.editor.empty.body
+    assert body.height() >= body.heightForWidth(body.width())  # the message is not clipped
+    keys["Ctrl+6"].activated.emit()  # Oleaje is off: nothing happens
+    assert win.pages.currentWidget() is win.page_editor
+    win.editor.empty.buttons[0].click()
+    assert win.pages.currentWidget() is win.page_search
 
 
 def test_title_bar_shows_the_playing_song_unless_a_project_is_open(qapp, make_window):
@@ -225,3 +263,32 @@ def test_title_bar_shows_the_playing_song_unless_a_project_is_open(qapp, make_wi
     assert title() == "Otra — X"
     win._on_playback(None)  # nothing playing and no project: back to the app name
     assert title() == "ZH3 Marea"
+
+
+def test_empty_cover_disc_is_centred(qapp):
+    from marea.ui.widgets import placeholder_pixmap
+    img = placeholder_pixmap(200, 12, 112).toImage()
+    box = img.pixelColor(img.width() // 8, img.height() // 2)
+    marks = [(x, y) for x in range(40, img.width() - 40, 2) for y in range(40, img.height() - 40, 2) if img.pixelColor(x, y) != box]
+    xs, ys = [x for x, _ in marks], [y for _, y in marks]
+    assert abs((min(xs) + max(xs)) / 2 - img.width() / 2) <= 4 and abs((min(ys) + max(ys)) / 2 - img.height() / 2) <= 4
+    assert max(xs) - min(xs) > img.width() * 0.4  # drawn at the asked size, not half of it
+
+
+def test_home_and_player_show_the_album_cover(qapp, make_window):
+    from PySide6.QtGui import QColor, QPixmap
+    win = make_window()
+    home, player = win.page_home, win.sidebar.player
+    centre = lambda label: label.pixmap().toImage().pixelColor(label.pixmap().width() // 2, label.pixmap().height() // 2).name()  # noqa: E731
+    empty = centre(home.hero_cover)
+    win.load_demo()  # an open project: its cover fills the big square, the player stays on Spotify's state
+    assert centre(home.hero_cover) != empty and player.art is None
+    art = QPixmap(64, 64)
+    art.fill(QColor("#ff0000"))
+    home.services = type("S", (), {"connected": True})()
+    home._pb, home.card.art = object(), art
+    home.card.art_changed.emit()  # the playing song's art arrived: it wins, in both places
+    assert centre(home.hero_cover) == "#ff0000" and centre(player.cover_icon) == "#ff0000"
+    home._pb = None  # playback stopped
+    home._sync_art()
+    assert centre(home.hero_cover) != "#ff0000" and player.art is None

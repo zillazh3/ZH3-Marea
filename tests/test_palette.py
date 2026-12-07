@@ -24,9 +24,9 @@ def test_window_palette_jumps_to_a_screen_and_toggles_the_theme(make_window, qap
     win = make_window()
     win.show()
     cmds = {label: cb for _, label, cb in win.palette_commands()}
-    assert {"Inicio", "Buscar", "Editor", "Álbum", "Biblioteca", "Exportaciones", "Ajustes", "Cambiar tema"} <= set(cmds)
+    assert {"Inicio", "Buscar canción", "Editor", "Álbum", "Biblioteca", "Exportaciones", "Ajustes", "Cambiar tema"} <= set(cmds)
     cmds["Biblioteca"]()
-    assert win.pages.currentWidget() is win.page_library and win.sidebar.current() == 5
+    assert win.pages.currentWidget() is win.page_library and win.sidebar.current() == 6
     before = win.settings.value("theme")
     cmds["Cambiar tema"]()
     assert win.settings.value("theme") != before

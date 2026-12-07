@@ -45,7 +45,6 @@
     "emph": true
   },
   "cinematica": {
-    "mom_enabled": true,
     "mom_intensity": 0.8,
     "mom_frequency": "balanced",
     "mom_min_duration_s": 6.0,

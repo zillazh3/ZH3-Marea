@@ -68,6 +68,18 @@ class SettingsBody(QWidget):
         self.combo.setCurrentIndex(max(0, self.combo.findData(theme.saved_name(settings))))
         self.combo.currentIndexChanged.connect(lambda: on_theme(self.combo.currentData()))
         self._row(lay, "settings.theme.label", self.combo)
+        from marea.ui.window import mica_supported  # late: window imports this module
+        if mica_supported():
+            self.cb_mica = ToggleSwitch()
+            lang.bind(self.cb_mica, "settings.theme.mica")
+            self.cb_mica.setChecked(settings.value("ui/mica", True, type=bool))
+            self.cb_mica.toggled.connect(lambda on: self.settings.setValue("ui/mica", on))
+            lay.addWidget(self.cb_mica)
+            mica_note = QLabel()
+            lang.bind(mica_note, "settings.theme.micaNote")
+            mica_note.setObjectName("Caption")
+            mica_note.setWordWrap(True)
+            lay.addWidget(mica_note)
 
         self.lang_combo = QComboBox()
         self.lang_combo.addItem(lang.t("settings.language.system"), "system")

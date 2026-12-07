@@ -2,6 +2,7 @@
 import json
 
 import pytest
+from PySide6.QtWidgets import QCheckBox
 
 from marea.wordfx import library, rules, songs
 
@@ -26,7 +27,7 @@ def fx_words(editor):
 
 def test_off_by_default_and_nothing_imported_into_the_scene(win):
     e = win.editor
-    assert e._fx_plan is None and fx_words(e) == [] and not e.cb_fxdebug.isVisibleTo(e) and not e._fx_watch.isActive()
+    assert e._fx_plan is None and fx_words(e) == [] and not e.cb_fxdebug.isVisible() and not e._fx_watch.isActive()
 
 
 def test_enabling_the_flag_builds_the_plan_and_export_gets_the_same_one(win):
@@ -68,7 +69,7 @@ def test_hot_reload_picks_up_an_edited_library_and_survives_a_broken_one(win, tm
 
 
 def test_settings_page_has_the_experimental_checkbox_off_by_default(win):
-    boxes = [w for w in win.findChildren(type(win.editor.cb_fxdebug)) if w.text() == "Efectos semánticos por palabra"]
+    boxes = [w for w in win.findChildren(QCheckBox) if w.text() == "Efectos semánticos por palabra"]
     assert len(boxes) == 1 and not boxes[0].isChecked()
 
 

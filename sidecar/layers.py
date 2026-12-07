@@ -103,8 +103,9 @@ def pitch_track(pcm: np.ndarray, rate: int = 16000, fmin: float = 85.0, fmax: fl
         pmax = float(np.max(row))
         if pmax <= 0.2:
             continue
-        peaks = [k for k in range(1, len(row) - 1) if row[k] >= row[k - 1] and row[k] >= row[k + 1] and row[k] >= 0.82 * pmax]
-        best = peaks[0] if peaks else int(np.argmax(row))
+        mid = row[1:-1]
+        peaks = np.flatnonzero((mid >= row[:-2]) & (mid >= row[2:]) & (mid >= 0.82 * pmax))
+        best = int(peaks[0]) + 1 if len(peaks) else int(np.argmax(row))
         tau0 = float(lags[best])
         f0[i] = rate / tau0
         voicing[i] = float(np.clip(row[best], 0.0, 1.0))

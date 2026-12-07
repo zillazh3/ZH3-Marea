@@ -6,6 +6,7 @@ Solo datos: la lógica que las aplica vive en `matcher`. Los nombres de categor�
 """
 import json
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 from marea.wordfx.lexicon import normalize
@@ -244,14 +245,21 @@ def user_path() -> Path:
     return app_data() / "wordfx" / "rules.json"
 
 
+@lru_cache(maxsize=4)  # the stamp invalidates an edited file; errors are not cached
+def _parsed(path: Path, mtime_ns: int, size: int) -> Rules:
+    return parse(json.loads(path.read_text(encoding="utf-8")))
+
+
 def load(path: Path | None = None) -> Rules:
-    """`path` explícito, o la copia del usuario si existe, o la incluida. RulesError si el JSON no es válido."""
+    """`path` explícito, o la copia del usuario si existe, o la incluida. RulesError si el JSON no es válido.
+    The result is shared between callers: do not mutate it."""
     if path is None:
         path = user_path()
         if not path.is_file():
             path = BUNDLED
     try:
-        return parse(json.loads(path.read_text(encoding="utf-8")))
+        st = path.stat()
+        return _parsed(path, st.st_mtime_ns, st.st_size)
     except (OSError, ValueError) as e:
         if isinstance(e, RulesError):
             raise RulesError(f"{path.name}: {e}") from e

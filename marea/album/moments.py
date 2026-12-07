@@ -83,7 +83,7 @@ def plan_for_track(album, i: int, transition_ms: float, analysis=None, lib=None,
     run through the window into the next song (it dissolves with the song's picture) instead of being released before it opens; the
     start limit stays: a moment never begins before the transition into its song has finished."""
     clip = album.tracks[i].clip
-    if clip is None or album.look_for(i).mode != "standard" or not (clip.cinematic.enabled and clip.cinematic.moments.enabled and clip.lyrics.lines):
+    if clip is None or album.look_for(i).mode != "standard" or not (clip.cinematic.moments.enabled and clip.lyrics.lines):
         return None
     timing, n = album.timing, len(album.tracks)
 
@@ -99,12 +99,18 @@ def plan_for_track(album, i: int, transition_ms: float, analysis=None, lib=None,
 
 
 def album_moment_plans(album, transition_ms: float, progress: Callable[[int, int, str], None] | None = None, *,
-                       bridge: bool = False) -> dict[int, MomentPlan | None]:
+                       bridge: bool = False, near: list[int] | None = None) -> dict[int, MomentPlan | None]:
     """A plan (or None) for every song of the album. `progress(done, total, title)` is called before each song that gets analysed.
-    `bridge`: let a song's last moment flow through the track change (see `plan_for_track`)."""
+    `bridge`: let a song's last moment flow through the track change (see `plan_for_track`).
+    `near` (preview): the songs the window can show. Only they, and the earlier ones whose slow motion shifts their background
+    (`AlbumScene._lost_before`), are analysed; the rest get None."""
     lib = _wordfx_library()
     todo = [i for i, at in enumerate(album.tracks)
-            if at.clip is not None and album.look_for(i).mode == "standard" and at.clip.cinematic.enabled and at.clip.cinematic.moments.enabled]
+            if at.clip is not None and album.look_for(i).mode == "standard" and at.clip.cinematic.moments.enabled]
+    if near is not None:
+        last = max(near, default=-1)
+        todo = [i for i in todo if i in near or (
+            i < last and album.tracks[i].clip.cinematic.moments.time_dilation and not album.look_for(i).params.reduce)]
     plans: dict[int, MomentPlan | None] = {i: None for i in range(len(album.tracks))}
     for done, i in enumerate(todo):
         if progress is not None:

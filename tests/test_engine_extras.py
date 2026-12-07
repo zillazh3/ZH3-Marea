@@ -83,6 +83,28 @@ def test_bg_vocal_keeps_singing_after_next_line_starts():
     assert not prev.on and prev.bg_op == pytest.approx(0.0) and prev.blur_tw.t > 0
 
 
+TTML_SECONDARY = """<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>
+<p begin="0:00.500" end="0:04.000"><span begin="0:00.500" end="0:04.000">principal</span></p>
+<p begin="0:02.000" end="0:03.000"><span ttm:role="x-bg"><span begin="0:02.000" end="0:03.000">(ey)</span></span></p>
+<p begin="0:06.000" end="0:09.000"><span begin="0:06.000" end="0:09.000">otra</span></p>
+<p begin="0:10.500" end="0:12.000"><span begin="0:10.500" end="0:12.000">tercera</span><span ttm:role="x-bg"><span begin="0:08.000" end="0:08.500">(oh)</span></span></p>
+</div></body></tt>"""
+
+
+def test_main_voice_keeps_the_scroll_while_secondary_voices_run_ahead():
+    eng = Engine(parse_ttml(TTML_SECONDARY), measure, 900)
+    lines = [i for i, L in enumerate(eng.items) if L.kind == "line"]
+    first, adlib, other, early = lines
+    eng.warmup(2500)  # background-only line sounding under the main one
+    assert eng.active == first and eng.items[first].on and eng.items[adlib].on
+    eng.warmup(3500)  # the adlib ended: it stays lit below until the scroll reaches it
+    assert eng.active == first and eng.items[adlib].on
+    eng.warmup(8200)  # the next line's adlib starts before its lead
+    assert eng.active == other and eng.items[early].on
+    eng.warmup(9500)  # main voice finished: the scroll moves on
+    assert eng.active == early
+
+
 def test_blur_levels():
     # arriba: min(5, 2 + activa - i); abajo: min(5, 1 + i - activa)
     assert [blur_level(i, 5) for i in range(0, 10)] == [5, 5, 5, 4, 3, 0, 2, 3, 4, 5]

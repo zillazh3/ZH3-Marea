@@ -280,7 +280,8 @@
         "tooShort": "not enough room left in this clip",
         "top": "Strongest: {signals}",
         "trigger": "starts a moment here"
-      }
+      },
+      "markHint": "Right-click a verse to force or mute its moment."
     },
     "noMoments": "I didn't find any clear moments in this song. You can add one manually with “+ Moment”.",
     "noVideo": "No video loaded. The video's audio is always left out.",
@@ -293,7 +294,7 @@
     "removeTip": "Deletes the selected moment",
     "replaceVideo": "Replace video…",
     "saturation": "Saturation",
-    "scrim": "Scrim",
+    "scrim": "Reading scrim",
     "song": "Song",
     "suggest": "Suggest",
     "suggestTip": "Suggests moments using interludes, pauses, accents and energy changes",
@@ -354,7 +355,7 @@
     "chooseCover": "Choose cover art",
     "defaultProjectName": "project",
     "empty": {
-      "message": "Open a .ttml or the demo song from Home, or search for a Spotify song; this is where you pick the lines and the style.",
+      "message": "Find a song or open a project; this is where you pick the lines and the style.",
       "title": "Pick a song to edit"
     },
     "encoderFallback": "{backend} can't encode {codec} here: {usedBackend} with {usedCodec} was used instead.",
@@ -380,13 +381,12 @@
     "saved": "Project saved: {name}",
     "stop": "Stop and rewind",
     "tabs": {
-      "audio": "Audio",
       "background": "Background",
-      "cinematic": "Cinematic",
-      "hooks": "Anzuelo",
       "style": "Style",
-      "watermark": "Watermark",
-      "atmosphere": "Atmosphere"
+      "atmosphere": "Atmosphere",
+      "moments": "Moments",
+      "song": "Song",
+      "output": "Output"
     },
     "thisMachine": "This PC",
     "title": "Editor",
@@ -405,7 +405,28 @@
       "text": "Text"
     },
     "chroma_loop_hint": "Perfect loop uses Standard lyrics mode. Turn it off to use the chosen lyrics mode.",
-    "chroma_fixed_aspect_hint": "Chroma Kinetic uses {aspect}. Change the Chroma aspect ratio in Settings to follow the export format."
+    "chroma_fixed_aspect_hint": "Chroma Kinetic uses {aspect}. Change the Chroma aspect ratio in Settings to follow the export format.",
+    "section": {
+      "font": "Typography",
+      "motion": "Motion",
+      "details": "Details",
+      "accessibility": "Accessibility",
+      "experimental": "Experimental",
+      "bgVideo": "Background video",
+      "framing": "Framing",
+      "treatment": "Treatment",
+      "cinematic": "Cinematic video",
+      "selectedMoment": "Selected video moment",
+      "momentTreatment": "Video treatment",
+      "effects": "Effects",
+      "view": "View",
+      "colors": "Colors",
+      "info": "Information",
+      "audio": "Audio",
+      "watermark": "Watermark",
+      "hooks": "Anzuelo",
+      "paper": "Paper and ink"
+    }
   },
   "errors": {
     "album": {
@@ -931,8 +952,8 @@
   },
   "nav": {
     "album": "Album",
-    "commandButton": "Search…    Ctrl K",
-    "commandTooltip": "Search or jump to… (Ctrl+K)",
+    "commandButton": "Go to…    Ctrl K",
+    "commandTooltip": "Go to… (Ctrl+K)",
     "connectSpotify": "Connect Spotify",
     "editor": "Editor",
     "exports": "Exports",
@@ -943,10 +964,13 @@
     "playerNext": "Next",
     "playerPlayPause": "Play / pause",
     "playerPrev": "Previous",
-    "search": "Search",
+    "search": "Find a song",
     "settings": "Settings",
     "toggleMenu": "Toggle menu (Ctrl+B)",
-    "ttmlStudio": "TTML Studio"
+    "ttmlStudio": "TTML Studio",
+    "groupCreate": "Create",
+    "groupYours": "Your clips",
+    "spotifyConnected": "Spotify connected"
   },
   "oleaje": {
     "experimental": "Experimental: kinetic typography studio. Changes you save here are used by the editor and by exports.",
@@ -1247,7 +1271,9 @@
     "theme": {
       "dark": "Dark",
       "label": "Theme",
-      "light": "Light"
+      "light": "Light",
+      "mica": "Mica transparency",
+      "micaNote": "The Windows 11 see-through background. Turning it off makes the preview use less CPU. Applies the next time you open the app."
     },
     "chroma_hint": "Chroma Kinetic turns the lyrics into a colorful animated composition. Its settings apply to preview and export.",
     "chroma_animation": "Animation intensity",
@@ -1260,8 +1286,8 @@
     }
   },
   "style": {
-    "bloom": "Bloom",
-    "blur": "Blur",
+    "bloom": "Glow",
+    "blur": "Lyric blur",
     "bounce": "Bounce",
     "credit": "Lyrics credit at the end",
     "creditTip": "“Written by…” and “Provided by…” after the last line, like in Spicetify",
@@ -1477,7 +1503,7 @@
     "backToLyrics": "Lyrics and sources",
     "empty": {
       "title": "Open a song first",
-      "body": "The TTML Studio works on the song open in the Editor. Open a song or a lyrics file from Home, then come back."
+      "body": "The TTML Studio works on the song open in the Editor. Find one or open a project."
     },
     "sources": {
       "title": "Sources",

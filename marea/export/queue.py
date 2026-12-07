@@ -65,6 +65,12 @@ class QueueItem:
         return self.state in (DONE, FAILED, CANCELLED)
 
 
+def _drop_samples(item: QueueItem):
+    """A finished item stays listed until cleared and is never retried: do not keep the whole song alive with it."""
+    if item.audio:
+        item.audio.samples = None
+
+
 class ExportQueue(QObject):
     changed = Signal()  # cambió la lista o el estado de algún trabajo
     item_changed = Signal(object)  # progreso/etapa de un trabajo
@@ -99,6 +105,7 @@ class ExportQueue(QObject):
     def cancel(self, item: QueueItem):
         if item.state == QUEUED:
             item.state, item.stage = CANCELLED, t("export.stage.cancelled")
+            _drop_samples(item)
             self.changed.emit()
         elif item.state == AUDIO:
             item.cancel_event.set()  # el hilo de grabación pausa Spotify y termina
@@ -261,6 +268,7 @@ class ExportQueue(QObject):
         if item.wav:
             item.wav.unlink(missing_ok=True)
             item.wav = None
+        _drop_samples(item)
         self._active = None
         self.changed.emit()
         if state == FAILED:

@@ -12,7 +12,7 @@ from marea.engine.engine import Params
 from marea.render.scene import Style
 from marea.ui import lang, theme
 from marea.ui.preview import PreviewWidget
-from marea.ui.widgets import ClickSeekSlider, fmt_ms
+from marea.ui.widgets import ClickSeekSlider, CoalescedAction, fmt_ms
 
 SCRUB_MAX = 10000
 
@@ -43,7 +43,9 @@ class AlbumPreviewDialog(QDialog):
         self.btn_play.clicked.connect(lambda: self.preview.set_playing(not self.preview.playing))
         self.scrub = ClickSeekSlider(Qt.Horizontal)
         self.scrub.setRange(0, SCRUB_MAX)
-        self.scrub.sliderMoved.connect(lambda v: self.preview.seek(v / SCRUB_MAX * self.preview.duration))
+        self._scrub_action = CoalescedAction(16, self._flush_scrub, self)
+        self.scrub.valueChanged.connect(self._on_scrub)
+        self.scrub.sliderReleased.connect(self._scrub_action.flush)
         self.time = QLabel(f"{fmt_ms(0)} / {fmt_ms(hi - lo)}")
         self.time.setObjectName("Caption")
         for w in (self.btn_play, self.scrub, self.time):
@@ -55,6 +57,15 @@ class AlbumPreviewDialog(QDialog):
 
     def _icon(self):
         self.btn_play.setIcon(theme.icon("pause" if self.preview.playing else "play", theme.current.text, 18))
+
+    def _on_scrub(self, v: int):
+        if not self.scrub.isSliderDown():  # keyboard and page steps: a full seek at once
+            self.preview.seek(v / SCRUB_MAX * self.preview.duration)
+        elif not self._scrub_action.is_active():
+            self._scrub_action.schedule()
+
+    def _flush_scrub(self):  # like the Editor: short pre-roll while dragging, the full one on release
+        self.preview.seek(self.scrub.value() / SCRUB_MAX * self.preview.duration, fast=self.scrub.isSliderDown())
 
     def _on_position(self, ms: float, total: float):
         self.time.setText(f"{fmt_ms(ms)} / {fmt_ms(total)}")

@@ -14,7 +14,7 @@ from marea.wordfx.bleed import handoff_overlap_s, line_bleed_donors
 from marea.wordfx.composer import blend_categories, compose, compose_ambient
 from marea.wordfx.fxtypes import RGB, FxWord, KineticWord
 from marea.wordfx.lexicon import normalize
-from marea.wordfx.matcher import Match, _match_line, _phrase_buckets, match_lyrics, phrase_table, word_groups
+from marea.wordfx.matcher import Match, _cached_phrases, _match_line, match_lyrics, word_groups
 from marea.wordfx.momentum import MomentumCurve, build_momentum
 from marea.wordfx.profile import _global_vector, vector_at
 
@@ -97,8 +97,7 @@ def build_plan(lyrics: Lyrics, lib: library.Library | None = None, intensity: fl
     song_overrides = songs.load(track) if overrides is None else overrides
     matches, vec_over, mult = songs.apply(raw_matches, lyrics, lib, song_overrides)
     has_bg = any(line.bg for line in lyrics.lines)
-    ptable = phrase_table(lib, rls) if has_bg else None
-    pbuckets = _phrase_buckets(ptable) if ptable is not None else None
+    ptable, pbuckets = _cached_phrases(lib, rls) if has_bg else (None, None)
     main_groups_by_line = [word_groups(l.syllables) for l in lyrics.lines]
     bg_groups_by_line: list[list[list]] = [[word_groups(bg.syllables) for bg in line.bg] for line in lyrics.lines]
     by_line: dict[int, list[Match]] = {}

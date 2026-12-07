@@ -114,3 +114,58 @@ Measured on the same machine (Ryzen 7 5700, RTX 5060) with the real window (1400
 | GL texture (`GpuContext.texture_of` + `QOpenGLTextureBlitter`) | 3.9-4.2 ms | 0.41-0.43 ms | 4.3-4.5 ms |
 
 About 0.9 ms (17-20 %) less UI-thread time per frame: the 2.4 ms readback is replaced by a `glFinish`-style sync of the shared texture, and the scaling happens on the GPU. The render itself (about 4 ms, Python-side drawing) is unchanged, so this is a smaller win than the readback alone suggested. Measured with `tools/bench_preview.py` (timing around `PreviewWidget._render` and the paint functions), not with the F3 overlay.
+
+## Second pass: every lyric style (feat/kinetic-oleaje)
+
+Same machine. New bench flags: `bench_render.py --style standard|chroma|pliegue` (chroma has atmosphere, aurora, VHS and a glitch span on; `--dump` with `--encoder none` saves lossless frames) and `bench_preview.py --mica --style ...`.
+
+### Baseline, export 1080x1920 NVENC, word FX, 10 s
+
+| Case | fps | draw / read ms | Python CPU s/s |
+|---|---|---|---|
+| standard | 59.2 | 10.5 / 4.8 | 1.00 |
+| chroma | 76.2 | 7.3 / 3.7 | 0.76 |
+| pliegue | 61.7 | 8.5 / 5.7 | 1.05 |
+| standard + cinematic video | 21.2 | 17.7 / 5.8 | 2.44 |
+
+### Baseline, playing preview (UI thread ms per frame)
+
+| Style | Mica off (GL texture) | Mica on (CPU copy, the shipped default) |
+|---|---|---|
+| standard | 5.0 | 6.2 |
+| chroma | 4.1 | 5.9 |
+| pliegue | 10.8 | 11.7 |
+
+The earlier "preview from the GL texture" numbers were taken with `mica=False`; with Mica on (default on Windows 11) the preview copies every frame through the CPU. Settings now has a **Mica transparency** switch (default on, applies on restart).
+
+### Ledger
+
+| Idea | Result (540x960 render only) | Verdict | Why |
+|---|---|---|---|
+| Pliegue: one Oleaje sample per group per frame instead of per word | 72.9 -> 84.1 fps (kinetic `falling-apart`) | kept | pixel-identical |
+| Aurora strip on a GPU surface instead of CPU raster + upload | 129 -> 143 fps (chroma), draw 3.9 -> 3.1 ms | kept | PSNR 55-58 dB, max diff 4 |
+| Aurora strip drawn back at the height it was rasterised for (`top` was overwritten inside the loop) | visual fix | kept | the aurora moves up to where it was designed |
+| Loop preview honours Eco | halves loop preview renders in Eco | kept | |
+| Bounded `saveLayer` for fractured WordFX letters | 0.59 -> 0.39 ms per 12-letter word | not done | only while the effect runs; not worth a visual-parity risk |
+| Int packing instead of `skia.ColorSetARGB` in atmosphere | 595 -> 270 ns, about 0.05 ms per frame | not done | inside noise |
+| Skip the line engine in Chroma / Pliegue | up to about 0.3 ms per frame | not done | engine clock is shared when switching modes |
+
+Pliegue's remaining cost is the paper itself: about 100 `drawPath` calls per frame on the folding panels. Making it cheaper means caching panels as textures, which changes how ink and folds are composited.
+
+### Export and Lab ledger (second pass, 1080x1920 NVENC, word FX, 10 s)
+
+Baseline of this session: standard 72.5 fps, standard + cinematic video 25.0 fps.
+
+| Idea | Result | Verdict | Why |
+|---|---|---|---|
+| Video decode reads each frame into its own buffer instead of `communicate()` + slicing | cinematic 25.0 -> 30.1 fps, Python 2.11 -> 1.62 CPU s/s | kept | frames byte-identical; also lighter in preview |
+| Export prefetches the next chunk on a worker | 30.1 -> 30.5 fps | reverted | a chunk takes 0.4 s alone but 1.35 s while rendering, so the wait stays about the same, at +200 MB RAM |
+| Larger pipe, `-avioflags direct`, shorter GIL switch interval, local TCP socket (one `recv` per chunk) | 30.3-31.5 fps | not done | no real change: the cost is moving 8 MB per frame between processes while rendering |
+| UCRT `fread` of a whole chunk | 12.5 fps | reverted | far slower |
+| `readPixels` instead of `toarray` for RGBA readback | 2.12 -> 2.00 ms | not done | inside noise |
+| Album chunks: writer thread with a queue of 3 | 108 -> 116 fps (3 x 10 s, 1 or 2 workers) | kept | |
+| Album default workers | 2 workers = 1 worker on this machine | unchanged | short bench only |
+| Lab: vectorised pitch peak picking | 1.20 -> 0.90 s per 4 min stem | kept | bit-identical |
+
+**Not done (user's call, 2026-12-07), the big export win:** with video frames served for free the cinematic export reaches 47.8 fps. A yuv420p chunk transfers in about 0.25 s while rendering (RGBA: 1.35 s), so decoding yuv420p ahead and converting in SkSL should get close to that. It adds a colour path, so it needs the PSNR >= 48 dB parity gate; `contain` fit and CPU rendering would stay on RGBA.
+

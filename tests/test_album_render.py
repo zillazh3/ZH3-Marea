@@ -100,6 +100,22 @@ def test_cancelling_a_chunk_leaves_no_file_behind(tmp_path):
 
 
 # ---- the whole render ----
+def test_an_encoder_failure_in_the_writer_thread_fails_the_chunk_and_leaves_no_file(tmp_path, monkeypatch):
+    job, _ = make_job(tmp_path)
+    folder = tmp_path / "work"
+    folder.mkdir()
+
+    def broken(self, frame):
+        raise RuntimeError("encoder died")
+
+    monkeypatch.setattr(R.FfmpegWriter, "write", broken)
+    project = album_from_dict(job.album)
+    project.timing = AlbumTiming(RATE, tuple(round(2.2 * RATE) for _ in project.tracks))
+    with pytest.raises(RuntimeError, match="encoder died"):
+        R.encode_chunk(project, job, 0, folder, make_context(False))
+    assert not list(folder.glob("chunk_*"))
+
+
 def test_serial_parallel_and_resumed_renders_give_the_same_frames_and_the_audio_is_the_albums_own(tmp_path):
     job, pcms = make_job(tmp_path)
     serial = R.render_album(job)

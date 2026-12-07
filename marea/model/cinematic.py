@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import copy
 import math
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Callable
 
 from marea.audio import analysis as _audio_analysis_mod
@@ -165,7 +165,8 @@ class CinematicConfig:
     intervals: list[CinematicInterval] = field(default_factory=list)
     opening_trim_ms: float = 0.0
     auto_opening_trim: bool = True
-    moments: MomentSettings = field(default_factory=default_moments)  # lyric-driven emotional moments (see marea.model.moments)
+    # lyric-driven emotional moments (see marea.model.moments); independent of `enabled`, so opt-in: nothing changes on its own
+    moments: MomentSettings = field(default_factory=lambda: replace(default_moments(), enabled=False))
     whole_video: bool = False  # the primary video plays behind the whole clip (from the opening trim to `video_end_ms`) instead of the memory intervals
     video_end_ms: float = 0.0  # where the whole video is cut (credits); 0 = until its usable end
 
@@ -339,6 +340,7 @@ def to_dict(config: CinematicConfig) -> dict:
         "whole_video": bool(config.whole_video),
         "video_end_ms": round(max(0.0, float(config.video_end_ms)), 1),
         "moments": config.moments.to_dict(),
+        "moments_standalone": True,  # saved after the moments stopped needing the cinematic mode
         "default_treatment": asdict(config.default_treatment.clamped()),
         "resources": {k: asdict(r) for k, r in config.resources.items()},
         "intervals": [
@@ -402,6 +404,10 @@ def from_dict(raw: dict | None) -> CinematicConfig:
         iv.fade_in_ms = max(0.0, float(iv.fade_in_ms))
         iv.fade_out_ms = max(0.0, float(iv.fade_out_ms))
         intervals.append(iv)
+    # a project saved before the moments existed opens with them off: its re-export must look as it did
+    moments = MomentSettings.from_dict(d["moments"]) if "moments" in d else MomentSettings(enabled=False)
+    if not d.get("moments_standalone") and not d.get("enabled"):
+        moments.enabled = False  # saved while they only rendered in cinematic mode: they stay invisible
     cfg = CinematicConfig(
         version=VERSION,
         enabled=bool(d.get("enabled", False)),
@@ -413,8 +419,7 @@ def from_dict(raw: dict | None) -> CinematicConfig:
         auto_opening_trim=bool(d.get("auto_opening_trim", True)),
         whole_video=bool(d.get("whole_video", False)),
         video_end_ms=max(0.0, round(float(d.get("video_end_ms", 0.0) or 0.0), 1)),
-        # a project saved before the moments existed opens with them off: its re-export must look as it did (new projects default to on)
-        moments=MomentSettings.from_dict(d["moments"]) if "moments" in d else MomentSettings(enabled=False),
+        moments=moments,
     )
     if cfg.primary_video_id not in cfg.resources and cfg.resources:
         cfg.primary_video_id = next(iter(cfg.resources))

@@ -1,4 +1,5 @@
 """Guards for the editor freezes: preview video decoding, loop seeks and scrubbing must stay cheap."""
+import io
 import subprocess
 import threading
 from collections import Counter
@@ -22,7 +23,7 @@ def fake_decoder(monkeypatch, async_decode):
     def run(self, t0_s, count):
         k0 = round(t0_s * self.fps_num / self.fps_den)
         calls.append((k0 // cin.CHUNK_FRAMES, threading.current_thread() is threading.main_thread()))
-        return b"".join(bytes([(k0 + i) % 256]) * (W * H * 4) for i in range(count))
+        return [bytes([(k0 + i) % 256]) * (W * H * 4) for i in range(count)]
 
     monkeypatch.setattr(cin.VideoDecoder, "_run_ffmpeg_raw", run)
     res = VideoResource(id="v", path="unused.mp4", duration_ms=10_000, fps_num=30, fps_den=1)
@@ -66,13 +67,12 @@ def test_preview_ffmpeg_is_thread_capped_and_low_priority_but_export_is_not(monk
     seen = []
 
     class FakeProc:
-        returncode = 0
-
         def __init__(self, cmd, **kw):
             seen.append((cmd, kw.get("creationflags", 0)))
+            self.stdout = io.BytesIO()
 
-        def communicate(self, timeout=None):
-            return b"", b""
+        def wait(self, timeout=None):
+            return 0
 
     monkeypatch.setattr(cin, "find_ffmpeg", lambda: "ffmpeg")
     monkeypatch.setattr(cin.subprocess, "Popen", FakeProc)
@@ -135,3 +135,57 @@ def test_scrub_drag_uses_short_warmup_and_release_settles_fully(win, monkeypatch
     e.scrub.setSliderDown(False)
     e._on_scrub_released()
     assert prerolls[0] == SCRUB_PREROLL_MS and prerolls[-1] == 3000
+
+
+def test_audio_offset_drag_defers_the_renders_until_release_or_save(win, monkeypatch):
+    e = win.editor
+    e.cmb_source.setCurrentIndex(1)
+    e.project.audio_samples = np.zeros((48000, 2), np.float32)
+    syncs = []
+    monkeypatch.setattr(e, "_wordfx_sync", lambda *a, **k: syncs.append(e.project.audio_offset_ms))
+    e.sl_offset.setSliderDown(True)
+    e.sl_offset.setValue(100)
+    e.sl_offset.setValue(200)
+    assert not syncs and e.project.audio_offset_ms == 200 and e.wave._offset == 200  # offset and waveform stay live
+    e.editor_state()  # save and export flush what is pending
+    assert syncs == [200]
+    e.sl_offset.setValue(300)
+    e.sl_offset.setSliderDown(False)
+    assert syncs == [200, 300]
+    e.sl_offset.setValue(400)  # keyboard / typed value: applied at once
+    assert syncs == [200, 300, 400]
+
+
+def test_playhead_moves_reuse_the_static_layer(qapp):
+    from marea.ui.editor.span_timeline import SpanTimeline
+    from marea.ui.waveform import WaveformWidget
+
+    wave, spans = WaveformWidget(), SpanTimeline()
+    wave.set_data(np.zeros((48000, 2), np.float32), (0.0, 1000.0), 0.0, [], (0.0, 1000.0))
+    spans.set_duration(10)
+    for widget, head in ((wave, 500.0), (spans, 5.0)):
+        widget.resize(300, 90)
+        widget.grab()
+        layer = widget._static
+        widget.set_playhead(head)
+        widget.grab()
+        assert widget._static is layer
+
+
+def test_album_preview_scrub_is_fast_while_dragging_and_full_afterwards(qapp, monkeypatch):
+    from types import SimpleNamespace
+
+    from marea.ui.album.preview_window import AlbumPreviewDialog
+    from marea.ui.preview import PreviewWidget
+
+    monkeypatch.setattr(PreviewWidget, "set_project", lambda self, *a, **k: None)
+    fasts = []
+    monkeypatch.setattr(PreviewWidget, "seek", lambda self, ms, fast=False: fasts.append(fast))
+    dialog = AlbumPreviewDialog(SimpleNamespace(tracks=[]), (0.0, 1000.0), None, "t", (640, 360), prefer_gpu=False)
+    dialog.scrub.setSliderDown(True)
+    dialog.scrub.setValue(5000)
+    dialog._scrub_action.flush()
+    dialog.scrub.setSliderDown(False)
+    dialog.scrub.setValue(6000)  # keyboard
+    assert fasts == [True, False, False]
+    dialog.done(0)

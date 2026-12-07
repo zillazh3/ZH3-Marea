@@ -82,6 +82,8 @@ class LyricSheet(QTreeWidget):
         self.setColumnWidth(FLAG, 22)
         self.setItemDelegateForColumn(TEXT, _TextDelegate(self))
         self._items: dict[str, QTreeWidgetItem] = {}
+        self._shape: list | None = None  # (id, parent id) of the built tree; the same shape is updated in place
+        self._drawn: dict[str, tuple] = {}  # what each row shows, to touch only the rows that changed
         self._playing = ""
         self._spans: list[tuple[int, int, str]] = []
         self.itemSelectionChanged.connect(self._selection)
@@ -90,34 +92,55 @@ class LyricSheet(QTreeWidget):
         self.customContextMenuRequested.connect(self._context)
         lang.bind(self, "studio.sheet.aria", "setAccessibleName")
 
-    def fill(self, session):
-        """Rebuild from the session, keeping the scroll position."""
-        scroll = self.verticalScrollBar().value()
-        self.blockSignals(True)
-        self.clear()
-        self._items, self._playing = {}, ""
+    def fill(self, session, issues: dict | None = None):
+        """Show the session: in place while the tree keeps its shape, else rebuilt keeping the scroll position."""
+        rows, labels = [], {}
         if session is not None:
             lines = sorted(session.alignment.lines, key=lambda l: (l.start, l.end, l.id))
-            issues, labels = session.review_issues(), verse_labels(lines)
+            issues, labels = session.review_issues() if issues is None else issues, verse_labels(lines)
             self._spans = [(l.start, l.end, l.id) for l in lines if not l.bg]
+            seen = set()
             for line in sorted(lines, key=lambda l: l.bg):  # every main row exists before its backing rows
-                parent = self._items.get(line.ref.get("parent", "")) if line.bg else None
-                item = QTreeWidgetItem()
-                self._fill_item(item, line, labels.get(line.id, ""), issues.get(line.id))
-                if parent is not None:
-                    parent.addChild(item)
-                else:  # keep time order among the top-level rows
-                    at = next((i for i in range(self.topLevelItemCount())
-                               if self.topLevelItem(i).data(TIME, Qt.UserRole) > line.start), self.topLevelItemCount())
-                    self.insertTopLevelItem(at, item)
-                self._items[line.id] = item
-        self.expandAll()
+                parent = line.ref.get("parent", "") if line.bg else ""
+                rows.append((line, parent if parent in seen else ""))
+                seen.add(line.id)
+        shape = [(l.id, parent) for l, parent in sorted(rows, key=lambda r: r[0].start)]  # this order fixes the whole tree
+        scroll = self.verticalScrollBar().value()
+        self.blockSignals(True)
+        # an open cell editor still gets the rebuild, which discards it
+        rebuild = shape != self._shape or self.state() == QAbstractItemView.EditingState
+        if rebuild:
+            self.clear()
+            self._items, self._drawn, self._shape = {}, {}, shape
+        else:  # leave no current row and no playing mark, like a rebuild: sync() and set_playing() put them back
+            self.setCurrentItem(None)
+            self.clearSelection()
+            self._mark(self._playing, QBrush())
+        self._playing = ""
+        for line, parent in rows:
+            item = QTreeWidgetItem() if rebuild else self._items[line.id]
+            self._fill_item(item, line, labels.get(line.id, ""), issues.get(line.id))
+            if not rebuild:
+                continue
+            if parent:
+                self._items[parent].addChild(item)
+            else:  # keep time order among the top-level rows
+                at = next((i for i in range(self.topLevelItemCount())
+                           if self.topLevelItem(i).data(TIME, Qt.UserRole) > line.start), self.topLevelItemCount())
+                self.insertTopLevelItem(at, item)
+            self._items[line.id] = item
+        if rebuild:
+            self.expandAll()
         self.blockSignals(False)
         self.verticalScrollBar().setValue(scroll)
 
     def _fill_item(self, item, line, label: str, issues):
         t, tag = theme.current, line_tag(line)
-        level = severity(issues)
+        level, why = severity(issues), reasons(issues)
+        drawn = (label, tag, line.text, line.start, level, why, lang.t(f"studio.tag.{tag}"), t)
+        if self._drawn.get(line.id) == drawn:
+            return
+        self._drawn[line.id] = drawn
         item.setFlags(item.flags() | Qt.ItemIsEditable)
         item.setData(NUM, ID, line.id)
         item.setData(TIME, Qt.UserRole, line.start)
@@ -127,11 +150,9 @@ class LyricSheet(QTreeWidget):
         item.setText(TIME, fmt_clock(line.start))
         item.setForeground(TIME, QBrush(theme.qc(t.text_muted)))
         item.setForeground(NUM, QBrush(theme.qc(t.text_muted)))
-        why = reasons(issues)
         item.setData(TEXT, WHY, why)
         item.setData(TEXT, LEVEL, level)
-        if level:
-            item.setIcon(FLAG, theme.icon(f"studio-{level}", severity_color(level), 16))
+        item.setData(FLAG, Qt.DecorationRole, theme.icon(f"studio-{level}", severity_color(level), 16) if level else None)
         spoken = " ".join(filter(None, (label, lang.t(f"studio.tag.{tag}"), line.text, fmt_clock(line.start), why)))
         item.setData(TEXT, Qt.AccessibleTextRole, spoken)
         for column in range(4):
@@ -170,14 +191,17 @@ class LyricSheet(QTreeWidget):
         veil = theme.qc(theme.current.accent)
         veil.setAlpha(48)
         self.blockSignals(True)
-        for key, brush in ((self._playing, QBrush()), (uid, QBrush(veil))):
-            if key in self._items:
-                for column in range(4):
-                    self._items[key].setBackground(column, brush)
+        self._mark(self._playing, QBrush())
+        self._mark(uid, QBrush(veil))
         self.blockSignals(False)
         self._playing = uid
         if uid in self._items:
             self.scrollToItem(self._items[uid])
+
+    def _mark(self, uid: str, brush: QBrush):
+        if uid in self._items:
+            for column in range(4):
+                self._items[uid].setBackground(column, brush)
 
     def edit_text(self, uid: str):
         item = self._items.get(uid)
@@ -195,6 +219,7 @@ class LyricSheet(QTreeWidget):
     def _changed(self, item, column):
         if column == TEXT:
             uid, text = item.data(NUM, ID), item.text(TEXT)
+            self._drawn.pop(uid, None)  # the cell now holds typed text: the next fill rewrites it even if the session refused it
             QTimer.singleShot(0, lambda: self.text_edited.emit(uid, text))  # the rebuild must not delete the row mid-commit
 
     def _double_clicked(self, item, column):

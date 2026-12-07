@@ -3,15 +3,15 @@ import os
 from pathlib import Path
 
 from PySide6.QtGui import QColor, QIcon, QPixmap
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QLabel, QVBoxLayout, QWidget
 
 from marea.async_util import run_async
 from marea.export.ffmpeg import ALPHA_TARGETS
 from marea.model.background import FITS, LOOPS, BackgroundConfig
 from marea.ui import lang, theme
 from marea.ui.editor._pkg import pkg_attr
-from marea.ui.editor.style_tab import form_row
-from marea.ui.widgets import CoalescedAction, SliderRow, blocked_signals, make_button
+from marea.ui.editor.style_tab import form_row, section
+from marea.ui.widgets import CoalescedAction, SliderRow, ToggleSwitch, blocked_signals, make_button
 
 # value -> i18n key (resolved where shown)
 SOURCE_LABELS = {"cover": "background.source.cover", "video": "background.source.video", "transparent": "background.source.transparent"}
@@ -64,6 +64,7 @@ class BackgroundController:
         lang.bind(self.lb_video, "background.noVideo")
         self.lb_video.setObjectName("Caption")
         self.lb_video.setWordWrap(True)
+        vf.addRow(section("editor.section.bgVideo"))
         form_row(vf, "background.video", ed.btn_bgvideo)
         vf.addRow(self.lb_video)
         self.sp_in = _spin("background.trimInTip")
@@ -95,6 +96,8 @@ class BackgroundController:
         for key, label in (("zoom", "background.zoom"), ("pan_x", "background.panX"), ("pan_y", "background.panY"),
                            ("dim", "background.dim"), ("blur", "background.blur"), ("saturation", "background.saturation"),
                            ("scrim", "background.scrim"), ("cover_tint", "background.coverTint")):
+            if key in ("zoom", "dim"):
+                vf.addRow(section("editor.section.framing" if key == "zoom" else "editor.section.treatment"))
             form_row(vf, label, self.sl[key])
         form.addRow(self.video)
 
@@ -108,19 +111,16 @@ class BackgroundController:
             row.valueChanged.connect(lambda _v: self._action.schedule())
             row.sliderReleased.connect(self._action.flush)
         self._show_rows("cover")
-        self._build_chroma(form)
 
     # ---------------- colores del modo Chroma (solo visibles en ese modo) ----------------
-    def _build_chroma(self, form: QFormLayout):
+    def build_chroma(self) -> QWidget:
+        """The color box; the editor places it in the Atmosphere tab."""
         ed = self.ed
         self.chroma = QWidget()
         box = QVBoxLayout(self.chroma)
-        box.setContentsMargins(0, theme.SPACE[3], 0, 0)
+        box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(theme.SPACE[2])
-        title = QLabel()
-        lang.bind(title, "exportBar.chromaColors.title")
-        title.setObjectName("Caption")
-        box.addWidget(title)
+        box.addWidget(section("editor.section.colors", first=True))
         self.chroma_buttons = {}
         for role in ("background", "lyrics", "accent"):
             btn = make_button("", "Ghost", lambda _=False, r=role: ed._export_bar._pick_chroma_color(r))
@@ -133,13 +133,13 @@ class BackgroundController:
             btn = make_button("", "Ghost", lambda _=False, f=slot: f())
             lang.bind(btn, key)
             box.addWidget(btn)
-        self.chroma_invert = QCheckBox()
+        self.chroma_invert = ToggleSwitch()
         lang.bind(self.chroma_invert, "exportBar.chromaColors.invert")
         self.chroma_invert.toggled.connect(ed.set_chroma_inversion)
         box.addWidget(self.chroma_invert)
-        form.addRow(self.chroma)
         lang.bind_fn(self.chroma, "colors", self.sync_chroma)
         self.sync_chroma()
+        return self.chroma
 
     def sync_chroma(self):
         """Show the colour controls only in Chroma mode and mirror the editor's current colours."""

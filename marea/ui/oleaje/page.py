@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QMessageBox, QSlider, QTabWidget, QVBoxLayout, QWidget)
 
 from marea.demo_cover import demo_cover
@@ -21,7 +21,7 @@ from marea.render.scene import Style
 from marea.ui import lang, theme
 from marea.ui.oleaje.assign import AssignTab
 from marea.ui.preview import PreviewWidget
-from marea.ui.widgets import SliderRow, blocked_signals, make_button, scrollable
+from marea.ui.widgets import CoalescedAction, SliderRow, ToggleSwitch, blocked_signals, make_button, scrollable
 from marea.wordfx import library, rules as rules_mod
 from marea.wordfx.kinetic_bridge import KinStudio
 from marea.wordfx.songs import SongError
@@ -146,7 +146,7 @@ class OleajePage(QWidget):
         self.txt_free = QLineEdit("")
         lang.bind(self.txt_free, "oleaje.freePlaceholder", "setPlaceholderText")
         self.txt_free.setMaxLength(120)
-        self.cb_anchors, self.cb_reduce, self.cb_loop = QCheckBox(), QCheckBox(), QCheckBox()
+        self.cb_anchors, self.cb_reduce, self.cb_loop = ToggleSwitch(), ToggleSwitch(), ToggleSwitch()
         lang.bind(self.cb_loop, "oleaje.loop")
         lang.bind(self.cb_anchors, "oleaje.anchors")
         lang.bind(self.cb_reduce, "oleaje.reducedMotion")
@@ -169,7 +169,9 @@ class OleajePage(QWidget):
         self.cb_anchors.toggled.connect(lambda _: self._flags())
         self.cb_reduce.toggled.connect(self._set_reduce)
         self.cb_loop.toggled.connect(self._set_loop)
-        self.scrub.valueChanged.connect(lambda v: self.preview.seek(v / STEPS * self.preview.duration))
+        self._scrub_action = CoalescedAction(16, self._flush_scrub, self)
+        self.scrub.valueChanged.connect(self._on_scrub)
+        self.scrub.sliderReleased.connect(self._scrub_action.flush)
 
         lay = QVBoxLayout()
         src = QHBoxLayout()
@@ -276,9 +278,19 @@ class OleajePage(QWidget):
         self.settings.setValue("oleaje/reduce_motion", on)
         self.load_source()
 
+    def _on_scrub(self, v: int):
+        if not self.scrub.isSliderDown():  # keyboard and page steps: a full seek at once
+            self.preview.seek(v / STEPS * self.preview.duration)
+        elif not self._scrub_action.is_active():
+            self._scrub_action.schedule()
+
+    def _flush_scrub(self):  # like the Editor: short pre-roll while dragging, the full one on release
+        self.preview.seek(self.scrub.value() / STEPS * self.preview.duration, fast=self.scrub.isSliderDown())
+
     def _on_position(self, ms: float, dur: float):
-        with blocked_signals(self.scrub):
-            self.scrub.setValue(round(ms / max(1.0, dur) * STEPS))
+        if not self.scrub.isSliderDown():  # playback must not move the handle the user holds before the seek runs
+            with blocked_signals(self.scrub):
+                self.scrub.setValue(round(ms / max(1.0, dur) * STEPS))
         self.lbl_time.setText(f"{ms / 1000:.1f} / {dur / 1000:.1f} s")
 
     def _on_playing(self, on: bool):
@@ -328,7 +340,7 @@ class OleajePage(QWidget):
             label = QLabel()
             lang.bind(label, PARAM_KEYS[name])
             self.slider_form.addRow(label, row)
-        self.cb_trails, self.cb_blur = QCheckBox(), QCheckBox()
+        self.cb_trails, self.cb_blur = ToggleSwitch(), ToggleSwitch()
         lang.bind(self.cb_trails, "oleaje.trails")
         lang.bind(self.cb_blur, "oleaje.blur")
         self.cb_trails.toggled.connect(lambda on: self._edit(trails=on))

@@ -38,13 +38,13 @@ if __name__ == "__main__":
     win.resize(1280, 800)
     win.set_song("Marea de luz — Demo")
     win.sidebar.player.set_track("Marea de luz", "Demo · letra original", True)
-    win.sidebar.spotify.set_connected(True)
+    win.sidebar.player.set_connected(True)
     win.show()
     settle(app, win)
     shots = [("expandido", lambda: None), ("colapsado", lambda: win.sidebar.set_collapsed(False, animate=False) or win.sidebar.set_collapsed(True, animate=False)),
              ("buscar", lambda: (win.sidebar.set_collapsed(False, animate=False), win.sidebar.select(1), win.pages.setCurrentIndex(1))),
              ("editor", lambda: (win.load_demo(), QTest.qWait(600))),  # preview en CPU (offscreen no tiene OpenGL): más borrosa
-             ("claro_ajustes", lambda: (win.sidebar.select(5), win.pages.setCurrentIndex(5), theme.apply(app, "light")))]
+             ("claro_ajustes", lambda: (win.sidebar.select(8), win.pages.setCurrentIndex(8), theme.apply(app, "light")))]
     for name, action in shots:
         action()
         settle(app, win)

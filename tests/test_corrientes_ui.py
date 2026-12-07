@@ -183,6 +183,7 @@ def test_a_corriente_brings_its_moments_settings_but_never_the_songs_marks(win, 
     from marea.presets.schema import apply, capture
     e = win.editor
     e.project.cinematic.enabled = True
+    e.project.cinematic.moments.enabled = True
     e.project.cinematic.moments.marks = {int(e.project.lyrics.lines[3].start): "on"}
     e.project.cinematic.moments.frequency = "rare"
     pc = e._presets

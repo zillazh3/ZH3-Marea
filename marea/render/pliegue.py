@@ -295,6 +295,7 @@ class PliegueRenderer:
                           paper.tile_paint(self._sheet, scale, alpha=texture) if self._sheet is not None else None)
         self._layer = skia.Paint()
         self._states = {}
+        self._views = {}  # one Oleaje sample per group per frame: it already holds every word of the group
 
         self.chorus = chorus_lines(lyrics, options.chorus_lines)
         self.cards, self.backing = self._cards(lyrics)
@@ -698,7 +699,10 @@ class PliegueRenderer:
             pose = fx_paper.word_pose(word.behavior, u, amp, card.size)
         view = None
         if word.group is not None:
-            view = sample(word.group, t).get(word.index)
+            views = self._views.get(id(word.group))
+            if views is None:
+                views = self._views[id(word.group)] = sample(word.group, t)
+            view = views.get(word.index)
         # readable guarantee: an Oleaje motion calms shortly after the onset and is at rest right after the word
         kin_amp = amp * (1.0 - 0.75 * smoothstep(_unit((u - KIN_CALM_S) / 0.35))) * (1.0 - smoothstep(_unit((t - word.end) / 0.3)))
         found = self._states[word] = _State(u, pleat, stretch, amp, pose, view, kin_amp)
@@ -779,6 +783,7 @@ class PliegueRenderer:
     def draw(self, canvas, t_s):
         t = round(float(t_s), 9)
         self._states.clear()
+        self._views.clear()
         if self.options.transparent:
             canvas.clear(skia.ColorTRANSPARENT)
         else:

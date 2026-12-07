@@ -1,10 +1,12 @@
 import json
+import os
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QImage
 
 from marea import library
 from marea.project import demo_project, save_project
-from marea.ui.library import LibraryPage
+from marea.ui.library import TILE, LibraryPage, tile_icon
 
 
 def test_registry_add_dedupe_remove_and_missing_files(tmp_path):
@@ -47,6 +49,23 @@ def test_register_project_writes_metadata_and_thumb(tmp_path):
     assert entry["title"] == p.title and entry["verses"] == len(p.lyrics.lines) and entry["kind"] in ("syllable", "line")
     assert json.loads(idx.read_text(encoding="utf-8"))[0]["path"] == entry["path"]
     assert entry["thumb"] and (tmp_path / "thumbs").glob("proj-*.png")
+    thumb = QImage(entry["thumb"])
+    assert min(thumb.width(), thumb.height()) == library.THUMB_PX == TILE * 2
+
+
+def test_tile_icons_are_cached_until_the_file_changes(qapp, tmp_path):
+    f = tmp_path / "t.png"
+    img = QImage(600, 600, QImage.Format_RGB32)  # an old full-size thumbnail still loads
+    img.fill(Qt.red)
+    assert img.save(str(f))
+    first = tile_icon(str(f))
+    assert tile_icon(str(f)).cacheKey() == first.cacheKey()
+    img.fill(Qt.blue)
+    assert img.save(str(f))
+    os.utime(f, ns=(1, 1))
+    assert tile_icon(str(f)).pixmap(TILE).toImage().pixelColor(TILE // 2, TILE // 2) == Qt.blue
+    f.unlink()
+    assert not tile_icon(str(f)).isNull()  # placeholder
 
 
 def test_library_page_lists_filters_and_opens(qapp, tmp_path, monkeypatch):
@@ -58,6 +77,9 @@ def test_library_page_lists_filters_and_opens(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr("marea.ui.library.history.load", lambda: [{"path": str(out), "title": "Clip", "date": "2000-01-01T00:00:00"}])
     opened = []
     page = LibraryPage(opened.append)
+    page.reload_if_visible()
+    assert page.list.count() == 0  # hidden: cards are built when the page is shown
+    page.show()
     assert page.list.count() == 2 and page.stack.currentWidget() is page.list
     page.set_filter("project")
     assert page.list.count() == 1 and page.list.item(0).data(Qt.UserRole)[0] == "project"

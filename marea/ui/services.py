@@ -2,6 +2,7 @@
 import logging
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 
 import httpx
 import skia
@@ -29,6 +30,7 @@ WARN_AFTER_FAILS = 3  # a flaky answer from Spotify (fail, ok, fail...) is not w
 WARN_EVERY_S = 60  # and never more than one poll warning per minute, however the streak restarts
 POLL_MS = 5000  # una consulta de «ahora suena» cada 5 s: lejos de los límites de Spotify
 CONTROL_REFRESH_MS = 600  # tras play/pausa/siguiente: espera a que Spotify refleje el cambio antes de consultar
+COVER_CACHE = 64  # downloaded covers kept in memory
 
 
 @dataclass(frozen=True)
@@ -60,7 +62,7 @@ class Services(QObject):
         self.spotify = spotify
         if spotify is None:
             self._make_client()
-        self._covers: dict[str, bytes] = {}
+        self._covers = lru_cache(maxsize=COVER_CACHE)(self._download_cover)  # thread-safe; errors are not cached
         self._polling = self._failing = self._controlling = False
         self._fails, self._warned_at, self._clock = 0, -WARN_EVERY_S, time.monotonic
         self.playback: Playback | None = None  # lo último que reportó «ahora suena»
@@ -170,17 +172,17 @@ class Services(QObject):
 
     # ---- bloqueantes: llamar con run_async ----
     def cover_bytes(self, url: str) -> bytes:
-        if url not in self._covers:
-            if self.spotify is not None and hasattr(self.spotify, "cover") and ("scdn.co" in url or not url.startswith("http")):
-                self._covers[url] = self.spotify.cover(url)
-            else:
-                try:
-                    r = self._cover_http.get(url)
-                    r.raise_for_status()
-                    self._covers[url] = r.content
-                except httpx.HTTPError as e:
-                    raise ProviderError(lang.t("errors.spotify.coverDownload")) from e
-        return self._covers[url]
+        return self._covers(url)
+
+    def _download_cover(self, url: str) -> bytes:
+        if self.spotify is not None and hasattr(self.spotify, "cover") and ("scdn.co" in url or not url.startswith("http")):
+            return self.spotify.cover(url)
+        try:
+            r = self._cover_http.get(url)
+            r.raise_for_status()
+        except httpx.HTTPError as e:
+            raise ProviderError(lang.t("errors.spotify.coverDownload")) from e
+        return r.content
 
     def search_tracks(self, query: str, *, prefer_deezer: bool = False) -> tuple[list[Track], str]:
         """Search Spotify when connected, falling back to Deezer or resolving pasted music links."""

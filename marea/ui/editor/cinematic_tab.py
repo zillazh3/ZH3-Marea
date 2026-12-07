@@ -1,11 +1,11 @@
 """Cinematic background tab controller for the Editor."""
 import copy
+import traceback
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -33,8 +33,8 @@ from marea.model.cinematic import (
 from marea.render.cinematic import VideoError, probe_video
 from marea.ui import lang, theme
 from marea.ui.editor._pkg import pkg_attr
-from marea.ui.editor.style_tab import form_row
-from marea.ui.widgets import CoalescedAction, SliderRow, blocked_signals, fmt_ms, make_button, scrollable
+from marea.ui.editor.style_tab import form_row, section
+from marea.ui.widgets import CoalescedAction, SliderRow, ToggleSwitch, blocked_signals, fmt_ms, make_button, scrollable
 
 VIDEO_FILTER = "cinematic.videoFilter"  # i18n key
 
@@ -87,6 +87,7 @@ class CinematicController:
         self.editor = editor
         self._video_busy = False
         self._suggest_gen = 0
+        self._suggest_waiting = None  # project whose "suggest" is waiting for the audio analysis
         self._mom_key = None  # what the cached moments plan was built from
         self._mom_plan = None
         self._mom_scores = None  # (key, scores, signals of every line over the whole song): independent of the clip range
@@ -100,22 +101,21 @@ class CinematicController:
         self._suggest_gen = 0
         self._auto_trim_before = None  # (id of the project, whether its opening trim was automatic) when "whole video" was switched on
 
-    def build_tab(self) -> QWidget:
+    def build_section(self) -> QWidget:
+        """The cinematic video controls; the editor places them in the Background tab."""
         ed = self.editor
-        inner = QWidget()
+        inner = self.section_widget = QWidget()
         lay = QVBoxLayout(inner)
-        lay.setContentsMargins(0, theme.SPACE[3], theme.SPACE[1], 0)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(theme.SPACE[2])
 
-        top = QHBoxLayout()
-        ed.cb_cinematic = QCheckBox()
-        lang.bind(ed.cb_cinematic, "cinematic.enable")
+        ed.cb_cinematic = ToggleSwitch()
+        lang.bind(ed.cb_cinematic, "cinematic.enable", "setToolTip")
         ed.cb_cinematic.toggled.connect(self.toggled)
+        lay.addWidget(section("editor.section.cinematic", ed.cb_cinematic))
         ed.btn_video = make_button("", "Ghost", self.choose_video)
         lang.bind(ed.btn_video, "cinematic.importVideo")
-        top.addWidget(ed.cb_cinematic, 1)
-        top.addWidget(ed.btn_video)
-        lay.addLayout(top)
+        lay.addWidget(ed.btn_video)
 
         ed.lb_video_info = QLabel()
         lang.bind(ed.lb_video_info, "cinematic.noVideo")
@@ -123,7 +123,7 @@ class CinematicController:
         ed.lb_video_info.setWordWrap(True)
         lay.addWidget(ed.lb_video_info)
 
-        ed.cb_whole = QCheckBox()
+        ed.cb_whole = ToggleSwitch()
         lang.bind(ed.cb_whole, "cinematic.whole")
         lang.bind(ed.cb_whole, "cinematic.wholeTip", "setToolTip")
         ed.cb_whole.toggled.connect(self.whole_toggled)
@@ -190,6 +190,7 @@ class CinematicController:
         for sp in (ed.sp_iv_start, ed.sp_iv_end, ed.sp_vid_start, ed.sp_vid_end, ed.sp_fade_in, ed.sp_fade_out):
             sp.valueChanged.connect(self.interval_edited)
 
+        form.addRow(section("editor.section.selectedMoment"))
         for label, a, b in (
             ("cinematic.song", ed.sp_iv_start, ed.sp_iv_end),
             ("cinematic.video", ed.sp_vid_start, ed.sp_vid_end),
@@ -215,6 +216,7 @@ class CinematicController:
             ("cinematic.contrast", "sl_cine_con", "lb_cine_con", 60, 130, 92),
         )
         sliders = []
+        form.addRow(section("editor.section.momentTreatment"))
         for title, sl_attr, lb_attr, lo, hi, val in specs:
             srow = SliderRow(lo, hi, val, lambda v: f"{v} %", min_label_width=42)
             setattr(ed, sl_attr, srow.slider)
@@ -225,12 +227,31 @@ class CinematicController:
             srow.sliderReleased.connect(self.flush_treatment)
         ed._cine_sliders = tuple(sliders)
 
-        # emotional moments: slow, lyric-driven beats on any background (marea.model.moments)
-        ed.cb_moments = QCheckBox()
-        lang.bind(ed.cb_moments, "cinematic.moments.enable")
+        lay.addLayout(form)
+        return inner
+
+    def build_moments_tab(self) -> QWidget:
+        """Emotional moments: slow, lyric-driven beats on any background (marea.model.moments)."""
+        ed = self.editor
+        inner = QWidget()
+        lay = QVBoxLayout(inner)
+        lay.setContentsMargins(0, theme.SPACE[3], theme.SPACE[1], 0)
+        lay.setSpacing(theme.SPACE[2])
+        ed.cb_moments = ToggleSwitch()
         lang.bind(ed.cb_moments, "cinematic.moments.enableTip", "setToolTip")
         ed.cb_moments.toggled.connect(self.moments_edited)
-        form.addRow(ed.cb_moments)
+        lay.addWidget(section("cinematic.moments.enable", ed.cb_moments, first=True))
+        hint = QLabel()
+        lang.bind(hint, "cinematic.moments.markHint")
+        hint.setObjectName("Caption")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+        body = self._mom_body = QWidget()
+        form = QFormLayout(body)
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setVerticalSpacing(theme.SPACE[2])
+        body.setEnabled(False)
+        ed.cb_moments.toggled.connect(body.setEnabled)
         prow = QHBoxLayout()
         ed.btn_mom_presets = {}
         for key, tkey in PRESET_KEYS.items():
@@ -270,23 +291,25 @@ class CinematicController:
         lang.bind(ed.sp_mom_min, "cinematic.moments.minDurationTip", "setToolTip")
         ed.sp_mom_min.valueChanged.connect(self.moments_edited)
         form_row(form, "cinematic.moments.minDuration", ed.sp_mom_min)
-        ed.cb_mom_letterbox, ed.cb_mom_dilation, ed.cb_mom_grade = QCheckBox(), QCheckBox(), QCheckBox()
+        form.addRow(section("editor.section.effects"))
+        ed.cb_mom_letterbox, ed.cb_mom_dilation, ed.cb_mom_grade = ToggleSwitch(), ToggleSwitch(), ToggleSwitch()
         for cb, key in ((ed.cb_mom_letterbox, "cinematic.moments.letterbox"), (ed.cb_mom_dilation, "cinematic.moments.timeDilation"),
                         (ed.cb_mom_grade, "cinematic.moments.grade")):
             lang.bind(cb, key)
             cb.toggled.connect(self.moments_edited)
             form.addRow(cb)
-        ed.cb_mom_timeline = QCheckBox()
+        lay.addWidget(body)
+        lay.addWidget(section("editor.section.view"))
+        ed.cb_mom_timeline = ToggleSwitch()
         lang.bind(ed.cb_mom_timeline, "cinematic.moments.timeline")
         lang.bind(ed.cb_mom_timeline, "cinematic.moments.timelineTip", "setToolTip")
         ed.cb_mom_timeline.setChecked(ed.settings.value("cinematic/momentsTimeline", False, type=bool))
         ed.cb_mom_timeline.toggled.connect(self.timeline_toggled)
-        form.addRow(ed.cb_mom_timeline)
+        lay.addWidget(ed.cb_mom_timeline)
         ed.preview.set_moments_timeline(ed.cb_mom_timeline.isChecked())
         ed.list.viewport().installEventFilter(_VerseMenuFilter(self, ed.list))
         ed._mom_timer = CoalescedAction(80, self.sync_moments, ed)
 
-        lay.addLayout(form)
         lay.addStretch()
         return scrollable(inner)
 
@@ -540,6 +563,9 @@ class CinematicController:
         self.sync_auto_opening_trim()
         res = p.cinematic.primary_video
         samples = p.audio_samples if ed.cmb_source.currentData() == "local" else None
+        if samples is not None and cached_audio_analysis(samples, local.RATE) is None:
+            self._suggest_after_analysis(p, samples)
+            return
         song_dur = ed._song_duration_ms()
         gen_seed = self._suggest_gen if self._suggest_gen > 0 else None
         suggested = suggest_intervals(
@@ -567,6 +593,32 @@ class CinematicController:
         self.refresh(keep_id=focus_iv.id)
         ed.preview.update_cinematic()
         ed.notify(lang.t("cinematic.suggested", count=len(suggested)), "ok")
+
+    def _suggest_after_analysis(self, p, samples):
+        """Analyse off the UI thread, then suggest for whatever `p` is by then; another click meanwhile does nothing."""
+        if self._suggest_waiting is p:
+            return
+        self._suggest_waiting = p
+        ed = self.editor
+        ed.btn_suggest.setEnabled(False)
+
+        def finish() -> bool:
+            if self._suggest_waiting is p:
+                self._suggest_waiting = None
+            if ed.project is not p or p.cinematic.whole_video:  # the project changed, or separate moments no longer apply
+                return False
+            ed.btn_suggest.setEnabled(True)
+            return True
+
+        def done(_a):
+            if finish():
+                self.suggest()
+
+        def failed(err):
+            finish()
+            traceback.print_exception(err)
+
+        pkg_attr("run_async", run_async)(lambda: analyze_audio(samples, local.RATE), done, failed)
 
     def add_interval(self):
         ed = self.editor
@@ -751,6 +803,7 @@ class CinematicController:
         for w in widgets:
             w.blockSignals(True)
         ed.cb_moments.setChecked(ms.enabled)
+        self._mom_body.setEnabled(ms.enabled)  # signals are blocked here
         ed.sl_mom_intensity.setValue(round(ms.intensity * 100))
         ed.cmb_mom_freq.setCurrentIndex(max(0, ed.cmb_mom_freq.findData(ms.frequency)))
         ed.cmb_mom_length.setCurrentIndex(max(0, ed.cmb_mom_length.findData(ms.length)))
@@ -764,7 +817,7 @@ class CinematicController:
         self._mark_presets()
 
     def moments_for_range(self, start_ms: float, end_ms: float, settings: MomentSettings | None = None):
-        """The plan for one exported range (None while cinematic or its moments are off): every moment lies inside the range, and it is the
+        """The plan for one exported range (None while the moments are off): every moment lies inside the range, and it is the
         same plan the preview shows when it is previewing that range. `settings`: a Corriente's moments instead of the project's."""
         return self._plan(self.editor.project, (float(start_ms), float(end_ms)), settings, wait=True)[1]
 
@@ -833,7 +886,7 @@ class CinematicController:
         ed = self.editor
         cfg = p.cinematic
         ms = settings or cfg.moments
-        if not (cfg.enabled and ms.enabled):
+        if not ms.enabled:
             return None, None
         samples = p.audio_samples if ed.cmb_source.currentData() == "local" else None
         analysis = self._moment_analysis(p, samples, wait)
@@ -862,7 +915,7 @@ class CinematicController:
             return None
         cfg = p.cinematic
         key = plan = None
-        if cfg.enabled and cfg.moments.enabled:
+        if cfg.moments.enabled:
             rng = ed._clip_range()
             key, plan = self._plan(p, rng, explain=True)
         self._mom_key, self._mom_plan, self._mom_project = key, plan, p
@@ -879,7 +932,7 @@ class CinematicController:
         p = ed.project
         if p is None:
             return
-        on = self._mom_plan is not None or (p.cinematic.enabled and p.cinematic.moments.enabled)
+        on = self._mom_plan is not None or p.cinematic.moments.enabled
         why = dict(self._mom_report) if on and self._mom_scores is not None else {}
         scores, signals = (self._mom_scores[1], self._mom_scores[2]) if self._mom_scores is not None else ([], [])
         for i, line in enumerate(p.lyrics.lines):

@@ -370,7 +370,7 @@ def test_hand_picked_colors_replace_the_album_ones_and_travel_in_presets(make_wi
     editor = window.editor
     editor.set_lyrics_mode("pliegue")
     tab = editor._pliegue
-    assert tab.color_box.parentWidget() is editor._bgctl.form.parentWidget()  # the colors live in the Background tab
+    assert tab.color_box.parentWidget() is editor.tabs.widget(editor._pliegue_tab).widget()  # the colors live with their mode
     assert editor.preview.scene.chroma.font == "Segoe Print"
     tab._store_color("pl_paper", (10, 20, 30))
     tab._colors_changed()

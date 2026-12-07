@@ -1,14 +1,14 @@
 """«Pliegue» tab of the Editor (Pliegue mode only), and its color box, which lives in the Background tab. The look lives in
 QSettings (and in presets); the chorus marks belong to the song, so they travel with the project."""
 from PySide6.QtGui import QColor, QFontDatabase, QIcon, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QFormLayout, QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QColorDialog, QComboBox, QFormLayout, QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget)
 
 from marea.model.pliegue import PliegueOptions, clean_chorus
 from marea.presets.look import CHECKS, COLOR_KEYS, FONT_KEY, SLIDERS, pliegue_values
 from marea.render.pliegue import chorus_lines, pliegue_colors
 from marea.ui import lang, theme
-from marea.ui.editor.style_tab import form_row
-from marea.ui.widgets import CoalescedAction, SliderRow, blocked_signals, make_button
+from marea.ui.editor.style_tab import form_row, section
+from marea.ui.widgets import CoalescedAction, SliderRow, ToggleSwitch, blocked_signals, make_button
 from marea.wordfx.contrast import contrast
 
 _COLOR_LABELS = {"pl_paper": "pliegue.paper_color", "pl_background": "pliegue.background_color", "pl_ink": "pliegue.ink_color",
@@ -78,6 +78,7 @@ class PliegueController:
         box.setSpacing(theme.SPACE[2])
         formats = {"pl_intensity": lambda v: f"{v} %", "pl_folds": str, "pl_speed": lambda v: f"{v} %",
                    "pl_texture": lambda v: f"{v} %", "pl_light": lambda v: f"{v}°", "pl_wet": lambda v: f"{v} %"}
+        box.addWidget(section("editor.section.paper", first=True))
         form = self._form(box)
         self.cmb_font = QComboBox()
         self.cmb_font.addItem(lang.t("style.fontBundled"), "")
@@ -90,11 +91,12 @@ class PliegueController:
             row = self.sliders[field] = SliderRow(lo, hi, lo, formats[field])
             form_row(form, LABELS[field], row)
         for field in CHECKS:
-            check = self.checks[field] = QCheckBox()
+            check = self.checks[field] = ToggleSwitch()
             lang.bind(check, LABELS[field])
             box.addWidget(check)
 
-        self._title(box, "pliegue.chorus")
+        box.addWidget(self.build_colors())
+        box.addWidget(section("pliegue.chorus"))
         self.lb_chorus = QLabel()
         self.lb_chorus.setObjectName("Caption")
         self.lb_chorus.setWordWrap(True)
@@ -125,12 +127,12 @@ class PliegueController:
         return scroll
 
     def build_colors(self) -> QWidget:
-        """The color box; the editor places it in the Background tab."""
+        """The color box, shown only in Pliegue mode."""
         self.color_box = QWidget()
         box = QVBoxLayout(self.color_box)
-        box.setContentsMargins(0, theme.SPACE[3], 0, 0)
+        box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(theme.SPACE[2])
-        self._title(box, "pliegue.colors")
+        box.addWidget(section("pliegue.colors"))
         for field in COLORS:
             button = self.color_buttons[field] = make_button("", "Ghost", lambda _=False, f=field: self._pick_color(f))
             box.addWidget(button)
@@ -153,13 +155,6 @@ class PliegueController:
         form.setVerticalSpacing(theme.SPACE[2])
         box.addWidget(holder)
         return form
-
-    @staticmethod
-    def _title(box, key: str):
-        label = QLabel()
-        lang.bind(label, key)
-        label.setObjectName("Caption")
-        box.addWidget(label)
 
     # ---------------- widgets <-> state ----------------
     def sync(self):

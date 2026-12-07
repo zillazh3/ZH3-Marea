@@ -59,7 +59,7 @@ from marea.ui.editor.cinematic_tab import CinematicController
 from marea.ui.editor.export_bar import ExportBarController
 from marea.ui.editor.hooks_panel import HooksController
 from marea.ui.editor.loop_controls import LoopControls
-from marea.ui.editor.meta_tabs import build_background_tab, build_watermark_tab
+from marea.ui.editor.meta_tabs import build_background_tab, build_output_tab, build_song_tab
 from marea.ui.editor.presets_panel import PresetsController
 from marea.ui.editor.style_tab import build_style_tab
 from marea.ui.editor.wordfx_controller import WordFXController
@@ -141,6 +141,8 @@ class EditorPage(QWidget):
     enqueued = Signal(object)  # QueueItem añadido a la cola
     library_changed = Signal()  # se anotó un proyecto en la Biblioteca
     lyrics_mode_changed = Signal()
+    search_requested = Signal()  # buttons of the empty screens: the window navigates
+    open_requested = Signal()
 
     def __init__(self, settings: QSettings, notify, queue: ExportQueue, services=None, prefer_gpu: bool = True):
         """notify(texto, tipo='info'|'ok'|'error', accion=None) muestra un toast."""
@@ -202,9 +204,12 @@ class EditorPage(QWidget):
         self.stack = QStackedWidget()
         card = QFrame()
         card.setObjectName("Card")
-        empty = EmptyState("sliders-horizontal", "", "")
+        empty = self.empty = EmptyState("sliders-horizontal", "", "", [("", lambda *_: self.search_requested.emit(), True),
+                                                                       ("", lambda *_: self.open_requested.emit(), False)])
         lang.bind(empty.head, "editor.empty.title")
         lang.bind(empty.body, "editor.empty.message")
+        lang.bind(empty.buttons[0], "nav.search")
+        lang.bind(empty.buttons[1], "home.openProject")
         QVBoxLayout(card).addWidget(empty)
         self.stack.addWidget(card)
         self.stack.addWidget(self._build_body(prefer_gpu))
@@ -393,25 +398,31 @@ class EditorPage(QWidget):
         vl.addWidget(self.list, 1)
         vl.addLayout(meta_row)
         vl.addWidget(self.credit)
-        right.addWidget(verses, 3)
+        right.addWidget(verses, 1)
 
         tabs_card = QFrame()
         tabs_card.setObjectName("Card")
         tl = QVBoxLayout(tabs_card)
         tl.setContentsMargins(theme.SPACE[3], theme.SPACE[2], theme.SPACE[3], theme.SPACE[3])
         self.tabs = QTabWidget()
-        self._add_tab(build_style_tab(self, system_reduces_motion), lambda: lang.t("editor.tabs.style"))
-        self._add_tab(build_background_tab(self), lambda: lang.t("editor.tabs.background"))
-        self._cinematic_tab = self._add_tab(self._cinematic.build_tab(), lambda: lang.t("editor.tabs.cinematic"))
-        self._add_tab(self._audio.build_tab(), lambda: lang.t("editor.tabs.audio"))
-        self._add_tab(build_watermark_tab(self), lambda: lang.t("editor.tabs.watermark"))
-        self._add_tab(self._hooks.build_tab(), lambda: lang.t("editor.tabs.hooks"))
+        # built in dependency order, then added in the order the user reads them
+        style = build_style_tab(self, system_reduces_motion)
+        background = build_background_tab(self)
+        moments = self._cinematic.build_moments_tab()
+        song = build_song_tab(self, self._audio.build_tab())
+        output = build_output_tab(self, self._hooks.build_tab())
         self._atmosphere = AtmosphereController(self)
-        self._atmosphere_tab = self._add_tab(self._atmosphere.build_tab(), lambda: lang.t("editor.tabs.atmosphere"))
-        self.tabs.setTabVisible(self._atmosphere_tab, False)  # only in Chroma mode: see refresh_chroma
+        atmosphere = self._atmosphere.build_tab(self._bgctl.build_chroma())
         self._pliegue = PliegueController(self)
-        self._pliegue_tab = self._add_tab(self._pliegue.build_tab(), lambda: lang.t("pliegue.tab"))
-        self._bgctl.form.addRow(self._pliegue.build_colors())
+        pliegue = self._pliegue.build_tab()
+        self._add_tab(style, lambda: lang.t("editor.tabs.style"))
+        self._atmosphere_tab = self._add_tab(atmosphere, lambda: lang.t("editor.tabs.atmosphere"))
+        self._pliegue_tab = self._add_tab(pliegue, lambda: lang.t("pliegue.tab"))
+        self._add_tab(background, lambda: lang.t("editor.tabs.background"))
+        self._moments_tab = self._add_tab(moments, lambda: lang.t("editor.tabs.moments"))
+        self._add_tab(song, lambda: lang.t("editor.tabs.song"))
+        self._add_tab(output, lambda: lang.t("editor.tabs.output"))
+        self.tabs.setTabVisible(self._atmosphere_tab, False)  # only in Chroma mode: see refresh_chroma
         self.tabs.setTabVisible(self._pliegue_tab, False)  # only in Pliegue mode
         tl.addWidget(self.tabs)
         right.addWidget(tabs_card, 2)
@@ -557,10 +568,10 @@ class EditorPage(QWidget):
             w.setToolTip(lang.t("album.session.watermarkTip") if editing else "")
         full = editing and self.lyrics_mode() != "standard"
         tip = lang.t("album.cinematicFullFrame") if full else ""
-        for w in (self.tabs.widget(self._cinematic_tab), self.cmb_bgsrc, self._bgctl.video):
+        for w in (self._cinematic.section_widget, self.tabs.widget(self._moments_tab), self.cmb_bgsrc, self._bgctl.video):
             w.setEnabled(not full)
             w.setToolTip(tip or (lang.t("background.sourceTip") if w is self.cmb_bgsrc else ""))
-        self.tabs.setTabToolTip(self._cinematic_tab, tip)
+        self.tabs.setTabToolTip(self._moments_tab, tip)
 
     def editor_state(self) -> dict:
         self.flush_atmosphere_edits()
@@ -825,6 +836,7 @@ class EditorPage(QWidget):
             self._sync_album_controls()
 
     def flush_atmosphere_edits(self):
+        self._audio.flush_pending()  # an audio-offset drag still waiting to be applied
         self._atmosphere.flush_pending()
 
     def _remembered_atmosphere(self) -> AtmosphereOptions:
@@ -1221,6 +1233,7 @@ class EditorPage(QWidget):
         except ValueError as e:
             self.notify(str(e), "error")
             return
+        self.project_changed.emit(self._title_text())  # the window and Home show the new cover too
         self._wordfx_sync(rebuild=False)
         self.preview.rebuild()
 

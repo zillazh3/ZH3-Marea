@@ -73,12 +73,14 @@ class AlbumTrack:
 
     @property
     def cinematic(self) -> bool:
-        return bool(self.clip and self.clip.cinematic.enabled)
+        """The album's "Cinematic" column: the song's cinematic video and/or its emotional moments."""
+        return bool(self.clip and (self.clip.cinematic.enabled or self.clip.cinematic.moments.enabled))
 
     @cinematic.setter
     def cinematic(self, on: bool):
         if self.clip is not None:
-            self.clip.cinematic.enabled = bool(on)
+            # both: the album has no video import, so the moments are what this column visibly switches
+            self.clip.cinematic.enabled = self.clip.cinematic.moments.enabled = bool(on)
 
     @property
     def offset_ms(self) -> float:

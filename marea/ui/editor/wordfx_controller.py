@@ -162,7 +162,7 @@ class WordFXController:
         chroma = ed.lyrics_mode() != "standard"  # full-frame modes share the plan and the cover palette
         kinetic = on and ed.settings.value("experimental/kinetic", False, type=bool)
         active = on or chroma
-        for w in (ed.cb_fxdebug, ed.cb_fxbg, ed.fx_row, ed.fx_label):
+        for w in (ed.cb_fxdebug, ed.fx_section, ed.cb_fxbg, ed.fx_row, ed.fx_label):
             w.setVisible(on)
         ed.cb_kin_start.setVisible(kinetic)
         p = ed.project

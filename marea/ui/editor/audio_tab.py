@@ -15,7 +15,7 @@ from marea.providers.spotify import Track
 from marea.ui import lang, theme
 from marea.ui.editor._pkg import pkg_attr
 from marea.ui.waveform import WaveformWidget
-from marea.ui.widgets import blocked_signals, make_button
+from marea.ui.widgets import CoalescedAction, blocked_signals, make_button
 
 LOOPBACK_OFFSET_RANGE, LOCAL_OFFSET_RANGE = (-500, 500), (-15000, 15000)  # ms
 AUTO_RECORD_MS = 25_000
@@ -33,7 +33,7 @@ class AudioController:
         ed = self.editor
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(0, theme.SPACE[3], 0, 0)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(theme.SPACE[2])
 
         ed.cmb_source = QComboBox()
@@ -63,7 +63,9 @@ class AudioController:
         ed.sp_offset.setSuffix(" ms")
         ed.sp_offset.setKeyboardTracking(False)  # applies on Enter or when it loses focus, not on every digit
         ed.sp_offset.setFixedWidth(96)
+        self._offset_action = CoalescedAction(120, self._apply_offset, ed)
         ed.sl_offset.valueChanged.connect(self.offset_changed)
+        ed.sl_offset.sliderReleased.connect(self.flush_pending)
         ed.sp_offset.valueChanged.connect(ed.sl_offset.setValue)  # same range, so the slider clamps nothing
         offset_label = QLabel()
         lang.bind(offset_label, "audio.offset")
@@ -76,7 +78,6 @@ class AudioController:
         row.addWidget(ed.sp_offset)
         row.addWidget(ed.btn_auto)
         lay.addLayout(row)
-        lay.addStretch()
         return w
 
     def spotify_track(self) -> Track | None:
@@ -170,13 +171,27 @@ class AudioController:
         if ed.cmb_source.currentData() == "local":
             ed.project.audio_offset_ms = float(v)
             ed.preview.set_audio_offset(float(v))
-            ed._loops.invalidate_proposal()
-            ed._sync_auto_opening_trim()
+            ed._loops.invalidate_proposal(refresh=False)
             self.refresh_wave()
-            ed._refresh_cinematic_tab()
-            ed._wordfx_sync()
+            if ed.sl_offset.isSliderDown():  # dragging: the renders wait for a pause or the release
+                self._offset_action.schedule()
+            else:
+                self._offset_action.flush()
         else:
             ed.settings.setValue("audio/loopback_offset_ms", v)
+
+    def flush_pending(self):
+        if self._offset_action.is_active():
+            self._offset_action.flush()
+
+    def _apply_offset(self):
+        ed = self.editor
+        if not ed.project:
+            return
+        ed.refresh_loop()
+        ed._sync_auto_opening_trim()
+        ed._refresh_cinematic_tab()
+        ed._wordfx_sync()
 
     def auto_offset(self):
         ed = self.editor

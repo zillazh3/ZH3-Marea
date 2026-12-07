@@ -2,8 +2,8 @@
 from collections.abc import Iterable, Sequence
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from marea.ui import theme
@@ -39,6 +39,8 @@ class SpanTimeline(QWidget):
         self._sel: list[float] | None = None
         self._editable, self._playhead = True, None
         self._drag = None
+        self._static: QPixmap | None = None  # everything but the playhead and the scroll indicator over it
+        self._static_key = None
         theme.signals.changed.connect(self.update)
 
     def sizeHint(self):
@@ -48,23 +50,23 @@ class SpanTimeline(QWidget):
     def set_duration(self, seconds: float) -> None:
         self._duration = max(0.0, float(seconds))
         self._zoom, self._t0 = 1.0, 0.0
-        self.update()
+        self._invalidate()
 
     def set_curve(self, values: Sequence[float], rate: float) -> None:
         self._curve = np.clip(np.asarray(values, np.float32).ravel(), 0.0, 1.0)
         self._rate = max(1e-6, float(rate))
-        self.update()
+        self._invalidate()
 
     def set_auto_spans(self, spans) -> None:
         self._auto = [(float(s[0]), float(s[1])) for s in (spans or ())]
-        self.update()
+        self._invalidate()
 
     def set_spans(self, spans) -> None:
         sel = self._sel_index()
         self._spans = [[float(s), float(e), min(1.0, max(0.0, float(a)))] for s, e, a in (spans or ()) if float(e) > float(s)]
         self._spans.sort()
         self._sel = None
-        self.update()
+        self._invalidate()
         if sel != -1:
             self.selection_changed.emit(-1)
 
@@ -75,10 +77,17 @@ class SpanTimeline(QWidget):
         """Only gates user input (mouse / keys); the programmatic API keeps working."""
         self._editable = bool(on)
         self._drag = None
-        self.update()
+        self._invalidate()
 
     def set_playhead(self, seconds: float) -> None:
-        self._playhead = float(seconds)
+        old, self._playhead = self._playhead, float(seconds)
+        if self._duration > 0:
+            for s in (old, self._playhead):
+                if s is not None:
+                    self.update(QRect(int(self._x(s)) - 3, 0, 7, self.height()))
+
+    def _invalidate(self) -> None:
+        self._static = None
         self.update()
 
     # ---- selection ----
@@ -91,7 +100,7 @@ class SpanTimeline(QWidget):
     def select(self, index: int) -> None:
         old = self._sel_index()
         self._sel = self._spans[index] if 0 <= index < len(self._spans) else None
-        self.update()
+        self._invalidate()
         if self._sel_index() != old:
             self.selection_changed.emit(self._sel_index())
 
@@ -99,7 +108,7 @@ class SpanTimeline(QWidget):
     def _commit(self, old: int | None = None) -> None:
         old = self._sel_index() if old is None else old
         self._spans.sort()
-        self.update()
+        self._invalidate()
         self.spans_changed.emit(self.spans())
         if self._sel_index() != old:
             self.selection_changed.emit(self._sel_index())
@@ -125,7 +134,7 @@ class SpanTimeline(QWidget):
         if self._sel is span:
             self._sel = None
             self.selection_changed.emit(-1)
-        self.update()
+        self._invalidate()
         self.spans_changed.emit(self.spans())
 
     def update_selected(self, start=None, end=None, amount=None) -> None:
@@ -164,11 +173,35 @@ class SpanTimeline(QWidget):
 
     # ---- painting ----
     def paintEvent(self, _e):
-        t, p = theme.current, QPainter(self)
+        t, w, h, dpr = theme.current, self.width(), self.height(), self.devicePixelRatioF()
+        key = (w, h, dpr, t, self.isEnabled())
+        if self._static is None or self._static_key != key:
+            pix = QPixmap(round(w * dpr), round(h * dpr))
+            pix.setDevicePixelRatio(dpr)
+            pix.fill(Qt.transparent)
+            sp = QPainter(pix)
+            sp.setRenderHint(QPainter.Antialiasing)
+            if not self.isEnabled():
+                sp.setOpacity(0.45)
+            self._paint_static(sp, t, h)
+            sp.end()
+            self._static, self._static_key = pix, key
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self._static)
         p.setRenderHint(QPainter.Antialiasing)
         if not self.isEnabled():
-            p.setOpacity(0.45)
-        w, h = self.width(), self.height()
+            p.setOpacity(0.45)  # after the blit: the layer already carries it
+        if self._duration <= 0:
+            return
+        if self._playhead is not None:
+            p.setPen(QPen(theme.qc(t.text), 1))
+            x = self._x(self._playhead)
+            p.drawLine(QPointF(x, 0), QPointF(x, h))
+        if self._zoom > 1.0:  # thin scroll indicator
+            p.setPen(QPen(theme.qc(t.text_faint), 2))
+            p.drawLine(QPointF(w * self._t0 / self._duration, h - 2), QPointF(w * self._t0 / self._duration + w / self._zoom, h - 2))
+
+    def _paint_static(self, p: QPainter, t, h: int) -> None:
         p.setPen(Qt.NoPen)
         p.setBrush(theme.qc(t.surface))
         p.drawRoundedRect(QRectF(self.rect()), theme.RADIUS["control"], theme.RADIUS["control"])
@@ -193,13 +226,6 @@ class SpanTimeline(QWidget):
         for s in self._spans:
             if s[1] >= a and s[0] <= b:
                 self._draw_span(p, s, top, bottom)
-        if self._playhead is not None:
-            p.setPen(QPen(theme.qc(t.text), 1))
-            x = self._x(self._playhead)
-            p.drawLine(QPointF(x, 0), QPointF(x, h))
-        if self._zoom > 1.0:  # thin scroll indicator
-            p.setPen(QPen(theme.qc(t.text_faint), 2))
-            p.drawLine(QPointF(w * self._t0 / self._duration, h - 2), QPointF(w * self._t0 / self._duration + w / self._zoom, h - 2))
 
     def _draw_curve(self, p: QPainter, color, top: int, bottom: int, a: float, b: float) -> None:
         n = len(self._curve)
@@ -245,7 +271,7 @@ class SpanTimeline(QWidget):
         else:
             self._t0 += self._span_len() * 0.1 * (-1 if d > 0 else 1)
         self._fit_view()
-        self.update()
+        self._invalidate()
         e.accept()
 
     def mousePressEvent(self, e):
@@ -286,7 +312,7 @@ class SpanTimeline(QWidget):
             s[0] = min(max(0.0, snap(t)), round(s[1] - MIN_LEN, 1))
         else:
             s[1] = max(round(s[0] + MIN_LEN, 1), min(self._duration, snap(t)))
-        self.update()
+        self._invalidate()
 
     def mouseReleaseEvent(self, e):
         d, self._drag = self._drag, None

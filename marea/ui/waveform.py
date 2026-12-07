@@ -1,11 +1,13 @@
 """Forma de onda del audio local frente a los versos, para ajustar el desfase a ojo."""
 import numpy as np
-from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QPainter
+from PySide6.QtCore import QRect, QRectF, Qt, Signal
+from PySide6.QtGui import QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from marea.audio import local
 from marea.ui import theme
+
+PER_MS = local.RATE // 1000  # samples behind each precomputed peak
 
 
 class WaveformWidget(QWidget):
@@ -26,6 +28,9 @@ class WaveformWidget(QWidget):
         self._playhead_ms: float | None = None
         self._dragging = False
         self._cache = None
+        self._fine = (None, None)  # (samples, peak per ms)
+        self._static: QPixmap | None = None  # everything but the playhead
+        self._static_key = None
 
     @property
     def dragging(self) -> bool:
@@ -34,27 +39,34 @@ class WaveformWidget(QWidget):
     def set_data(self, samples, view_ms: tuple[float, float], offset_ms: float, markers_ms: list[float],
                  range_ms: tuple[float, float]):
         self._samples, self._view, self._offset, self._markers, self._range = samples, view_ms, offset_ms, markers_ms, range_ms
-        self._cache = None
+        self._cache = self._static = None
+        if samples is not self._fine[0]:
+            self._fine = (None, None)
         self.setCursor(Qt.PointingHandCursor if samples is not None else Qt.ArrowCursor)
         self.update()
 
     def set_playhead(self, song_ms: float | None):
         """Update playhead marker without invalidating cached waveform peaks."""
         if song_ms != self._playhead_ms:
-            self._playhead_ms = song_ms
-            self.update()
+            old, self._playhead_ms = self._playhead_ms, song_ms
+            for ms in (old, song_ms):
+                if ms is not None and 0 <= (x := self._x(ms)) <= self.width():
+                    self.update(QRect(int(x) - 3, 0, 7, self.height()))
 
     def peaks(self, bins: int) -> np.ndarray:
         key = (bins, self._view, self._offset, id(self._samples))
         if self._cache and self._cache[0] == key:
             return self._cache[1]
-        a = round((self._view[0] + self._offset) / 1000 * local.RATE)
-        b = round((self._view[1] + self._offset) / 1000 * local.RATE)
-        n = b - a
-        block = np.zeros((n, 2), np.float32)  # fuera del archivo, silencio
-        lo, hi = max(a, 0), min(b, len(self._samples))
+        if self._fine[0] is not self._samples:  # the whole file once; an offset change only re-bins this
+            s = self._samples
+            mono = np.maximum(np.abs(s[:, 0]), np.abs(s[:, 1]))
+            self._fine = (s, np.maximum.reduceat(mono, np.arange(0, len(mono), PER_MS)))
+        fine = self._fine[1]
+        a, b = round(self._view[0] + self._offset), round(self._view[1] + self._offset)  # ms
+        block = np.zeros(b - a, np.float32)  # fuera del archivo, silencio
+        lo, hi = max(a, 0), min(b, len(fine))
         if hi > lo:
-            block[lo - a:hi - a] = self._samples[lo:hi]
+            block[lo - a:hi - a] = fine[lo:hi]
         self._cache = (key, local.waveform(block, bins))
         return self._cache[1]
 
@@ -91,8 +103,28 @@ class WaveformWidget(QWidget):
         super().mouseReleaseEvent(e)
 
     def paintEvent(self, e):
-        t, p = theme.current, QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        t, dpr = theme.current, self.devicePixelRatioF()
+        key = (self.size(), dpr, t)
+        if self._static is None or self._static_key != key:
+            pix = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
+            pix.setDevicePixelRatio(dpr)
+            pix.fill(Qt.transparent)
+            sp = QPainter(pix)
+            sp.setRenderHint(QPainter.Antialiasing)
+            self._paint_static(sp, t)
+            sp.end()
+            self._static, self._static_key = pix, key
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self._static)
+        if self._samples is None or self.width() < 10 or self._playhead_ms is None:
+            return
+        px = self._x(self._playhead_ms)
+        if 0 <= px <= self.width():
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(QPen(theme.qc(t.text), 1.75))
+            p.drawLine(int(round(px)), 2, int(round(px)), self.height() - 2)
+
+    def _paint_static(self, p: QPainter, t):
         r = QRectF(self.rect())
         p.setPen(Qt.NoPen)
         p.setBrush(theme.qc(t.surface))
@@ -117,11 +149,3 @@ class WaveformWidget(QWidget):
             pen.setColor(theme.qc(t.accent_icon if x0 <= x <= x1 else t.text_muted))
             p.setPen(pen)
             p.drawLine(int(x), int(mid - max(1.0, v * half)), int(x), int(mid + max(1.0, v * half)))
-        if self._playhead_ms is not None:
-            px = self._x(self._playhead_ms)
-            if 0 <= px <= self.width():
-                head_pen = p.pen()
-                head_pen.setColor(theme.qc(t.text))
-                head_pen.setWidthF(1.75)
-                p.setPen(head_pen)
-                p.drawLine(int(round(px)), 2, int(round(px)), int(r.height() - 2))

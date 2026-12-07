@@ -483,7 +483,8 @@ class Atmosphere:
         top = max(0.0, float(min(yc - amp * 1.5)) * h)
         bottom = min(float(h), float(max(yc + amp * 1.5 + hgt)) * h)
         if self._aurora is None:  # soft shapes: an eighth-resolution strip looks the same and costs a sixty-fourth
-            self._aurora = skia.Surface(max(1, w // 8), max(1, math.ceil((bottom - top) / 8)))
+            info = skia.ImageInfo.MakeN32Premul(max(1, w // 8), max(1, math.ceil((bottom - top) / 8)))
+            self._aurora = canvas.makeSurface(info) or skia.Surface(info.width(), info.height())  # on the GPU when the frame is
         full, canvas = canvas, self._aurora.getCanvas()
         canvas.clear(skia.ColorTRANSPARENT)
         canvas.save()
@@ -500,8 +501,8 @@ class Atmosphere:
             for x, y in reversed(tops):
                 self._path.lineTo(x, y + hgt[i] * h)
             self._path.close()
-            top = h * (yc[i] - amp[i] * 1.4)
-            shader = skia.GradientShader.MakeLinear([(0, top), (0, top + h * (hgt[i] + amp[i] * 2.8))],
+            crest = h * (yc[i] - amp[i] * 1.4)  # not `top`: that is where the finished strip goes back
+            shader = skia.GradientShader.MakeLinear([(0, crest), (0, crest + h * (hgt[i] + amp[i] * 2.8))],
                                                     [_argb(rgb, float(a0[i]) * self.amp * (0.7 + 0.5 * en)), _argb(rgb, 0.0)])
             canvas.drawPath(self._path, skia.Paint(AntiAlias=True, Shader=shader))
         canvas.restore()

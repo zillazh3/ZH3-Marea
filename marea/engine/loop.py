@@ -63,13 +63,17 @@ class LoopEngine(Engine):
     def _find_active(self):
         from marea.engine.engine import LOOKAHEAD
 
-        return max((index for index, item in enumerate(self.items)
-                    if item.start <= self.t + LOOKAHEAD + 1e-9), default=0)
+        return self._prefer_lead(max((index for index, item in enumerate(self.items)
+                                      if item.start <= self.t + LOOKAHEAD + 1e-9), default=0), 1e-9)
 
     def _find_live(self, active):
+        from marea.engine.engine import LOOKAHEAD
+
         return frozenset([active] + [index for index in range(active)
                          if not self.items[index].is_gap and self.t < self.items[index].end - 1e-9
-                         and self.items[index].end > self.items[active].start + 1e-9])
+                         and self.items[index].end > self.items[active].start + 1e-9]
+                         + [index for index in range(active + 1, len(self.items))
+                            if not self.items[index].is_gap and self.items[index].start <= self.t + LOOKAHEAD + 1e-9])
 
     def _render_item(self, item, on, dt):
         with self.source_clock(item):

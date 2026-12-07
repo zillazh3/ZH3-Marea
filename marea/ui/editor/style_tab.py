@@ -1,12 +1,12 @@
 """Style tab builder and handler for the Editor."""
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtGui import QAction, QFontDatabase
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLayout, QScrollArea, QWidget
+from PySide6.QtWidgets import QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLayout, QScrollArea, QWidget
 
 from marea.engine.motion import MODES as MOTION_MODES
 from marea.ui import lang, theme
 from marea.ui.editor._pkg import pkg_attr
-from marea.ui.widgets import CoalescedAction, SliderRow
+from marea.ui.widgets import CoalescedAction, SliderRow, ToggleSwitch
 
 MOTION_LABELS = {  # motion mode -> i18n key (resolved where shown)
     "auto": "style.motion.auto",
@@ -27,6 +27,21 @@ def form_row(form: QFormLayout, key: str, field: "QWidget | QLayout") -> QLabel:
     return label
 
 
+def section(key: str, switch: "QWidget | None" = None, first: bool = False) -> QWidget:
+    """Header of a group of options: its title and, when the group has one, the switch that turns it on."""
+    head = QWidget()
+    row = QHBoxLayout(head)
+    row.setContentsMargins(0, 0 if first else theme.SPACE[4], 0, 0)
+    title = QLabel()
+    title.setObjectName("Section")
+    lang.bind(title, key)
+    row.addWidget(title, 1)
+    if switch is not None:
+        lang.bind(switch, key, "setAccessibleName")
+        row.addWidget(switch)
+    return head
+
+
 def build_style_tab(editor, reduces_motion_fn) -> QWidget:
     w = QWidget()
     form = QFormLayout(w)
@@ -35,33 +50,50 @@ def build_style_tab(editor, reduces_motion_fn) -> QWidget:
 
     ed = editor
     ed._presets.build(form)
-    ed.cb_bloom, ed.cb_vib, ed.cb_emph = QCheckBox(), QCheckBox(), QCheckBox()
-    lang.bind(ed.cb_bloom, "style.bloom")
-    lang.bind(ed.cb_vib, "style.vibrato")
-    lang.bind(ed.cb_emph, "style.emphasis")
-    for cb in (ed.cb_bloom, ed.cb_vib, ed.cb_emph):
-        cb.setChecked(True)
-        cb.toggled.connect(ed._style_changed)
-    checks = QHBoxLayout()
-    checks.addWidget(ed.cb_bloom)
-    checks.addWidget(ed.cb_vib)
-    form.addRow(checks)
-    form.addRow(ed.cb_emph)
 
-    ed.cb_credit = QCheckBox()
-    lang.bind(ed.cb_credit, "style.credit")
-    ed.cb_credit.setChecked(True)
-    lang.bind(ed.cb_credit, "style.creditTip", "setToolTip")
-    ed.cb_credit.toggled.connect(ed._credit_toggled)
-    form.addRow(ed.cb_credit)
+    form.addRow(section("editor.section.font"))
+    ed.cmb_font = QComboBox()
+    ed.cmb_font.addItem(lang.t("style.fontBundled"), "")
+    lang.bind_fn(ed.cmb_font, "bundled", lambda: ed.cmb_font.setItemText(0, lang.t("style.fontBundled")))
+    for fam in QFontDatabase.families():
+        if not fam.startswith("@") and fam != "Inter Tight":
+            ed.cmb_font.addItem(fam, fam)
+    ed.cmb_font.currentIndexChanged.connect(ed._font_changed)
+    form_row(form, "style.font", ed.cmb_font)
 
+    form.addRow(section("editor.section.motion"))
     ed.cmb_motion = QComboBox()
     lang.bind_items(ed.cmb_motion, [(MOTION_LABELS[key], key) for key in MOTION_MODES])
     lang.bind(ed.cmb_motion, "style.motionTip", "setToolTip")
     ed.cmb_motion.currentIndexChanged.connect(ed._style_changed)
     form_row(form, "style.motionLabel", ed.cmb_motion)
 
-    ed.cb_reduce = QCheckBox()
+    amt_row = SliderRow(0, 150, 100, lambda v: f"{v} %")
+    # the value is the spring's damping ratio (less damping = more bounce): drawn reversed so right means more
+    wob_row = SliderRow(25, 100, 40, lambda v: f"{round((100 - v) / 0.75)} %")
+    wob_row.slider.setInvertedAppearance(True)
+    wob_row.slider.setInvertedControls(True)
+    blur_row = SliderRow(0, 20, 10, lambda v: f"{v / 10:.1f}×")
+    ed.sl_blur, ed.lb_blur = blur_row.slider, blur_row.label
+    ed.sl_wob, ed.lb_wob = wob_row.slider, wob_row.label
+    ed.sl_amt, ed.lb_amt = amt_row.slider, amt_row.label
+    ed._style_sliders = (blur_row, wob_row, amt_row)
+    for key, srow in (("style.expressiveness", amt_row), ("style.bounce", wob_row), ("style.blur", blur_row)):
+        form_row(form, key, srow)
+        srow.valueChanged.connect(ed._style_changed)
+
+    form.addRow(section("editor.section.details"))
+    ed.cb_bloom, ed.cb_vib, ed.cb_emph = ToggleSwitch(), ToggleSwitch(), ToggleSwitch()
+    lang.bind(ed.cb_bloom, "style.bloom")
+    lang.bind(ed.cb_vib, "style.vibrato")
+    lang.bind(ed.cb_emph, "style.emphasis")
+    for cb in (ed.cb_bloom, ed.cb_vib, ed.cb_emph):
+        cb.setChecked(True)
+        cb.toggled.connect(ed._style_changed)
+        form.addRow(cb)
+
+    form.addRow(section("editor.section.accessibility"))
+    ed.cb_reduce = ToggleSwitch()
     lang.bind(ed.cb_reduce, "style.reduce")
     ed.cb_reduce.setChecked(pkg_attr("system_reduces_motion", reduces_motion_fn)())
     ed.params.reduce = ed.cb_reduce.isChecked()
@@ -69,13 +101,17 @@ def build_style_tab(editor, reduces_motion_fn) -> QWidget:
     ed.cb_reduce.toggled.connect(ed._style_changed)
     form.addRow(ed.cb_reduce)
 
-    ed.cb_fxdebug = QCheckBox()
+    # a developer aid: it lives in the "⋯" menu next to the other effect tools (see export_bar)
+    ed.cb_fxdebug = QAction(ed)
+    ed.cb_fxdebug.setCheckable(True)
     lang.bind(ed.cb_fxdebug, "style.fxDebug")
     lang.bind(ed.cb_fxdebug, "style.fxDebugTip", "setToolTip")
     ed.cb_fxdebug.setVisible(False)
     ed.cb_fxdebug.toggled.connect(lambda _: ed._wordfx_sync())
-    form.addRow(ed.cb_fxdebug)
 
+    ed.fx_section = section("editor.section.experimental")
+    ed.fx_section.setVisible(False)
+    form.addRow(ed.fx_section)
     fx_row = SliderRow(0, 150, 100, lambda v: f"{v} %")
     lang.bind(fx_row.slider, "style.fxIntensityTip", "setToolTip")
     ed.sl_fx, ed.lb_fx, ed.fx_row = fx_row.slider, fx_row.label, fx_row
@@ -84,7 +120,7 @@ def build_style_tab(editor, reduces_motion_fn) -> QWidget:
     ed.fx_label = form.labelForField(ed.fx_row)
     ed.fx_label.setVisible(False)
 
-    ed.cb_fxbg = QCheckBox()
+    ed.cb_fxbg = ToggleSwitch()
     lang.bind(ed.cb_fxbg, "style.fxAdaptBg")
     lang.bind(ed.cb_fxbg, "style.fxAdaptBgTip", "setToolTip")
     ed.cb_fxbg.setChecked(ed.settings.value("wordfx/adapt_bg", True, type=bool))
@@ -92,7 +128,7 @@ def build_style_tab(editor, reduces_motion_fn) -> QWidget:
     ed.cb_fxbg.toggled.connect(lambda v: (ed.settings.setValue("wordfx/adapt_bg", v), ed._wordfx_sync()))
     form.addRow(ed.cb_fxbg)
 
-    ed.cb_kin_start = QCheckBox()  # shown only while Kinetic typography is on (experimental)
+    ed.cb_kin_start = ToggleSwitch()  # shown only while Kinetic typography is on (experimental)
     lang.bind(ed.cb_kin_start, "style.kineticOnStart")
     lang.bind(ed.cb_kin_start, "style.kineticOnStartTip", "setToolTip")
     ed.cb_kin_start.setChecked(ed.settings.value("wordfx/kinetic_on_start", False, type=bool))
@@ -104,25 +140,6 @@ def build_style_tab(editor, reduces_motion_fn) -> QWidget:
     fx_row.valueChanged.connect(lambda _v: ed._fx_action.schedule())
     fx_row.sliderReleased.connect(ed._fx_action.flush)
 
-    blur_row = SliderRow(0, 20, 10, lambda v: f"{v / 10:.1f}×")
-    wob_row = SliderRow(25, 100, 40, lambda v: f"ζ {v / 100:.2f}")
-    amt_row = SliderRow(0, 150, 100, lambda v: f"{v} %")
-    ed.sl_blur, ed.lb_blur = blur_row.slider, blur_row.label
-    ed.sl_wob, ed.lb_wob = wob_row.slider, wob_row.label
-    ed.sl_amt, ed.lb_amt = amt_row.slider, amt_row.label
-    ed._style_sliders = (blur_row, wob_row, amt_row)
-    for key, srow in (("style.blur", blur_row), ("style.bounce", wob_row), ("style.expressiveness", amt_row)):
-        form_row(form, key, srow)
-        srow.valueChanged.connect(ed._style_changed)
-
-    ed.cmb_font = QComboBox()
-    ed.cmb_font.addItem(lang.t("style.fontBundled"), "")
-    lang.bind_fn(ed.cmb_font, "bundled", lambda: ed.cmb_font.setItemText(0, lang.t("style.fontBundled")))
-    for fam in QFontDatabase.families():
-        if not fam.startswith("@") and fam != "Inter Tight":
-            ed.cmb_font.addItem(fam, fam)
-    ed.cmb_font.currentIndexChanged.connect(ed._font_changed)
-    form_row(form, "style.font", ed.cmb_font)
     scroll = QScrollArea()  # con el panel de Corrientes la pestaña ya no cabe sin desplazarse
     scroll.setWidgetResizable(True)
     scroll.setFrameShape(QFrame.NoFrame)

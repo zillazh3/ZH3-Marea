@@ -6,9 +6,10 @@ import os
 from dataclasses import dataclass
 
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel, QSpinBox, QVBoxLayout
+from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel, QSpinBox, QVBoxLayout
 
 from marea.ui import lang
+from marea.ui.widgets import ToggleSwitch
 
 MAX_WORKERS = 4  # the GPU's encoder sessions and memory (each worker holds a full set of decoded video frames) cap the useful number
 
@@ -64,11 +65,13 @@ class AlbumVideoDialog(QDialog):
         form.addRow(lang.t("album.video.container"), self.container)
         form.addRow(lang.t("album.video.transition"), self.transition)
         form.addRow(lang.t("album.video.workers"), self.workers)
-        self.reduce_motion = QCheckBox(lang.t("album.video.reduceMotion"))
+        self.reduce_motion = ToggleSwitch()
+        self.reduce_motion.setText(lang.t("album.video.reduceMotion"))
         self.reduce_motion.setToolTip(lang.t("album.video.reduceMotionTip"))
         self.reduce_motion.setChecked(reduce_motion_setting(settings))
         form.addRow(self.reduce_motion)
-        self.bridge_moments = QCheckBox(lang.t("album.video.bridgeMoments"))
+        self.bridge_moments = ToggleSwitch()
+        self.bridge_moments.setText(lang.t("album.video.bridgeMoments"))
         self.bridge_moments.setToolTip(lang.t("album.video.bridgeMomentsTip"))
         self.bridge_moments.setChecked(bridge_moments_setting(settings))
         form.addRow(self.bridge_moments)

@@ -150,17 +150,13 @@ class ExportBarController:
         lang.bind(ed.codec_actions["h264"], "exportBar.codec.h264Tip", "setToolTip")
         lang.bind(ed.codec_actions["hevc"], "exportBar.codec.hevcTip", "setToolTip")
         lang.bind(ed.codec_actions["av1"], "exportBar.codec.av1Tip", "setToolTip")
-        ed.act_alpha_wm = m.addAction("")
-        lang.bind(ed.act_alpha_wm, "exportBar.alphaWatermark")
-        ed.act_alpha_wm.setCheckable(True)
-        ed.act_alpha_wm.setChecked(ed.settings.value("export/alpha_watermark", True, type=bool))
-        ed.act_alpha_wm.toggled.connect(lambda v: (ed.settings.setValue("export/alpha_watermark", v), ed.refresh_loop()))
-        self._build_chroma_colors_menu(m)
         m.addSeparator()
         lang.bind(m.addAction("", ed.save_project_dialog), "exportBar.saveProject")
         lang.bind(m.addAction("", ed.open_project_dialog), "exportBar.openProject")
         lang.bind(m.addAction("", ed._replace_ttml), "exportBar.replaceLyrics")
         ed.act_fx_sep = m.addSeparator()
+        m.setToolTipsVisible(True)
+        m.addAction(ed.cb_fxdebug)
         ed.act_fxprofile = m.addAction("", ed._open_fx_profile)
         lang.bind(ed.act_fxprofile, "exportBar.fxProfile")
         ed.act_fxprofile.setVisible(False)
@@ -173,8 +169,8 @@ class ExportBarController:
 
     def sync_menu(self):
         ed = self.editor
-        self.sync_chroma_colors_menu()
         fx = ed.settings.value("experimental/wordfx", False, type=bool)
+        ed.cb_fxdebug.setVisible(fx)
         ed.act_fxprofile.setVisible(fx)
         ed.act_fxgallery.setVisible(fx)
         ed.act_fx_sep.setVisible(fx)
@@ -188,43 +184,6 @@ class ExportBarController:
             a.setEnabled(found is None or any(codec in cs for cs in found.values()))
         ed.codec_menu.setEnabled(ed.settings.value("export/target", "mp4") not in ffmpeg.ALPHA_TARGETS)  # WebM/ProRes/PNG traen su códec
         self.update_summary()
-
-    def _build_chroma_colors_menu(self, menu: QMenu):
-        ed = self.editor
-        self.chroma_colors_menu = menu.addMenu("")
-        lang.bind(self.chroma_colors_menu, "exportBar.chromaColors.title", "setTitle")
-        self.chroma_colors_menu.setToolTipsVisible(True)
-        self.chroma_color_actions = {}
-        for role in ("background", "lyrics", "accent"):
-            action = self.chroma_colors_menu.addAction("")
-            action.triggered.connect(lambda _=False, r=role: self._pick_chroma_color(r))
-            lang.bind(action, "exportBar.chromaColors.note", "setToolTip")
-            self.chroma_color_actions[role] = action
-        self.chroma_colors_menu.addSeparator()
-        lang.bind(self.chroma_colors_menu.addAction("", ed.use_chroma_artwork_colors), "exportBar.chromaColors.artwork")
-        lang.bind(self.chroma_colors_menu.addAction("", lambda: ed.set_chroma_color("accent", None)), "exportBar.chromaColors.autoAccent")
-        self.chroma_invert_action = self.chroma_colors_menu.addAction("")
-        lang.bind(self.chroma_invert_action, "exportBar.chromaColors.invert")
-        self.chroma_invert_action.setCheckable(True)
-        self.chroma_invert_action.toggled.connect(ed.set_chroma_inversion)
-        self.chroma_colors_menu.addSeparator()
-        lang.bind(self.chroma_colors_menu.addAction("", ed.reset_chroma_colors), "exportBar.chromaColors.reset")
-        self.chroma_colors_menu.aboutToShow.connect(self.sync_chroma_colors_menu)
-        lang.bind_fn(self.chroma_colors_menu, "colors", self.sync_chroma_colors_menu)
-
-    def sync_chroma_colors_menu(self):
-        ed = self.editor
-        visible = ed.lyrics_mode() == "chroma"
-        self.chroma_colors_menu.menuAction().setVisible(visible)
-        if not visible:
-            return
-        colors = ed.chroma_colors
-        for role, action in self.chroma_color_actions.items():
-            rgb = getattr(colors, role)
-            value = QColor(*rgb).name().upper() if rgb is not None else lang.t("exportBar.chromaColors.auto")
-            action.setText(lang.t(f"exportBar.chromaColors.{role}", value=value))
-        with blocked_signals(self.chroma_invert_action):
-            self.chroma_invert_action.setChecked(colors.invert)
 
     def _pick_chroma_color(self, role: str):
         ed = self.editor

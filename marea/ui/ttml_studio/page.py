@@ -124,7 +124,7 @@ class StudioPage(QWidget):
         self.btn_prepare = make_button("", "Ghost", self._to_prepare)
         lang.bind(self.btn_prepare, "studio.backToLyrics")
         self.btn_prepare.setVisible(False)
-        self.btn_edit = make_button("", "Ghost", lambda: self.stack.setCurrentIndex(EDIT))
+        self.btn_edit = make_button("", "Ghost", self._back_to_edit)
         lang.bind(self.btn_edit, "studio.backToEdit")
         self.btn_edit.setVisible(False)
         head.addWidget(title)
@@ -134,9 +134,12 @@ class StudioPage(QWidget):
         lay.addLayout(head)
 
         self.stack = QStackedWidget()
-        self.empty = EmptyState("studio-nav", "", "")
+        self.empty = EmptyState("studio-nav", "", "", [("", lambda *_: self.editor.search_requested.emit(), True),
+                                                       ("", lambda *_: self.editor.open_requested.emit(), False)])
         lang.bind(self.empty.head, "studio.empty.title")
         lang.bind(self.empty.body, "studio.empty.body")
+        lang.bind(self.empty.buttons[0], "nav.search")
+        lang.bind(self.empty.buttons[1], "home.openProject")
         self.prepare = PrepareView()
         self.stack.addWidget(self.empty)
         self.stack.addWidget(scrollable(self.prepare))
@@ -704,12 +707,13 @@ class StudioPage(QWidget):
         self._after_edit()
 
     def _after_edit(self):
-        self.timeline.refresh()
-        self.sheet.fill(self.session)
-        self._refresh_inspector()
+        issues = self.session.review_issues() if self.session else {}  # once per edit, shared by everything below
+        self.timeline.refresh(issues)
+        self.sheet.fill(self.session, issues)
+        self._refresh_inspector(issues)
         self.btn_undo.setEnabled(bool(self.session and self.session._undo))
         self.btn_redo.setEnabled(bool(self.session and self.session._redo))
-        blockers = self._blockers()
+        blockers = self._blockers(issues)
         self.btn_export.setEnabled(bool(self.session) and not blockers)
         if blockers:
             labels = verse_labels(self.session.alignment.lines)
@@ -723,12 +727,13 @@ class StudioPage(QWidget):
         found = self.session.find(self.timeline.selected) if (self.session and self.timeline.selected) else None
         return found[1] if found and found[0] == "line" else None
 
-    def _refresh_inspector(self):
+    def _refresh_inspector(self, issues: dict | None = None):
         line = self._selected_line()
         for w in self._inspector_widgets:
             w.setEnabled(line is not None)
-        issues = self.session.review_issues() if self.session else {}
-        flagged = self._review_lines()
+        if issues is None:
+            issues = self.session.review_issues() if self.session else {}
+        flagged = self._review_lines(issues)
         self._show_counts(issues)
         self.btn_prev_review.setEnabled(bool(flagged))
         self.btn_next_review.setEnabled(bool(flagged))
@@ -779,17 +784,15 @@ class StudioPage(QWidget):
             text += f' · <span style="color:{severity_color(severity(issues[line.id]))}">{why}</span>'
         self.lb_context.setText(text)
 
-    def _review_lines(self) -> list[str]:
+    def _review_lines(self, issues: dict | None = None) -> list[str]:
         if not self.session:
             return []
-        issues = self.session.review_issues()
+        if issues is None:
+            issues = self.session.review_issues()
         return [l.id for l in sorted(self.session.alignment.lines, key=lambda l: l.start) if l.id in issues]
 
-    def _blockers(self) -> list[str]:
-        if not self.session:
-            return []
-        issues = self.session.review_issues()
-        return [i for i in self._review_lines() if severity(issues[i]) == "block"]
+    def _blockers(self, issues: dict) -> list[str]:
+        return [i for i in self._review_lines(issues) if severity(issues[i]) == "block"]
 
     def _review_step(self, step: int):
         ids = self._review_lines()
@@ -1070,17 +1073,27 @@ class StudioPage(QWidget):
     def _show_time(self, ms: float):
         self.lb_time.setText(f"{fmt_clock(ms)} / {fmt_clock(self._duration())}")
 
+    def _back_to_edit(self):
+        if self.prepare.stems() != self._stems_loaded:  # another stem file was picked while away
+            self._stop()
+            self._load_sources()
+        self.stack.setCurrentIndex(EDIT)
+
     def _load_sources(self):
         """The source switcher offers the song and each stem the person brought."""
+        self._stems_loaded = self.prepare.stems()
         cb = self.cb_source
         cb.blockSignals(True)
         cb.clear()
         cb.addItem(lang.t("studio.src.mix"), "mix")
-        for kind, path in self.prepare.stems().items():
+        for kind, path in self._stems_loaded.items():
             if path:
                 cb.addItem(lang.t(f"studio.stems.{kind}"), kind)
         cb.blockSignals(False)
         cb.setVisible(cb.count() > 1)
+        # the person may have picked another file for a stem since it was decoded
+        self._samples = {"mix": self._samples.get("mix")}
+        self._peaks = {k: v for k, v in self._peaks.items() if k == "mix"}
         self._source = "mix"
         self._use_samples("mix")
 

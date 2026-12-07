@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QIcon, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QScrollArea,
+from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea,
                                QSpinBox, QVBoxLayout, QWidget)
 
 from marea.model.chroma import FX_IDS, GLITCH_MODES, MOODS, AtmosphereOptions
@@ -12,8 +12,8 @@ from marea.render.atmosphere import PRESETS, detect_mood
 from marea.render.intensity import Intensity
 from marea.ui import lang, theme
 from marea.ui.editor.span_timeline import SpanTimeline
-from marea.ui.editor.style_tab import form_row
-from marea.ui.widgets import CoalescedAction, SliderRow, blocked_signals, make_button
+from marea.ui.editor.style_tab import form_row, section
+from marea.ui.widgets import CoalescedAction, SliderRow, ToggleSwitch, blocked_signals, make_button
 
 MOOD_KEYS = {"auto": "atmosphere.mood.auto", "stellar": "atmosphere.mood.stellar", "love": "atmosphere.mood.love",
              "fire": "atmosphere.mood.fire", "rain": "atmosphere.mood.rain", "void": "atmosphere.mood.void",
@@ -24,13 +24,6 @@ FX_KEYS = {"sparkles": "atmosphere.fx.sparkles", "shooting": "atmosphere.fx.shoo
 GLITCH_KEYS = {"off": "atmosphere.glitch.off", "auto": "atmosphere.glitch.auto", "custom": "atmosphere.glitch.custom"}
 COLOR_KEYS = {"star_color": ("atmosphere.starColor", "atmosphere.pickStar"), "fx_color": ("atmosphere.fxColor", "atmosphere.pickFx")}
 assert set(MOOD_KEYS) == {"auto", *MOODS} and set(FX_KEYS) == set(FX_IDS) and set(GLITCH_KEYS) == set(GLITCH_MODES)
-
-
-def _section(key: str) -> QLabel:
-    label = QLabel()
-    lang.bind(label, key)
-    label.setObjectName("Caption")
-    return label
 
 
 class AtmosphereController:
@@ -45,7 +38,7 @@ class AtmosphereController:
         self._playhead = 0.0
 
     # ---------------- build ----------------
-    def build_tab(self) -> QWidget:
+    def build_tab(self, colors: QWidget) -> QWidget:
         ed = self.ed
         body = QWidget()
         box = QVBoxLayout(body)
@@ -53,10 +46,10 @@ class AtmosphereController:
         box.setSpacing(theme.SPACE[2])
         pct = lambda v: f"{v} %"  # noqa: E731
 
-        box.addWidget(_section("atmosphere.sky"))
-        self.cb_enabled = QCheckBox()
-        lang.bind(self.cb_enabled, "atmosphere.enable")
-        box.addWidget(self.cb_enabled)
+        box.addWidget(colors)
+        self.cb_enabled = ToggleSwitch()
+        lang.bind(self.cb_enabled, "atmosphere.enable", "setToolTip")
+        box.addWidget(section("atmosphere.sky", self.cb_enabled))
         self.lb_detect = QLabel()
         self.lb_detect.setObjectName("Caption")
         self.lb_detect.setWordWrap(True)
@@ -81,7 +74,7 @@ class AtmosphereController:
         self.sl_density, self.sl_intensity = SliderRow(0, 100, 50, pct), SliderRow(0, 100, 60, pct)
         form_row(form, "atmosphere.density", self.sl_density)
         form_row(form, "atmosphere.intensity", self.sl_intensity)
-        self.cb_links = QCheckBox()
+        self.cb_links = ToggleSwitch()
         lang.bind(self.cb_links, "atmosphere.links")
         form.addRow(self.cb_links)
         self.color_buttons = {}
@@ -92,24 +85,25 @@ class AtmosphereController:
         self.btn_auto_colors = make_button("", "Ghost", self._auto_colors)
         lang.bind(self.btn_auto_colors, "atmosphere.autoColors")
         form.addRow(self.btn_auto_colors)
-        self.cb_fx_auto = QCheckBox()
+        form.addRow(section("editor.section.effects"))
+        self.cb_fx_auto = ToggleSwitch()
         lang.bind(self.cb_fx_auto, "atmosphere.fxAuto")
         form.addRow(self.cb_fx_auto)
         self.fx_box = QWidget()
-        grid = QVBoxLayout(self.fx_box)
+        grid = QGridLayout(self.fx_box)  # a real multi-selection: it stays as checkboxes
         grid.setContentsMargins(theme.SPACE[3], 0, 0, 0)
-        grid.setSpacing(2)
+        grid.setSpacing(theme.SPACE[1])
         self.fx_checks = {}
         for fx, key in FX_KEYS.items():
             cb = QCheckBox()
             lang.bind(cb, key)
             self.fx_checks[fx] = cb
-            grid.addWidget(cb)
+            grid.addWidget(cb, *divmod(len(self.fx_checks) - 1, 2))
         form.addRow(self.fx_box)
         box.addWidget(sky)
         self.sky = sky
 
-        box.addWidget(_section("atmosphere.glitchTitle"))
+        box.addWidget(section("atmosphere.glitchTitle"))
         gl = QWidget()
         gform = QFormLayout(gl)
         gform.setContentsMargins(0, 0, 0, 0)
@@ -119,6 +113,7 @@ class AtmosphereController:
         form_row(gform, "atmosphere.glitchMode", self.cmb_glitch)
         self.sl_glitch = SliderRow(0, 100, 50, pct)
         form_row(gform, "atmosphere.amount", self.sl_glitch)
+        self.glitch_form = gform
         self.timeline = SpanTimeline()
         self.timeline.setMinimumHeight(84)
         gform.addRow(self.timeline)
@@ -156,26 +151,24 @@ class AtmosphereController:
         gform.addRow(self.span_box)
         box.addWidget(gl)
 
-        box.addWidget(_section("atmosphere.echoTitle"))
-        eb = QWidget()
+        self.cb_echo = ToggleSwitch()
+        lang.bind(self.cb_echo, "atmosphere.echo", "setToolTip")
+        box.addWidget(section("atmosphere.echoTitle", self.cb_echo))
+        eb = self.echo_body = QWidget()
         eform = QFormLayout(eb)
         eform.setContentsMargins(0, 0, 0, 0)
         eform.setVerticalSpacing(theme.SPACE[2])
-        self.cb_echo = QCheckBox()
-        lang.bind(self.cb_echo, "atmosphere.echo")
-        eform.addRow(self.cb_echo)
         self.sl_echo = SliderRow(0, 100, 60, pct)
         form_row(eform, "atmosphere.echoAmount", self.sl_echo)
         box.addWidget(eb)
 
-        box.addWidget(_section("atmosphere.vhsTitle"))
-        vh = QWidget()
+        self.cb_vhs = ToggleSwitch()
+        lang.bind(self.cb_vhs, "atmosphere.vhs", "setToolTip")
+        box.addWidget(section("atmosphere.vhsTitle", self.cb_vhs))
+        vh = self.vhs_body = QWidget()
         vform = QFormLayout(vh)
         vform.setContentsMargins(0, 0, 0, 0)
         vform.setVerticalSpacing(theme.SPACE[2])
-        self.cb_vhs = QCheckBox()
-        lang.bind(self.cb_vhs, "atmosphere.vhs")
-        vform.addRow(self.cb_vhs)
         self.sl_vhs = SliderRow(0, 100, 50, pct)
         form_row(vform, "atmosphere.amount", self.sl_vhs)
         box.addWidget(vh)
@@ -360,6 +353,8 @@ class AtmosphereController:
                     value = QColor(*rgb).name().upper()
                 btn.setText(lang.t(COLOR_KEYS[role][0], value=value))
             self.sky.setEnabled(a.enabled)
+            self.echo_body.setEnabled(a.echo)
+            self.vhs_body.setEnabled(a.vhs)
             self.fx_box.setEnabled(a.enabled and a.fx is not None)
             self._sync_timeline(a)
             plan = ed._wordfx.chroma_plan if hasattr(ed, "_wordfx") else None
@@ -382,7 +377,7 @@ class AtmosphereController:
         self.btn_clear_spans.setVisible(custom)
         self.btn_detect.setVisible(custom)
         self.btn_edit_detected.setVisible(auto)
-        self.sl_glitch.setVisible(a.glitch == "auto")
+        self.glitch_form.setRowVisible(self.sl_glitch, a.glitch == "auto")  # its label hides with it
         hint = lang.t("atmosphere.glitchHint")
         if intensity is not None and intensity.source == "lyrics":
             hint += " " + lang.t("atmosphere.glitchEstimated")

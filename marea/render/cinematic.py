@@ -34,6 +34,7 @@ CHUNK_FRAMES = 24       # ~0.8–1.0 s por bloque: menos spawns de ffmpeg manten
 CACHE_CHUNKS_ASYNC = 4
 CACHE_CHUNKS_SYNC = 2
 IMG_CACHE_FRAMES = 8    # skia copies of raw frames: only re-draws of the same frame and the loop seam pair reuse them
+DECODE_TIMEOUT_S = 30.0  # a hung ffmpeg fails its chunk instead of the render
 PREVIEW_FFMPEG_THREADS = "2"  # preview decodes must not starve the desktop (an uncapped ffmpeg froze even the taskbar)
 EXACT_WAIT_S = 10.0     # loop preview: wait for the worker's exact frame instead of decoding on the UI thread
 LOOKAHEAD_MS = 900.0    # pre-carga antes de entrar a un intervalo durante la reproducción en vivo
@@ -474,18 +475,19 @@ class VideoDecoder:
         with self._cond:
             self._cond.wait_for(lambda: self._closed or (not self._queue and not self._inflight), timeout=timeout)
 
-    def _run_ffmpeg_raw(self, t0_s: float, count: int) -> bytes | None:
+    def _run_ffmpeg_raw(self, t0_s: float, count: int) -> list[bytearray]:
+        """Up to `count` RGBA frames from `t0_s`; [] when nothing could be decoded."""
         p = Path(self.resource.path)
         if not p.is_file():
             with self._lock:
                 self._broken = True
-            return None
+            return []
         try:
             ffmpeg_bin = find_ffmpeg()
         except FileNotFoundError:
             with self._lock:
                 self._broken = True
-            return None
+            return []
 
         cmd = [
             ffmpeg_bin, "-hide_banner", "-loglevel", "error",
@@ -497,20 +499,31 @@ class VideoDecoder:
             "-frames:v", str(count),
             "-f", "rawvideo", "-pix_fmt", "rgba", "-",
         ]
-        proc = None
+        proc = watchdog = None
+        timed_out = threading.Event()
+        frames: list[bytearray] = []
         try:
             flags = NO_WINDOW | (getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) if self.async_decode else 0)
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=flags)
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=flags, bufsize=0)
             with self._lock:
                 if self._closed:
                     proc.kill()
                     proc.wait()
-                    return None
+                    return []
                 self._active_proc = proc
-            out, _ = proc.communicate(timeout=30)
-            if proc.returncode != 0 and not out:
-                return None
-            return out
+            watchdog = threading.Timer(DECODE_TIMEOUT_S, lambda: (timed_out.set(), proc.kill()))
+            watchdog.start()
+            # one buffer per frame, filled from the pipe: communicate() plus slicing cost more CPU than the decode itself
+            while len(frames) < count:
+                buf = bytearray(self._frame_bytes)
+                view = memoryview(buf)
+                while view and (n := proc.stdout.readinto(view)):
+                    view = view[n:]
+                if view:
+                    break
+                frames.append(buf)
+            proc.wait(timeout=DECODE_TIMEOUT_S)
+            return [] if timed_out.is_set() else frames
         except (OSError, subprocess.SubprocessError):
             if proc is not None:
                 try:
@@ -518,8 +531,12 @@ class VideoDecoder:
                     proc.wait()
                 except OSError:
                     pass
-            return None
+            return []
         finally:
+            if watchdog is not None:
+                watchdog.cancel()
+            if proc is not None and proc.stdout is not None:
+                proc.stdout.close()
             with self._lock:
                 if self._active_proc is proc:
                     self._active_proc = None
@@ -528,11 +545,7 @@ class VideoDecoder:
         k0 = chunk_id * CHUNK_FRAMES
         t0 = k0 * self.fps_den / self.fps_num
         need = min(CHUNK_FRAMES, max(1, self.max_frames - k0))
-        out = self._run_ffmpeg_raw(t0, need)
-        frames: list[bytes] = []
-        if out:
-            n_got = len(out) // self._frame_bytes
-            frames = [out[i * self._frame_bytes:(i + 1) * self._frame_bytes] for i in range(n_got)]
+        frames = self._run_ffmpeg_raw(t0, need)
 
         # Si el contenedor reportó unos ms de más al final y `t0` cayó justo tras el último PTS, sostenemos el último frame válido
         with self._lock:
@@ -543,8 +556,8 @@ class VideoDecoder:
             else:
                 back_s = max(0.0, self.resource.duration_ms / 1000.0 - max(0.25, 2.0 * self.fps_den / self.fps_num))
                 tail = self._run_ffmpeg_raw(back_s, 1)
-                if tail and len(tail) >= self._frame_bytes:
-                    self._last_tail_raw = tail[:self._frame_bytes]
+                if tail:
+                    self._last_tail_raw = tail[0]
                     frames = [self._last_tail_raw]
 
         with self._lock:

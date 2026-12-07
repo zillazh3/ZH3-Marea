@@ -815,6 +815,7 @@ def _editor_with_moments(make_window, qapp):
     e.project.cinematic.enabled = True
     e.project.cinematic.moments.enabled = True
     e.select_range(0, len(e.project.lyrics.lines) - 1)
+    e._cinematic.sync_moment_controls()
     e._cinematic.sync_moments()
     return e, e._cinematic
 
@@ -937,14 +938,18 @@ def test_an_export_does_not_overwrite_the_tooltip_report_and_a_failed_analysis_i
 
 
 # ---------------------------------------------------------------- phase 6: old projects, shared starts, bundled looks, GPU
-def test_projects_saved_before_the_moments_open_with_them_off_and_new_ones_have_them_on():
-    assert cine_model.CinematicConfig().moments.enabled and MomentSettings().enabled  # new projects
+def test_moments_are_opt_in_and_older_projects_look_as_they_did():
+    assert not cine_model.CinematicConfig().moments.enabled  # new projects: nothing turns itself on
     old = cine_model.to_dict(cine_model.CinematicConfig(enabled=True))
     old.pop("moments")
     back = cine_model.from_dict(old)
     assert back.enabled and back.moments == MomentSettings(enabled=False)  # a re-export of an old project looks as it did
-    kept = cine_model.to_dict(cine_model.CinematicConfig(enabled=True))
+    kept = cine_model.to_dict(cine_model.CinematicConfig(enabled=True, moments=MomentSettings()))
     assert cine_model.from_dict(kept).moments.enabled  # a file that has the key keeps what it says
+    hidden = cine_model.to_dict(cine_model.CinematicConfig(moments=MomentSettings()))
+    assert cine_model.from_dict(hidden).moments.enabled  # saved now, without the cinematic mode: they are independent
+    hidden.pop("moments_standalone")
+    assert not cine_model.from_dict(hidden).moments.enabled  # saved back when they needed it: still invisible
     assert cine_model.from_dict(cine_model.to_dict(cine_model.from_dict(old))).moments.enabled is False  # and the choice survives a save
 
 
@@ -988,11 +993,12 @@ def test_every_bundled_corriente_carries_moments_settings_and_bajamar_is_the_def
     for name in ("Bajamar", "Pleamar", "Niebla", "Abisal"):
         info = store.get(name)
         sec = info.preset["cinematica"]
-        assert set(sec) == {k for k, v in FIELDS.items() if v[0] == "cinematica"}, name
+        # no "mom_enabled": applying a Corriente keeps the user's Moments switch, so nothing turns on by itself
+        assert set(sec) == {k for k, v in FIELDS.items() if v[0] == "cinematica"} - {"mom_enabled"}, name
     base = MomentSettings()
     b = store.get("Bajamar").preset["cinematica"]
-    assert (b["mom_enabled"], b["mom_intensity"], b["mom_frequency"], b["mom_min_duration_s"], b["mom_letterbox"], b["mom_time_dilation"], b["mom_grade"]) == (
-        base.enabled, base.intensity, base.frequency, base.min_duration_s, base.letterbox, base.time_dilation, base.grade)
+    assert (b["mom_intensity"], b["mom_frequency"], b["mom_min_duration_s"], b["mom_letterbox"], b["mom_time_dilation"], b["mom_grade"]) == (
+        base.intensity, base.frequency, base.min_duration_s, base.letterbox, base.time_dilation, base.grade)
     assert store.get("Pleamar").preset["cinematica"]["mom_frequency"] == "frequent" and not store.get("Niebla").preset["cinematica"]["mom_letterbox"]
 
 

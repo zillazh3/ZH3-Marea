@@ -15,6 +15,7 @@ from marea.engine.interlude import HIDDEN, interlude_snap, plan_interlude
 from marea.engine.layout import INACTIVE_SCALE, blur_level, pos_y_policy
 from marea.engine.springs import Spr, Spring
 from marea.engine.tuning import TUNING
+from marea.lab.alignment import BG_ROLES
 from marea.model.lyrics import Interlude, Line, Lyrics, Syllable
 
 log = logging.getLogger(__name__)
@@ -95,7 +96,7 @@ class Word:
 
 class Dot:
     def __init__(self):
-        self.sp = Spr(0.5, 1.6, 0.5)
+        self.sp = Spr(1.0, 1.6, 0.5)
         self.yp = Spr(0, 2.1, 0.32)
         self.prev = 0.0
         self.op, self.scale, self.y = 0.0, 1.0, 0.0
@@ -115,6 +116,7 @@ class Item:
         self.h = 0.0
         self.on = False
         self.duet = False
+        self.lead = None  # (begin, end) of the main voice in s from `start`; None for gaps, credit and background-only lines
         self.speed = 1.0  # interludio: factor de velocidad de su animación (>1 en intros más cortas que el plan mínimo)
         self.motion = ""  # perfil automático de la capa por carácter (motion.pick); vacío en interludios y crédito
         self.approx = False  # letra por línea (tiempos repartidos): barrido continuo en vez de animar palabra por palabra
@@ -230,6 +232,8 @@ class Engine:
             return L
         L = Item("line", idx, src, src.start / 1000, src.end / 1000)
         L.duet = src.agent == "v2"
+        if src.syllables and src.role not in BG_ROLES:
+            L.lead = (src.syllables[0].begin / 1000 - L.start, src.syllables[-1].end / 1000 - L.start)
         L.approx = src.approx
         L.motion = motion.pick(src)
         L.words = _words(src.syllables, False, idx, src.approx)
@@ -297,12 +301,23 @@ class Engine:
         for i, L in enumerate(self.items):
             if L.start <= self.t + LOOKAHEAD and not L.is_credit:
                 a = i
-        return a
+        return self._prefer_lead(a)
+
+    def _prefer_lead(self, newest, eps=0.0):
+        """The main voice owns the scroll: the latest line whose lead is being sung, else `newest` (an early adlib or
+        background-only line does not pull the column away from the line still being sung)."""
+        now = self.t + LOOKAHEAD + eps
+        for i in range(min(newest, len(self.items) - 1), -1, -1):  # no items: a song without lyrics
+            L = self.items[i]
+            if L.lead and L.start + L.lead[0] <= now < L.start + L.lead[1]:
+                return i
+        return newest
 
     def _find_live(self, a):
-        """El scroll sigue a `a`, pero una línea anterior cuya voz de fondo aún canta (Line.end la incluye) sigue viva."""
-        # ponytail: solo mira 3 líneas atrás; subir si hay x-bg que se extienda más allá
-        return frozenset([a] + [i for i in range(0, a) if self.items[i].kind == "line" and self.t < self.items[i].end and self.items[i].end > self.items[a].start])
+        """El scroll sigue a `a`, pero una línea anterior cuya voz de fondo aún canta (Line.end la incluye) sigue viva, y
+        también las secundarias que ya empezaron mientras el ancla espera a la voz principal."""
+        return frozenset([a] + [i for i in range(0, a) if self.items[i].kind == "line" and self.t < self.items[i].end and self.items[i].end > self.items[a].start]
+                         + [i for i in range(a + 1, len(self.items)) if self.items[i].kind == "line" and self.items[i].start <= self.t + LOOKAHEAD])
 
     def _relayout(self, reason, now):
         P, items, active = self.p, self.items, self.active
@@ -398,7 +413,7 @@ class Engine:
         L.grp_op, L.grp_sc, L.phase = op, sc, phase
         for i, dot in enumerate(L.dots):
             fi = f[i]
-            dot.sp.g = 0.5 + 0.8 * fi
+            dot.sp.g = 1.0 + 0.3 * fi  # unlit already at Apple Music size (~0.3 em); lighting adds a slight swell
             if dt:
                 v = dot.sp.step(dt)
             else:

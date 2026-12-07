@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView,
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView,
                                QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStackedWidget, QTableView, QVBoxLayout, QWidget)
 
 from marea import accel
@@ -37,7 +37,7 @@ from marea.ui.album.video_dialog import bridge_moments_setting, reduce_motion_se
 from marea.ui.album.video_dialog import AlbumVideoDialog
 from marea.ui.album.table import (CINEMATIC, FORMAT, LENGTH, LYRICS, MODE_KEYS, NUM, STYLE, AlbumDelegate, AlbumTableModel,
                                   audio_paths)
-from marea.ui.widgets import EmptyState, SliderRow, blocked_signals, make_button
+from marea.ui.widgets import EmptyState, SliderRow, ToggleSwitch, blocked_signals, make_button
 
 EDL_FPS = 60  # the video's frame rate: markers land on its frames
 
@@ -145,7 +145,7 @@ class AlbumPage(QWidget):
         self.btn_look = self._build_look_menu()  # acts on the selected songs
         style_row.addWidget(self.btn_look)
 
-        self.cb_wm = QCheckBox()
+        self.cb_wm = ToggleSwitch()
         lang.bind(self.cb_wm, "album.watermark.on")
         self.ed_wm = QLineEdit()
         self.ed_wm.setMaxLength(60)
@@ -154,7 +154,7 @@ class AlbumPage(QWidget):
         self.cmb_wm_side = QComboBox()
         lang.bind_items(self.cmb_wm_side, [("editor.watermark.left", "left"), ("editor.watermark.right", "right")])
         lang.bind(self.cmb_wm_side, "editor.watermark.position", "setAccessibleName")
-        self.cb_wm_glyph = QCheckBox()
+        self.cb_wm_glyph = ToggleSwitch()
         lang.bind(self.cb_wm_glyph, "editor.watermark.glyph")
         self.lb_wm_alpha = QLabel()
         self.lb_wm_alpha.setObjectName("Caption")
@@ -501,7 +501,7 @@ class AlbumPage(QWidget):
 
         def prepare():
             effects = album_wordfx_plans(snapshot, flags, near)  # first: the moment plans reuse its audio analysis
-            return window_audio(album, *window), album_moment_plans(snapshot, transition_ms, bridge=bridge), effects
+            return window_audio(album, *window), album_moment_plans(snapshot, transition_ms, bridge=bridge, near=near), effects
 
         def ready(r):
             same = tuple(album.tracks) == tracks

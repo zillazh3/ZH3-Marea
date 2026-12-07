@@ -157,6 +157,7 @@ QLabel#H2 {{ font-size: {f['lg']}px; font-weight: 600; }}
 QLabel#Body {{ font-size: {f['md']}px; color: {t.text_muted}; }}
 QLabel#Muted {{ color: {t.text_muted}; }}
 QLabel#Caption {{ font-size: {f['xs']}px; color: {t.text_faint}; }}
+QLabel#Section {{ font-size: {f['sm']}px; font-weight: 600; color: {t.text_muted}; }}
 QLabel#TitleText {{ font-size: {f['sm']}px; font-weight: 500; color: {t.text_muted}; }}
 QLabel#SidebarName {{ font-size: {f['md']}px; font-weight: 700; }}
 QLabel#PlayerTitle {{ font-size: {f['sm']}px; font-weight: 600; }}
@@ -176,7 +177,6 @@ QPushButton:default:focus {{ border-color: {t.text}; }}
 QPushButton#Chip {{ padding: {SPACE[1]}px {SPACE[3]}px; }}
 QPushButton#CommandBtn {{ text-align: left; padding: {SPACE[2]}px 12px; color: {t.text_muted}; background: {t.surface}; }}
 QPushButton#CommandBtn:hover {{ background: {t.hover}; color: {t.text}; }}
-QFrame#NavSep {{ background: {t.border}; border: none; }}
 QPushButton#CaptionBtn, QPushButton#IconBtn {{ border: none; padding: 0; background: transparent; }}
 QPushButton#CaptionBtn {{ border-radius: 0; }}
 QPushButton#CaptionBtn:hover {{ background: {t.hover}; }}

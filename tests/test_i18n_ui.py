@@ -104,4 +104,4 @@ def test_no_spanish_left_in_english(window, qapp):
 
 def test_spanish_untouched_by_the_catalog(window):
     """Spanish catalog texts must match what the app showed before i18n (spot-check the shell)."""
-    assert {i18n.t(k) for k in ("nav.home", "nav.search")} == {"Inicio", "Buscar"}
+    assert {i18n.t(k) for k in ("nav.home", "nav.search")} == {"Inicio", "Buscar canción"}

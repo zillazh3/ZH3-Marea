@@ -220,7 +220,7 @@ def test_not_connected_guides_to_settings(make_window, qapp, tmp_path):
     assert page.stack.currentWidget() is page.hint  # search stays available via Deezer without Spotify
     assert home.now.isVisibleTo(home) and home.connect_hint.isVisibleTo(home) and not home.card.isVisibleTo(home)
     page.btn_settings.click()
-    assert win.pages.currentWidget() is win.page_settings and win.sidebar.current() == 7
+    assert win.pages.currentWidget() is win.page_settings and win.sidebar.current() == 8
     type_query(win, "hola")
     assert until(lambda: page.list.count() == 1 and page.list.item(0).data(TRACK_ROLE).provider == "deezer")
 
@@ -233,7 +233,7 @@ def test_home_follows_what_is_playing(env):
     services.poll()
     assert until(lambda: home.now.isVisibleTo(home) and home.card.isVisibleTo(home) and not home.connect_hint.isVisibleTo(home))
     assert home.card.title.text() == "La que suena" and home.card.state.text() == "SONANDO AHORA"
-    assert until(lambda: home.card.badge.text() == "Letra por línea" and home.card._has_cover)
+    assert until(lambda: home.card.badge.text() == "Letra por línea" and home.card.art is not None)
     assert win.sidebar.player.title.text().startswith("La que suena") and win.sidebar.player.playing
     sp.playing = Playback(T(7, "La que suena"), 9000, False, 1700000001000)
     services._polling = False
@@ -343,9 +343,9 @@ def test_settings_connect_flow_and_errors(make_window, qapp, tmp_path):
     body.btn_connect.click()
     assert until(lambda: body.status.text() == "Conectado")
     assert services.settings.value("spotify/client_id") == "mi-client-id"
-    assert win.sidebar.spotify.dot.ok and body.btn_disconnect.isEnabled() and not body.btn_connect.isEnabled()
+    assert win.sidebar.player.dot.ok and body.btn_disconnect.isEnabled() and not body.btn_connect.isEnabled()
     body.btn_disconnect.click()
-    assert body.status.text() == "Sin conectar" and not win.sidebar.spotify.dot.ok and not sp.connected
+    assert body.status.text() == "Sin conectar" and not win.sidebar.player.dot.ok and not sp.connected
 
 
 def _poll(services):

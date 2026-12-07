@@ -9,7 +9,7 @@ from dataclasses import fields, replace
 from types import SimpleNamespace
 
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from marea.demo_cover import demo_cover
 from marea.engine.engine import Params
@@ -17,7 +17,7 @@ from marea.model.lyrics import Line, Lyrics, Syllable
 from marea.render.scene import Style
 from marea.ui import lang, theme
 from marea.ui.preview import PreviewWidget
-from marea.ui.widgets import SliderRow, blocked_signals, make_button
+from marea.ui.widgets import SliderRow, ToggleSwitch, blocked_signals, make_button
 from marea.wordfx import config, library, rules as rules_mod, variants
 from marea.wordfx.config import FxConfig
 from marea.wordfx.plan import build_plan
@@ -90,7 +90,7 @@ class WordFxGallery(QDialog):
         self.cmb_cat.addItems(self.cats)
         for code, name in LANGS:
             self.cmb_lang.addItem(name, code)
-        self.cb_light = QCheckBox()
+        self.cb_light = ToggleSwitch()
         lang.bind(self.cb_light, "wordfxUi.gallery.light")
         lang.bind(self.cb_light, "wordfxUi.gallery.lightTip", "setToolTip")
         self.lbl_word = QLabel()

@@ -1055,6 +1055,7 @@ def test_13_dynamic_trim_counts_durations_and_controlled_variation(win, tmp_path
     e.import_video(vid)
     assert until(lambda: not e._video_busy and e.project.cinematic.primary_video is not None)
 
+    analyze_audio(e.project.audio_samples, local.RATE)  # cached: "suggest" answers at once
     e._suggest_cinematic()
     seq_ui_1 = [(iv.start_ms, iv.end_ms) for iv in e.project.cinematic.intervals]
     e._suggest_cinematic()
@@ -1170,8 +1171,8 @@ def test_15_opening_video_trim_and_exact_soundtrack_export_duration_match(win, t
     assert 3300.0 <= open_trim <= 3850.0, open_trim
     assert e.sp_open_trim.value() == pytest.approx(open_trim / 1000.0, abs=0.02)
 
-    e._suggest_cinematic()
-    assert len(e.project.cinematic.intervals) >= 1
+    e._suggest_cinematic()  # the audio may not be analysed yet: then the answer arrives from the thread pool
+    assert until(lambda: len(e.project.cinematic.intervals) >= 1)
     for iv in e.project.cinematic.intervals:
         assert iv.video_start_ms >= open_trim - 15.0  # jamás entra en el leader negro ni en la intro azul descartada
         assert iv.video_end_ms <= res.duration_ms
@@ -1227,3 +1228,66 @@ def test_15_opening_video_trim_and_exact_soundtrack_export_duration_match(win, t
         assert mean_rgb[0] > mean_rgb[2] + 35.0  # metraje cálido (ámbar), no la intro azul recortada
     diffs = [float(np.abs(chk_frames[k + 1].astype(int) - chk_frames[k].astype(int)).mean()) for k in range(n_chk - 1)]
     assert max(diffs) > 0.4  # metraje vivo, no congelado
+
+
+# ---------------- 16. One analysis per audio, off the UI thread ----------------
+
+def test_16_concurrent_analysis_is_computed_once_and_a_failure_is_not_cached(monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from marea.audio import analysis as an
+
+    samples = np.random.default_rng(0).standard_normal(48000 * 4).astype(np.float32)
+    real, calls, release = an._compute_analysis, [], threading.Event()
+
+    def slow(*a):
+        calls.append(1)
+        assert release.wait(10)
+        if len(calls) == 1:
+            raise ValueError("bad audio")
+        return real(*a)
+
+    monkeypatch.setattr(an, "_compute_analysis", slow)
+    with ThreadPoolExecutor(2) as pool:
+        for expect_error in (True, False):
+            release.clear()
+            jobs = [pool.submit(analyze_audio, samples) for _ in range(2)]
+            time.sleep(0.2)  # both are inside analyze_audio
+            release.set()
+            if expect_error:
+                assert [type(j.exception(10)) for j in jobs] == [ValueError, ValueError]
+                assert cine_model.cached_audio_analysis(samples) is None
+            else:
+                assert jobs[0].result(10) is jobs[1].result(10)
+    assert len(calls) == 2 and not an._ANALYSIS_RUNNING
+
+
+def test_17_suggest_waits_for_the_analysis_off_the_ui_thread(win, tmp_path, monkeypatch):
+    e = win.editor
+    vid = make_video(tmp_path / "async.mp4", warm_quadrant_frames(90, 240, 180), fps="30")
+    e.cmb_source.setCurrentIndex(1)
+    e.import_video(vid)
+    assert until(lambda: not e._video_busy and e.project.cinematic.primary_video is not None)
+    e.project.cinematic.enabled = False  # no moments plan, so only "suggest" asks for the analysis
+    jobs = []
+    monkeypatch.setattr("marea.ui.editor.run_async", lambda fn, ok=None, err=None: jobs.append((fn, ok, err)))
+    c = e._cinematic
+    before = list(e.project.cinematic.intervals)
+    e.project.audio_samples = np.zeros((local.RATE * 30, 2), np.float32)
+    e._suggest_cinematic()
+    e._suggest_cinematic()  # a second click while it runs
+    assert len(jobs) == 1 and e.project.cinematic.intervals == before and not e.btn_suggest.isEnabled()
+
+    project, ran = e.project, []
+    monkeypatch.setattr(c, "suggest", lambda: ran.append(1))
+    e.project = None  # the project changed while analysing: nothing is applied
+    jobs[0][1](None)
+    assert not ran and c._suggest_waiting is None
+    e.project = project
+    monkeypatch.undo()
+    monkeypatch.setattr("marea.ui.editor.run_async", lambda fn, ok=None, err=None: jobs.append((fn, ok, err)))
+    e._suggest_cinematic()
+    fn, ok, _err = jobs[1]
+    ok(fn())
+    assert e.btn_suggest.isEnabled() and c._suggest_gen == 1 and len(jobs) == 2  # suggested from the cache

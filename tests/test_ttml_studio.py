@@ -821,3 +821,61 @@ def test_the_lyrics_gutter_numbers_verses_and_points_at_odd_tags():
     rows = gutter_rows(["(backing) oh", "uno", "(backing) uno", "", "(backin) dos", "tres (yeah)"])
     assert [r[0] for r in rows] == ["–", "1", "1a", "", "2", "3"]
     assert [bool(r[2]) for r in rows] == [True, False, False, False, True, True]
+
+
+def test_an_edit_updates_the_sheet_in_place_and_rebuilds_it_only_when_the_rows_change(studio):
+    page, runner, _, _ = studio
+    synced(page, runner)
+    sheet, uid = page.sheet, page.session.alignment.lines[0].id
+    page._select(uid)
+    row, text = sheet.item_for(uid), page.session.find(uid)[1].text
+    page._nudge(100)
+    assert sheet.item_for(uid) is row and sheet.currentItem() is row
+    row.setText(1, "   ")  # refused by the session: the cell must go back to the real text
+    page._after_edit()
+    assert sheet.item_for(uid) is row and row.text(1) == text
+    page._delete()
+    page._undo()
+    assert sheet.item_for(uid) is not row and sheet.item_for(uid).text(1) == text
+
+
+def test_reloading_the_sources_forgets_decoded_stems_but_keeps_the_mix(studio):
+    page, runner, _, _ = studio
+    synced(page, runner)
+    mix = page._samples["mix"]
+    page._samples["vocals"], page._peaks["vocals"] = object(), object()
+    page._load_sources()
+    assert "vocals" not in page._samples and "vocals" not in page._peaks
+    assert page._samples["mix"] is mix
+
+
+def test_back_to_the_editor_reloads_the_sources_only_when_a_stem_file_changed(studio, monkeypatch):
+    page, runner, _, _ = studio
+    synced(page, runner)
+    page._samples["vocals"] = old = object()
+    page.btn_edit.click()
+    assert page._samples["vocals"] is old
+    monkeypatch.setattr(page.prepare, "stems", lambda: {"vocals": "other.wav"})
+    page.btn_edit.click()
+    assert "vocals" not in page._samples
+
+
+def test_dragging_a_clip_does_not_redraw_the_waveform(studio, monkeypatch):
+    page, runner, _, _ = studio
+    synced(page, runner)
+    tl, line = page.timeline, page.session.alignment.lines[1]
+    tl._set_view(max(0, line.start - 2000), 12000)
+    tl.grab()
+    drawn = []
+    monkeypatch.setattr(tl, "_paint_wave", lambda *a: drawn.append(1))
+    p = click_clip(page, line)
+    QTest.mousePress(tl, Qt.LeftButton, Qt.NoModifier, p)
+    QTest.mouseMove(tl, QPoint(p.x() + 30, p.y()))
+    tl.grab()
+    assert drawn == []
+    QTest.mouseRelease(tl, Qt.LeftButton, Qt.NoModifier, QPoint(p.x() + 30, p.y()))
+    tl.grab()  # the drop may add an overlap lane, which resizes the wave: a redraw is right there
+    drawn.clear()
+    tl.zoom(0.5)
+    tl.grab()
+    assert drawn == [1]

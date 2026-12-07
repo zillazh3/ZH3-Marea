@@ -120,6 +120,7 @@ def test_local_audio_stage_creates_wav_then_renders_and_cleans_up(q, tmp_path):
     assert wav and wav.exists() and local.decode(wav).shape[0] == pytest.approx(0.9 * local.RATE, abs=2)
     q._runner.finished.emit(str(it.out_path))
     assert it.state == DONE and not wav.exists() and it.wav is None  # el temporal se borra
+    assert it.audio.samples is None  # a finished item does not keep the song in memory
 
 
 def test_fade_out_ramps_the_outro_to_silence(q, tmp_path):

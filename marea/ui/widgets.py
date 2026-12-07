@@ -218,16 +218,17 @@ class SliderRow(QWidget):
 def placeholder_pixmap(size: int, radius: int, icon_px: int = 24, dpr: float = 2.0) -> QPixmap:
     """Recuadro de portada vacía con un disco centrado, a tamaño nativo (sin reescalar el ícono)."""
     px = QPixmap(round(size * dpr), round(size * dpr))
+    px.setDevicePixelRatio(dpr)  # before painting: logical units for the box and the (already dense) icon alike
     px.fill(Qt.transparent)
     p = QPainter(px)
     p.setRenderHint(QPainter.Antialiasing)
     p.setPen(Qt.NoPen)
     p.setBrush(theme.qc(theme.current.surface_hover))
-    p.drawRoundedRect(QRectF(0, 0, size * dpr, size * dpr), radius * dpr, radius * dpr)
-    off = round((size - icon_px) / 2 * dpr)
+    p.drawRoundedRect(QRectF(0, 0, size, size), radius, radius)
+    off = (size - icon_px) // 2
+    p.setOpacity(theme.qc(theme.current.text_faint).alphaF())  # icon_pixmap recolours without the alpha
     p.drawPixmap(off, off, theme.icon_pixmap("disc-3", theme.current.text_faint, icon_px, dpr))
     p.end()
-    px.setDevicePixelRatio(dpr)
     return px
 
 
@@ -291,6 +292,7 @@ class EmptyState(QWidget):
         for lb in (head, body):
             lb.setAlignment(Qt.AlignCenter)
             lb.setWordWrap(True)
+        body.setMinimumWidth(360)  # a narrower wrap gets fewer rows than it needs inside a stacked page and clips
         body.setMaximumWidth(440)
         lay.addWidget(self.tile, alignment=Qt.AlignCenter)
         lay.addSpacing(theme.SPACE[1])

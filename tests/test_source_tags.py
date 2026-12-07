@@ -72,7 +72,7 @@ def test_editor_manual_protection_and_retry_preserves_offset(make_window, qapp, 
     win.close()
 
 
-def test_deezer_track_does_not_drive_spotify_loopback_and_persists_tags(make_window, qapp, tmp_path):
+def test_deezer_track_does_not_drive_spotify_loopback_and_persists_tags(make_window, qapp, tmp_path, monkeypatch):
     dz_track = Track("999", "Yellow", ["Coldplay"], "Parachutes", 266000, None, provider="deezer")
     ly = parse_lrc("[00:01.00]Look at the stars\n[00:04.00]\n")
     ly.source, ly.credit, ly.provider_tag = "lrclib", "LRCLIB", SOURCE_LRCLIB
@@ -101,8 +101,10 @@ def test_deezer_track_does_not_drive_spotify_loopback_and_persists_tags(make_win
     assert win.editor._audio.spotify_track() is None
 
     # LibraryPage renders both entries cleanly
+    monkeypatch.setattr(library, "_file", lambda: idx)
     lib_page = LibraryPage(lambda _p: None)
-    assert lib_page is not None
+    lib_page.set_filter("project")
+    assert lib_page.list.count() == 2
     win.close()
 
 

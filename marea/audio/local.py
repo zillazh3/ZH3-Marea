@@ -33,7 +33,9 @@ def waveform(samples: np.ndarray, bins: int) -> np.ndarray:
     if len(mono) == 0:
         return np.zeros(bins, np.float32)
     edges = np.linspace(0, len(mono), bins + 1, dtype=int)
-    return np.array([mono[a:b].max() if b > a else 0.0 for a, b in zip(edges[:-1], edges[1:])], np.float32)
+    out, full = np.zeros(bins, np.float32), edges[1:] > edges[:-1]
+    out[full] = np.maximum.reduceat(mono, edges[:-1][full])  # a non-empty segment ends where the next one starts
+    return out
 
 
 def segment(samples: np.ndarray, start_ms: float, end_ms: float, offset_ms: float = 0.0, fade_ms: float = 150.0) -> np.ndarray:

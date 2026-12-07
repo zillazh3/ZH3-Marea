@@ -120,6 +120,8 @@ class StudioTimeline(QWidget):
         self._rms = np.zeros(0, np.float32)
         self._flash = ""
         self._static: QPixmap | None = None  # ruler + wave + lanes, drawn once; playback only moves the cursor over it
+        self._back: QPixmap | None = None  # ruler + wave alone: a clip drag redraws the lanes over it
+        self._back_key: tuple | None = None
         theme.signals.changed.connect(self._invalidate)
         lang.signals.changed.connect(self._retitle)
         self._retitle()
@@ -151,10 +153,13 @@ class StudioTimeline(QWidget):
     def set_peaks(self, peaks, rms, duration_ms: float = 0.0):
         self._peaks, self._rms = peaks, rms
         self._duration = max(self._duration, duration_ms)
+        self._back_key = None
         self._invalidate()
 
-    def refresh(self):
-        self._issues = self.session.review_issues() if self.session else {}
+    def refresh(self, issues: dict | None = None):
+        if issues is None:
+            issues = self.session.review_issues() if self.session else {}
+        self._issues = issues
         self._labels = verse_labels(self.session.alignment.lines) if self.session else {}
         if self.session:
             have = {l.id for l in self.session.alignment.lines}
@@ -315,13 +320,28 @@ class StudioTimeline(QWidget):
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), theme.RADIUS["control"], theme.RADIUS["control"])
 
+    def _backdrop(self, t, w, h, font) -> QPixmap:
+        dpr = self.devicePixelRatioF()
+        key = (w, h, dpr, *self._view, self._wave_h(), t)
+        if key != self._back_key:
+            pix = QPixmap(round(w * dpr), round(h * dpr))
+            pix.setDevicePixelRatio(dpr)
+            pix.fill(Qt.transparent)
+            p = QPainter(pix)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.fillRect(QRect(0, 0, w, h), theme.qc(t.surface))
+            p.setFont(font)
+            self._paint_ruler(p, t, w)
+            self._paint_wave(p, t, w)
+            p.end()
+            self._back, self._back_key = pix, key
+        return self._back
+
     def _paint_static(self, p, t, w, h):
-        p.fillRect(QRect(0, 0, w, h), theme.qc(t.surface))
         font = QFont(theme.FAMILY)
         font.setPixelSize(theme.FONT_SIZES["xs"])
+        p.drawPixmap(0, 0, self._backdrop(t, w, h, font))
         p.setFont(font)
-        self._paint_ruler(p, t, w)
-        self._paint_wave(p, t, w)
         self._paint_lanes(p, t, w)
         self._paint_rail(p, t, w)
         if self._range:

@@ -190,13 +190,34 @@ def encode_chunk(project: AlbumProject, job: AlbumJob, c: int, folder: Path, ctx
     part.unlink(missing_ok=True)  # a crashed worker's leftover
     done = 0
     yuv = ctx.yuv and ctx.yuv_fits(*job.size)
+    pending: queue_mod.Queue = queue_mod.Queue(maxsize=3)  # as in export/job.py: the render does not wait for the encoder pipe
+    errors: list[BaseException] = []
+
+    def write_loop():
+        while (frame := pending.get()) is not None:
+            if not errors:  # after a failure keep draining, so the render never blocks on a full queue
+                try:
+                    out.write(frame)
+                except BaseException as e:
+                    errors.append(e)
+
     with FfmpegWriter(part, *job.size, job.fps, job.encoder, codec=job.codec, pix_in="yuv420p" if yuv else "rgba") as out:
+        writer = threading.Thread(target=write_loop, daemon=True)
+        writer.start()
         try:
-            for frame in render_chunk_frames(project, job, c, ctx, cancel, yuv=yuv):
-                out.write(frame)
-                done += 1
-                if on_frames is not None and done % 30 == 0:
-                    on_frames(30)
+            try:
+                for frame in render_chunk_frames(project, job, c, ctx, cancel, yuv=yuv):
+                    if errors:
+                        break
+                    pending.put(frame)
+                    done += 1
+                    if on_frames is not None and done % 30 == 0:
+                        on_frames(30)
+            finally:
+                pending.put(None)
+                writer.join()
+            if errors:
+                raise errors[0]
         except BaseException:
             out.abort()
             raise

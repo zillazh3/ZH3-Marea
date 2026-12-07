@@ -267,3 +267,16 @@ def test_real_mouse_events_grab_drag_and_release_a_letter_in_free_text_only(page
     assert grabbed.drag == -1 and not page.studio.pressed
     pv.leaveEvent(QEvent(QEvent.Leave))
     assert seen[-1] == (None, False)
+
+
+def test_scrub_drag_seeks_fast_and_holds_the_handle_then_settles(page, monkeypatch):
+    fasts = []
+    monkeypatch.setattr(page.preview, "seek", lambda ms, fast=False: fasts.append(fast))
+    page.scrub.setSliderDown(True)
+    page.scrub.setValue(500)
+    page._on_position(0.0, page.preview.duration)  # playback ticking under the user's hand
+    assert page.scrub.value() == 500
+    page._scrub_action.flush()
+    page.scrub.setSliderDown(False)
+    page.scrub.setValue(600)  # keyboard
+    assert fasts == [True, False, False]

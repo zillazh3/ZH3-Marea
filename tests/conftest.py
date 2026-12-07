@@ -63,4 +63,6 @@ def make_window(qapp, tmp_path):
     yield make
     for w in made:
         w.close()
-    theme.apply(qapp, "dark")
+    # closed windows stay alive, so restyling costs grow with every test (UI files looked hung): only when a test left another theme
+    if theme.current is not theme.THEMES["dark"]:
+        theme.apply(qapp, "dark")

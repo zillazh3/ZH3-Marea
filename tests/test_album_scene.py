@@ -12,6 +12,7 @@ from marea.album.timing import AlbumTiming
 from marea.demo_cover import demo_cover
 from marea.demo_song import exact_lyrics
 from marea.model.cinematic import CinematicConfig
+from marea.model.moments import default_moments
 from marea.project import ClipProject
 from marea.render.background import Background
 from marea.render.cinematic import probe_video
@@ -19,6 +20,11 @@ from marea.render.scene import Scene, Style
 from marea.sysutil import run_ffmpeg
 
 SIZE, RATE, FPS = (270, 480), 44100, 60
+
+
+def with_moments() -> CinematicConfig:
+    """A song with the cinematic mode and its moments on (they are opt-in)."""
+    return CinematicConfig(enabled=True, moments=default_moments())
 
 
 def solid(rgb):
@@ -166,7 +172,7 @@ def memory_clip(tmp_path_factory):
 
 
 def test_normal_to_cinematic_blends_without_a_jump_even_with_the_same_cover(memory_clip):
-    cfg = CinematicConfig(enabled=True)
+    cfg = with_moments()
     cfg.set_primary_video(probe_video(memory_clip))
     cfg.add_interval(0.0, 6000.0, video_start_ms=0.0, video_end_ms=6000.0, fade_in_ms=100.0, fade_out_ms=100.0)  # plays right at song 2's start
     cover = demo_cover()
@@ -262,7 +268,7 @@ def test_preview_windows_follow_the_timing_table_and_the_audio_sits_at_its_table
 
 # ---- cinematic moments never cross a track change ----
 def test_moments_are_released_before_every_transition_and_the_background_does_not_jump():
-    on = {i: CinematicConfig(enabled=True) for i in range(3)}
+    on = {i: with_moments() for i in range(3)}
     album = make_album([60_000, 60_000, 60_000], cinematic=on, offsets={1: 500.0})
     sc = AlbumScene(album, SIZE, transition_ms=2000)
     plans = [sc._moment_plan(i) for i in range(3)]
@@ -285,7 +291,7 @@ def test_moments_are_released_before_every_transition_and_the_background_does_no
 def test_injected_plans_are_used_verbatim_and_a_grid_analysis_snaps_to_bars(monkeypatch):
     import marea.album.moments as AM
     from tests.test_moments import grid_analysis
-    on = {i: CinematicConfig(enabled=True) for i in range(2)}
+    on = {i: with_moments() for i in range(2)}
     album = make_album([60_000, 60_000], cinematic=on)
     monkeypatch.setattr(AM, "track_analysis", lambda info: grid_analysis(60_000))
     plans = AM.album_moment_plans(album, 2000.0)
@@ -302,6 +308,21 @@ def test_injected_plans_are_used_verbatim_and_a_grid_analysis_snaps_to_bars(monk
     assert any(abs(m.start_ms % 2000) < 1e-6 for m in plans[0].moments)  # anticipation starts on a downbeat of the 120 bpm grid
 
 
+def test_a_preview_only_analyses_the_songs_that_can_change_it(monkeypatch):
+    import marea.album.moments as AM
+    album = make_album([60_000] * 4, cinematic={i: with_moments() for i in range(4)})
+    album.tracks[1].clip.cinematic.moments.time_dilation = False
+    seen = []
+    monkeypatch.setattr(AM, "track_analysis", lambda info: seen.append(info.path.stem))
+    full = AM.album_moment_plans(album, 2000.0)
+    seen.clear()
+    plans = AM.album_moment_plans(album, 2000.0, near=[2])
+    assert seen == ["t0", "t2"]  # t0 slows the background t2 inherits; t1 does not; t3 comes later
+    assert plans == {0: full[0], 1: None, 2: full[2], 3: None}
+    lost = [AlbumScene(album, SIZE, transition_ms=2000, moment_plans=p)._lost_before(2) for p in (full, plans)]
+    assert lost[0] == lost[1] > 0
+
+
 def test_a_track_that_cannot_be_analysed_falls_back_to_lyrics_and_never_fails_the_album(tmp_path):
     from types import SimpleNamespace
     import marea.album.moments as AM
@@ -309,14 +330,14 @@ def test_a_track_that_cannot_be_analysed_falls_back_to_lyrics_and_never_fails_th
     bad.write_bytes(b"not audio")
     assert AM.track_analysis(SimpleNamespace(path=bad)) is None  # undecodable
     assert AM.track_analysis(SimpleNamespace(path=tmp_path / "missing.flac")) is None
-    album = make_album([60_000], cinematic={0: CinematicConfig(enabled=True)})  # its file does not exist either
+    album = make_album([60_000], cinematic={0: with_moments()})  # its file does not exist either
     plans = AM.album_moment_plans(album, 2000.0)
     assert plans[0] is not None and plans[0].moments
 
 
 def test_reduced_motion_keeps_the_album_background_still_and_continuous():
     from marea.engine.engine import Params
-    on = {i: CinematicConfig(enabled=True) for i in range(2)}
+    on = {i: with_moments() for i in range(2)}
     album = make_album([60_000, 60_000], cinematic=on)
     sc = AlbumScene(album, SIZE, transition_ms=2000, params=Params(reduce=True))
     assert sc._lost_before(1) == 0.0  # no slow motion to subtract
@@ -334,7 +355,7 @@ def test_reduced_motion_keeps_the_album_background_still_and_continuous():
 
 # ---- phase 8: a song's last moment may run through the track change (option, off by default) ----
 def _bridge_album():
-    on = {i: CinematicConfig(enabled=True) for i in range(2)}
+    on = {i: with_moments() for i in range(2)}
     return make_album([55_500, 55_500], cinematic=on)  # the demo song's last moment ends ~55.8 s: past the default limit, inside the bridged one
 
 

@@ -49,7 +49,7 @@ class PresetsController:
         ed = self.ed
         title = QLabel()
         lang.bind(title, "presetsPanel.title")
-        title.setObjectName("H2")
+        title.setObjectName("Section")
         form.addRow(title)
         self.list = QListWidget()
         self.list.setObjectName("Presets")

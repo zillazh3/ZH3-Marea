@@ -654,7 +654,7 @@ class PreviewWidget(QWidget):
     def _render_loop_cursor(self):
         phase = self._loop_cursor % self._loop.ticks
         self.scene.seek_loop(self._loop.ticks if self._loop_cursor == self._loop.ticks else phase)
-        self._render()
+        self._draw()  # Eco halves it while playing; paused it always renders
         self.position.emit(phase * 1000 / HZ, self.duration)
         self._wake()
 

@@ -1,4 +1,7 @@
 """Biblioteca: proyectos guardados (.marea.json) y clips exportados, con filtro Todo / Proyectos / Clips."""
+import os
+from functools import lru_cache
+
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
@@ -56,11 +59,18 @@ class LibraryDelegate(QStyledItemDelegate):
         p.restore()
 
 
-def tile_icon(thumb: str) -> QIcon:
+@lru_cache(maxsize=256)  # every card at once: 200 projects + 50 clips
+def _thumb_icon(thumb: str, mtime_ns: int) -> QIcon | None:
     px = QPixmap()
-    if thumb and px.load(thumb):
-        return QIcon(rounded_pixmap(px, TILE, theme.RADIUS["control"]))
-    return QIcon(placeholder_pixmap(TILE, theme.RADIUS["control"], 40))
+    return QIcon(rounded_pixmap(px, TILE, theme.RADIUS["control"])) if px.load(thumb) else None
+
+
+def tile_icon(thumb: str) -> QIcon:
+    try:
+        icon = _thumb_icon(thumb, os.stat(thumb).st_mtime_ns) if thumb else None
+    except OSError:
+        icon = None
+    return icon or QIcon(placeholder_pixmap(TILE, theme.RADIUS["control"], 40))
 
 
 def project_caption(e: dict) -> str:
@@ -142,9 +152,12 @@ class LibraryPage(QWidget):
         for w in (self.list, self.empty_all, self.empty_filtered):
             self.stack.addWidget(w)
         lay.addWidget(self.stack, 1)
-        theme.signals.changed.connect(self.reload)
-        lang.signals.changed.connect(self.reload)  # los subtítulos de las tarjetas llevan texto traducido
-        self.reload()
+        theme.signals.changed.connect(self.reload_if_visible)
+        lang.signals.changed.connect(self.reload_if_visible)  # los subtítulos de las tarjetas llevan texto traducido
+
+    def reload_if_visible(self):
+        if self.isVisible():  # hidden: showEvent rebuilds the cards anyway
+            self.reload()
 
     def set_filter(self, key: str):
         self.filter = key
