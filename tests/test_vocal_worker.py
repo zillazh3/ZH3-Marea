@@ -72,6 +72,10 @@ def test_karaoke_target_and_residual_are_not_reversed():
     assert stages.karaoke_stem_names('backing_only', 'lead_only') == {'backing_only': 'backing', 'lead_only': 'lead'}
 
 
+def test_the_shipped_karaoke_model_calls_its_voices_vocals_and_instrumental():
+    assert stages.karaoke_stem_names('Vocals', 'Instrumental', stages.KARAOKE_DEFAULT) == {'Vocals': 'lead', 'Instrumental': 'backing'}
+
+
 def test_cancelled_alignment_does_not_publish_cache(worker_audio):
     ctx, _ = worker_audio
     ctx = Ctx('r', lambda **kw: None, ctx.cache_dir, {'r'})

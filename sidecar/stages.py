@@ -318,10 +318,12 @@ SEPARATOR_DEFAULT = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"  # 639 MB; el re
 KARAOKE_DEFAULT = "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt"  # Weights are supplied separately; redistribution license unresolved.
 
 
-def karaoke_stem_names(primary: str, secondary: str) -> dict[str, str]:
+def karaoke_stem_names(primary: str, secondary: str, model: str = "") -> dict[str, str]:
     """Map explicit model labels, never the order of returned files."""
     mapping = {"karaoke": "backing", "other": "lead", "lead_only": "lead", "backing_only": "backing",
                "Lead Vocals": "lead", "Backing Vocals": "backing"}
+    if model == KARAOKE_DEFAULT:  # its config says Vocals/Instrumental; on an all-vocals input those are the lead and backing voices
+        mapping.update(Vocals="lead", Instrumental="backing")
     names = {label: mapping[label] for label in (primary, secondary) if label in mapping}
     if set(names.values()) != {"lead", "backing"}:
         raise StageError("The karaoke model does not declare an unambiguous lead/backing stem pair.")
@@ -476,7 +478,7 @@ def separate_lead_backing(ctx: Ctx, sha: str, audio: str, ffmpeg: str, vocal_mod
         work2.mkdir(exist_ok=True)
         sep2 = Separator(model_file_dir=str(d), output_dir=str(work2), output_format="WAV", log_level=40, use_autocast=use_cuda)
         sep2.load_model(karaoke_model)
-        labels = karaoke_stem_names(sep2.model_instance.primary_stem_name, sep2.model_instance.secondary_stem_name)
+        labels = karaoke_stem_names(sep2.model_instance.primary_stem_name, sep2.model_instance.secondary_stem_name, karaoke_model)
         ctx.check()
         n2 = sep2.separate(str(vocal_wav), custom_output_names=labels)
         peak = round(torch.cuda.max_memory_allocated() / 2**20) if use_cuda else 0
