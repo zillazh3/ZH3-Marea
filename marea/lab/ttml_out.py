@@ -238,11 +238,18 @@ def _rewrite(original: bytes, al: Alignment) -> bytes:
         div0 = next(root.iter(f"{TT}div"), None)
         if div0 is None:
             div0 = XET.SubElement(next(root.iter(f"{TT}body")), f"{TT}div")
-        for line in added:
+        new_ps: dict[str, object] = {}  # added main lines go first, so an added backing voice can nest in its new paragraph
+        for line in sorted(added, key=lambda l: l.bg):
             _ensure_agent(root, line.agent)
             parent = by_id.get(line.ref.get("parent", "")) if line.bg else None
-            if line.bg and parent is not None and "ttml_p_index" in parent.ref:
-                pp = ps[parent.ref["ttml_p_index"]]
+            host = None
+            if parent is not None:
+                host = ps[parent.ref["ttml_p_index"]] if "ttml_p_index" in parent.ref else new_ps.get(parent.id)
+            if line.bg and host is not None:
+                pp = host
+                if parent.words and (parent.start != parent.words[0].start or parent.end != parent.words[-1].end):
+                    pp.set(f"{MAREA}begin", clock(parent.start))  # the paragraph now wraps both voices
+                    pp.set(f"{MAREA}end", clock(parent.end))
                 sp_attrs = {f"{TTM}role": "x-bg", "begin": clock(line.start), "end": clock(line.end)}
                 if line.agent != (pp.get(f"{TTM}agent") or "v1"):
                     sp_attrs[f"{TTM}agent"] = line.agent
@@ -267,6 +274,7 @@ def _rewrite(original: bytes, al: Alignment) -> bytes:
                 _apply_role_attrs(pp, line, "duet" if line.agent != "v1" else "lead")
                 pp.extend(_spans(line.words))
                 touched.add(id(pp))
+                new_ps[line.id] = pp
     for div in root.iter(f"{TT}div"):
         inner = list(div.iter(f"{TT}p"))
         times = [(parse_time(p.get("begin")), parse_time(p.get("end"))) for p in inner if p.get("begin") and p.get("end")]

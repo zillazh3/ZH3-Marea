@@ -40,6 +40,7 @@ class Theme:
     accent2: str  # violeta
     accent_icon: str  # acento legible sobre el fondo
     danger: str
+    warn: str  # to review; `danger` is what blocks
     on_accent: str  # texto sobre el acento / sobre el rojo de cerrar
     ok: str
     mica_tint: float  # opacidad del color de fondo sobre Mica
@@ -49,12 +50,12 @@ class Theme:
 DARK = Theme("dark", bg="#0E0D1A", surface="rgba(255,255,255,0.04)", surface_hover="rgba(255,255,255,0.07)",
              border="rgba(255,255,255,0.08)", text="#F4F3FA", text_muted="rgba(244,243,250,0.62)",
              text_faint="rgba(244,243,250,0.38)", pill="rgba(255,255,255,0.08)", hover="rgba(255,255,255,0.05)",
-             accent="#2B56FF", accent2="#6A35FF", accent_icon="#7B93FF", danger="#E5484D", on_accent="#FFFFFF", ok="#3DDC97",
+             accent="#2B56FF", accent2="#6A35FF", accent_icon="#7B93FF", danger="#E5484D", warn="#F2D14B", on_accent="#FFFFFF", ok="#3DDC97",
              mica_tint=0.55, cover_veil=0.10)
 LIGHT = Theme("light", bg="#F4F4FB", surface="rgba(14,13,26,0.04)", surface_hover="rgba(14,13,26,0.07)",
               border="rgba(14,13,26,0.10)", text="#15142A", text_muted="rgba(21,20,42,0.62)",
               text_faint="rgba(21,20,42,0.38)", pill="rgba(14,13,26,0.08)", hover="rgba(14,13,26,0.05)",
-              accent="#2B56FF", accent2="#6A35FF", accent_icon="#2B56FF", danger="#D93036", on_accent="#FFFFFF", ok="#15A06B",
+              accent="#2B56FF", accent2="#6A35FF", accent_icon="#2B56FF", danger="#D93036", warn="#7A5A00", on_accent="#FFFFFF", ok="#15A06B",
               mica_tint=0.65, cover_veil=0.12)
 THEMES = {t.name: t for t in (DARK, LIGHT)}
 
@@ -181,6 +182,8 @@ QPushButton#CaptionBtn {{ border-radius: 0; }}
 QPushButton#CaptionBtn:hover {{ background: {t.hover}; }}
 QPushButton#CaptionBtn[danger="true"]:hover {{ background: {t.danger}; }}
 QPushButton#IconBtn:hover, QPushButton#IconBtn:focus {{ background: {t.hover}; }}
+QPushButton#IconBtn[studio="true"]:checked {{ background: {t.pill}; border: {BORDER_PX}px solid {t.accent_icon}; border-radius: {r['control']}px; }}
+QPushButton#IconBtn[studio="true"]:focus {{ border: 2px solid {t.accent_icon}; border-radius: {r['control']}px; }}
 QPushButton#Primary {{ background: {grad}; color: {t.on_accent}; border: {BORDER_PX}px solid transparent;
     border-radius: {r['control']}px; padding: {SPACE[2]}px {SPACE[4]}px; font-weight: 600; font-size: {f['sm']}px; }}
 QPushButton#Primary:hover {{ background: {grad_hover}; }}
@@ -207,6 +210,7 @@ QSpinBox {{ background: {t.surface}; border: {BORDER_PX}px solid {t.border}; bor
 QDoubleSpinBox {{ background: {t.surface}; border: {BORDER_PX}px solid {t.border}; border-radius: {r['control']}px;
     padding: {SPACE[1]}px {SPACE[2]}px; min-width: 64px; }}
 QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 0; border: none; }}
+QSpinBox:focus, QDoubleSpinBox:focus {{ border: {BORDER_PX}px solid {t.accent}; }}
 QLineEdit, QPlainTextEdit {{ background: {t.surface}; border: {BORDER_PX}px solid {t.border}; border-radius: {r['control']}px;
     padding: {SPACE[2]}px {SPACE[3]}px; selection-background-color: {t.accent}; }}
 QLineEdit:focus, QPlainTextEdit:focus {{ border: {BORDER_PX}px solid {t.accent}; }}
@@ -250,6 +254,16 @@ QTableView#AlbumTable {{ background: {t.surface}; border: {BORDER_PX}px solid {t
 QHeaderView#AlbumHeader {{ background: transparent; border: none; }}
 QHeaderView#AlbumHeader::section {{ background: transparent; color: {t.text_muted}; border: none;
     border-bottom: {BORDER_PX}px solid {t.border}; padding: {SPACE[2]}px {SPACE[2]}px; text-align: left; }}
+QTreeWidget#LyricSheet {{ background: {t.surface}; border: {BORDER_PX}px solid {t.border}; border-radius: {r['card']}px;
+    padding: {SPACE[1]}px; selection-background-color: {t.pill}; selection-color: {t.text}; }}
+QTreeWidget#LyricSheet:focus {{ border-color: {t.accent_icon}; }}
+QTreeWidget#LyricSheet::item {{ border: none; padding: {SPACE[1]}px 0; }}
+QTreeWidget#LyricSheet::item:hover {{ background: {t.hover}; }}
+QTreeWidget#LyricSheet::item:selected {{ background: {t.pill}; color: {t.text}; }}
+QTreeWidget#LyricSheet {{ show-decoration-selected: 0; }}
+QTreeWidget#LyricSheet::branch, QTreeWidget#LyricSheet::branch:selected, QTreeWidget#LyricSheet::branch:hover {{ background: transparent; image: none; }}
+QTreeWidget#LyricSheet QLineEdit {{ padding: 0 {SPACE[1]}px; }}
+QSplitter::handle {{ background: transparent; }}
 QDialog, QMessageBox {{ background: {t.bg}; }}
 QDialog#Palette {{ background: {t.bg}; border: {BORDER_PX}px solid {t.border}; }}
 QFrame#Toast {{ background: {t.bg}; border: {BORDER_PX}px solid {t.border}; border-radius: {r['card']}px; }}

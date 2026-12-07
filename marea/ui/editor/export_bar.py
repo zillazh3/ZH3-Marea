@@ -160,11 +160,6 @@ class ExportBarController:
         lang.bind(m.addAction("", ed.save_project_dialog), "exportBar.saveProject")
         lang.bind(m.addAction("", ed.open_project_dialog), "exportBar.openProject")
         lang.bind(m.addAction("", ed._replace_ttml), "exportBar.replaceLyrics")
-        ed.act_sync_sep = m.addSeparator()
-        ed.act_sync = m.addAction("", ed._open_sync)
-        lang.bind(ed.act_sync, "exportBar.syncAudio")
-        ed.act_sync.setVisible(False)
-        ed.act_sync_sep.setVisible(False)
         ed.act_fx_sep = m.addSeparator()
         ed.act_fxprofile = m.addAction("", ed._open_fx_profile)
         lang.bind(ed.act_fxprofile, "exportBar.fxProfile")
@@ -179,9 +174,6 @@ class ExportBarController:
     def sync_menu(self):
         ed = self.editor
         self.sync_chroma_colors_menu()
-        on = ed.settings.value("experimental/align", False, type=bool)
-        ed.act_sync.setVisible(on)
-        ed.act_sync_sep.setVisible(on)
         fx = ed.settings.value("experimental/wordfx", False, type=bool)
         ed.act_fxprofile.setVisible(fx)
         ed.act_fxgallery.setVisible(fx)

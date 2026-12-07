@@ -257,19 +257,21 @@ def _manual_units(lines: list[Line]) -> dict[str, Unit]:
     return {u.id: u for l in lines for w in l.words for u in (w, *w.syllables) if u.manual_override and u.id}
 
 
-def merge(al: Alignment, old_ids: list[str], new_lines: list[Line]) -> Alignment:
+def merge(al: Alignment, old_ids: list[str], new_lines: list[Line], free: bool = False) -> Alignment:
     """Reemplaza las líneas `old_ids` por `new_lines` (recalculadas, o varias si el usuario partió una) sin tocar el resto.
 
     Lo que el usuario fijó a mano (`manual_override`) se conserva con su subárbol si la unidad nueva tiene el mismo `id`: una línea
     fijada se queda entera, una palabra fijada conserva sus sílabas, una sílaba fijada conserva sus vocales. Si el resultado
-    introduce errores que antes no había (p. ej. se solapa con una vecina) levanta AlignmentError y no devuelve nada."""
+    introduce errores que antes no había (p. ej. se solapa con una vecina) levanta AlignmentError y no devuelve nada.
+    `free=True` (el Studio): recalcular es una orden explícita sobre ese clip, así que no se conserva nada fijado a mano y el clip puede quedar
+    entre otras vecinas (se reordena y se reasignan las capas) en vez de rechazarse."""
     have = {l.id for l in al.lines}
     missing = [i for i in old_ids if i not in have]
     if missing or not old_ids:
         raise AlignmentError([t("errors.lab.mergeMissing", missing=missing) if missing else t("errors.lab.mergeNoLines")])
     old = [l for l in al.lines if l.id in old_ids]
-    pinned_lines = {l.id: l for l in old if l.manual_override}
-    pinned = _manual_units(old)
+    pinned_lines = {} if free else {l.id: l for l in old if l.manual_override}
+    pinned = {} if free else _manual_units(old)
     fresh = []
     for line in copy.deepcopy(new_lines):
         if line.id in pinned_lines:
@@ -287,6 +289,9 @@ def merge(al: Alignment, old_ids: list[str], new_lines: list[Line]) -> Alignment
     at = next(i for i, l in enumerate(out.lines) if l.id in old_ids)
     out.lines = [l for l in out.lines if l.id not in old_ids]
     out.lines[at:at] = fresh
+    if free:
+        assign_layers(out.lines)
+        out.lines.sort(key=lambda l: (l.start, l.end, l.id))
     before = set(validate(al))
     introduced = [e for e in validate(out) if e not in before]
     if introduced:

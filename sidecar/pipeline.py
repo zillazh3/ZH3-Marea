@@ -19,6 +19,19 @@ MIN_PAUSE_MS = 150
 SUSTAIN_RATIO = 0.4  # la nota sigue mientras la energía sea ≥ 40 % (-8 dB) de la de su propia letra
 MIN_DUR_MS, MAX_DUR_MS = 40, 8000  # fuera de este rango la confianza se reduce a la mitad
 NEG = -1e30
+# Medido contra JamendoLyrics (inicio de palabra anotado a mano, 3 canciones en español): el primer frame de una letra consonante llega
+# 17-34 ms ANTES de lo anotado y el de una vocal 16-43 ms DESPUÉS (la vocal se «ve» cuando ya está sonando). Con el modelo inglés el
+# sesgo es +16..+30 ms y menos estable por clase. Se compensa el inicio; el fin no tiene un sesgo estable. Validado dejando una canción fuera.
+START_LATENCY_MS = {
+    "es": {"vowel": -23, "stop": 23, "fric": 18, "sonor": 23},
+    "en": {"*": -20},
+}
+_STOPS, _FRICATIVES, _SONORANTS = set("ptkcqbdg"), set("fsjhzx"), set("mnñlrvwy")
+
+
+def _letter_class(text: str) -> str:
+    c = next((unicodedata.normalize("NFD", ch.lower())[:1] for ch in text if ch.isalpha()), "")
+    return "vowel" if c in VOWELS else "stop" if c in _STOPS else "fric" if c in _FRICATIVES else "sonor" if c in _SONORANTS else ""
 VOWELS = set("aeiou")
 
 
@@ -66,6 +79,33 @@ def viterbi(logp: np.ndarray, tokens: list[int], blank: int = 0) -> list[TokenSp
     np.add.at(total, ks, lp[ts, tok[ks]])
     np.add.at(count, ks, 1)
     return [TokenSpan(int(f), int(l), float(s_ / c)) for f, l, s_, c in zip(first, last, total, count)]
+
+
+CRAMMED_MIN_LETTERS = 3  # a syllable this long whose letters each got about one frame was not really heard
+HOLD_GAP_MS = 1000  # a silence between two letters of one syllable this long is a held note, not a syllable
+
+
+def release_holds(spans: list[TokenSpan], syllables: list[list[int]], frame_ms: float = FRAME_MS) -> int:
+    """Una nota larga que el modelo no ve deja a las letras de la sílaba que la canta apiñadas al inicio y a las de la siguiente repartidas
+    a lo largo de la nota: la sílaba anterior se queda en unos 60 ms y la siguiente «toma» la nota entera. Si una sílaba apiñada (tres
+    letras o más, a un frame cada una) va seguida de otra con un hueco de `HOLD_GAP_MS` entre sus letras, esas letras tempranas se pasan al final
+    del hueco: la nota queda con la sílaba que la empezó (el alargado por energía la cubre) y la siguiente empieza donde sigue su letra.
+    Devuelve cuántas sílabas se corrigieron."""
+    fixed = 0
+    gap = round(HOLD_GAP_MS / frame_ms)
+    for prev, cur in zip(syllables, syllables[1:]):
+        if len(prev) < CRAMMED_MIN_LETTERS or spans[prev[-1]].last - spans[prev[0]].first + 1 > len(prev) + 2:
+            continue
+        j = next((j for j in range(1, len(cur)) if spans[cur[j]].first - spans[cur[j - 1]].last >= gap), None)
+        if j is None:
+            continue
+        pos = spans[cur[j]].first - 1
+        for t in reversed(cur[:j]):
+            width = spans[t].last - spans[t].first
+            spans[t].last, spans[t].first = pos, pos - width
+            pos = spans[t].first - 1
+        fixed += 1
+    return fixed
 
 
 def _token(ch: str, vocab: dict[str, int]) -> int | None:
@@ -122,6 +162,7 @@ def align_lines(logp: np.ndarray, lines: list[list[list[str]]], vocab: dict[str,
     if not tokens:
         raise ValueError("Ninguna letra del texto está en el vocabulario del modelo.")
     spans = viterbi(logp, tokens, blank)
+    release_holds(spans, [[t for _, t in r["chars"] if t is not None] for r in recs if any(t is not None for _, t in r["chars"])], frame_ms)
 
     tokened = [r for r in recs if any(t is not None for _, t in r["chars"])]
     for r in tokened:
@@ -139,6 +180,20 @@ def align_lines(logp: np.ndarray, lines: list[list[list[str]]], vocab: dict[str,
             hit_overlap = overlap_mask is not None and bool(np.any(overlap_mask[r["f0"]:f]))
             r["f1"], r["approx"], r["ref"] = f, hit_overlap, ref
         r["start"], r["end"] = round(r["f0"] * frame_ms), round(r["f1"] * frame_ms)
+
+    table = START_LATENCY_MS.get(lang, {})
+    if table:
+        prev = None
+        for r in tokened:  # una frontera de legato (fin == inicio) se mueve junta: no deja huecos ni solapes nuevos
+            old = r["start"]
+            new = max(0, old + table.get(_letter_class(r["text"]), table.get("*", 0)))
+            if prev is not None and prev["end"] == old:  # a legato boundary moves as one
+                new = max(new, prev["start"] + 1)
+                prev["end"] = new
+            elif prev is not None and prev["end"] > new:  # keep a real gap; do not stretch the preceding unit to meet it
+                new = prev["end"]
+            r["start"], r["end"] = new, max(r["end"], new + round(frame_ms))
+            prev = r
 
     # texto sin ninguna letra del modelo (puntuación suelta, cifras): sin evidencia acústica. Si es una sola unidad entre dos
     # vecinas ocupa el hueco que dejan; en cualquier otro caso queda de largo cero para que alguien lo fije a mano.
@@ -167,6 +222,10 @@ def align_lines(logp: np.ndarray, lines: list[list[list[str]]], vocab: dict[str,
             # una duración absurda solo desconfía si el fin está medido; si no, 1 frame es el piso y no dice nada
             conf = r["conf"] * (0.5 if not r["approx"] and not MIN_DUR_MS <= dur <= MAX_DUR_MS else 1.0)
             vowel = _vowel(r, spans, r["end"], frame_ms) if lang == "es" and "f0" in r else None
+            if vowel:  # the start latency may have moved the syllable's edges: the nucleus stays inside it
+                vowel["start"], vowel["end"] = max(vowel["start"], r["start"]), min(vowel["end"], r["end"])
+                if vowel["end"] <= vowel["start"]:
+                    vowel = None
             sy.append({"text": r["text"], "start": r["start"], "end": r["end"], "confidence": round(conf, 4),
                        "approximate": r["approx"], "source": "ctc", "vowels": [vowel] if vowel else []})
         out_words.append({"text": "".join(s["text"] for s in sy), "start": sy[0]["start"], "end": sy[-1]["end"],
@@ -182,8 +241,9 @@ def align_lines(logp: np.ndarray, lines: list[list[list[str]]], vocab: dict[str,
             f = a["f1"]
             while f < min(b["f0"], len(energy)) and energy[f] < SUSTAIN_RATIO * a["ref"]:
                 f += 1
-            if (f - a["f1"]) * frame_ms >= MIN_PAUSE_MS:
-                pauses[a["li"]].append({"start": a["end"], "end": round(f * frame_ms), "kind": "intra_line"})
+            end = min(round(f * frame_ms), b["start"])  # the start of the next unit may have been moved by the latency compensation
+            if (f - a["f1"]) * frame_ms >= MIN_PAUSE_MS and end - a["end"] >= MIN_PAUSE_MS:
+                pauses[a["li"]].append({"start": a["end"], "end": end, "kind": "intra_line"})
     out, g = [], 0
     for li, line in enumerate(lines):
         ws = out_words[g:g + len(line)]

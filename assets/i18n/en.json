@@ -461,7 +461,6 @@
       "exitCode": "{check} (code {code}). Last lines:\n",
       "installEnvFirst": "Install the Sync environment first.",
       "invalidTtml": "The file isn't a valid TTML: {error}",
-      "keepPendingLines": "Keep pending candidate lines in the draft; accept or reject them in review after alignment.",
       "mergeMissing": "lines that don't exist in the alignment: {missing}",
       "mergeNoLines": "no lines were specified to replace",
       "moreErrors": " (+{count} more)",
@@ -479,9 +478,14 @@
         "selectRole": "Select a performance and a valid vocal role.",
         "selectUnitText": "Select a unit and enter nonempty text.",
         "selectWordToSplit": "Select a word after the first word to split the performance.",
+        "outOfSong": "A clip cannot move outside the song.",
         "startBeforeEnd": "The start ({start} ms) must be before the end ({end} ms).",
         "textAndInterval": "Enter text and a valid interval inside the audio.",
-        "unitNotFound": "Unit {id} doesn't exist."
+        "unitNotFound": "Unit {id} doesn't exist.",
+        "nothingToPaste": "Nothing to paste. Copy one or more lines first.",
+        "pasteOutside": "It does not fit: it would run past the end of the song.",
+        "selectBackingAndLead": "Pick a backing voice and a main line.",
+        "parentTooFar": "That line sounds more than 3 seconds away from the backing voice."
       },
       "torchFailed": "Couldn't install torch",
       "ttml": {
@@ -676,7 +680,6 @@
     },
     "replaceLyrics": "Replace lyrics with .ttml…",
     "saveProject": "Save project…",
-    "syncAudio": "Sync with audio (experimental)…",
     "target": {
       "mp4": "MP4",
       "png": "PNG sequence with transparency",
@@ -793,32 +796,19 @@
       "separation": "Vocal separation · BS-Roformer"
     },
     "dialog": {
-      "addText": "Text:",
-      "addTitle": "Add vocal performance",
-      "endLabel": "End (ms):",
-      "endTitle": "Performance end",
       "openFilter": "Alignment (*.json)",
-      "openTitle": "Open alignment",
-      "saveFilter": "Alignment JSON (*.json)",
-      "saveTitle": "Save review",
-      "startLabel": "Start (ms):",
-      "startTitle": "Performance start"
+      "openTitle": "Open alignment"
     },
     "envStage": {
       "packages": "packages",
       "separation": "separation",
       "verification": "verification"
     },
-    "experimental": "EXPERIMENTAL",
     "layerMissing": {
       "karaokeModel": "lead/backing model ({filename})",
       "package": "separation package (Settings > Experimental features)",
       "summary": "Missing: {items}. Model folder: {folder}.",
       "vocalModel": "vocal-isolation model ({filename})"
-    },
-    "layers": {
-      "available": "Local models are available. Role suggestions still require review.",
-      "incomplete": "Optional lead/backing model setup is incomplete. Leave this option off to transcribe or align without it.\nModel folder: {folder}"
     },
     "notify": {
       "exported": "Exported {name} (the original wasn't touched).",
@@ -828,20 +818,16 @@
     },
     "prepare": {
       "align": "Align to audio",
-      "chooseAudio": "Choose audio…",
       "langDetect": "Detect (draft only)",
       "language": "Lyrics language",
-      "layerModels": "Download model in Settings",
       "layers": "Separate lead/backing vocals (local models; review required)",
       "layersTip": "Supply both weights and their configs in lab/separator-models. No weights are bundled or downloaded by this option.",
       "modeText": "This project has no syllable-level TTML. Type or paste the lyrics (one line per row) or ask Whisper for a draft.",
       "modeTtml": "This project's lyrics (syllable-level TTML) will be aligned: its text, agents and background voices are kept.",
       "openSaved": "Open saved alignment…",
       "separate": "Separate vocals before aligning (more accurate on music with heavy backing; ~1.5 min per song)",
-      "textPlaceholder": "One line per row…",
       "transcribe": "Transcribe a draft (Whisper)"
     },
-    "prepareBack": "← Prepare",
     "prereq": {
       "audio": "Choose an audio file first.",
       "env": "The Sync environment isn't installed yet (Settings → Experimental features → Install).",
@@ -872,61 +858,19 @@
       "noOutputDevice": "There's no audio output device to play on.",
       "notApplied": "Not applied: {error}",
       "notExported": "Not exported: {error}",
-      "overlaps": {
-        "one": "{count} possible overlap region; no secondary text was inferred. Align, then add or split performances for review.",
-        "other": "{count} possible overlap regions; no secondary text was inferred. Align, then add or split performances for review."
-      },
-      "performanceAdded": "Performance added with approximate timing.",
       "performanceSplit": "Performance split; timings retained.",
       "previewInvalid": "The preview isn't valid: {error}",
       "readingAudio": "Reading the audio…",
       "realignFailed": "Couldn't merge the recalculation: {error}",
       "realigned": "Section recalculated.",
       "rejected": "Performance rejected; undo restores it.",
-      "saveFailed": "Could not save review: {error}",
+      "saveFailed": "Could not save the alignment: {error}",
       "sourceChanged": "The source TTML changed since this alignment was saved: it will be exported as a new TTML without it.",
-      "textCorrected": "Text corrected; uncertain timing still requires review.",
-      "unitCorrected": "Unit text corrected; other performances retain their timing."
+      "textCorrected": "Text corrected; uncertain timing still requires review."
     },
     "review": {
-      "accept": "Accept candidate",
-      "addPerformance": "Add performance",
-      "agentAccessible": "Agent identifier",
-      "agentPlaceholder": "Agent ID (empty = unknown)",
-      "applyIdentity": "Apply role / agent",
-      "applyTimes": "Apply times",
       "approve": "Approve and export new TTML",
-      "approveBlocked": "Accept, correct, or reject pending candidates before export.",
-      "approximate": " · approximate",
-      "backToOriginal": "Back to original",
-      "correctUnit": "Correct selected word / syllable",
-      "globalOffset": "Global offset",
-      "itemLabel": "{time}  {text}   ·  conf {confidence}",
-      "kindLine": "Line",
-      "kindSyllable": "Syllable",
-      "kindWord": "Word",
-      "linePlaceholder": "Line text",
-      "listen": "▶ Listen",
-      "needsReview": "Needs review: {count} of {total}",
-      "offsetInfo": "{method} · confidence {confidence}",
-      "offsetManual": "manual · set by you",
-      "offsetUnreliable": "  (no reliable offset: adjust it if you notice drift)",
-      "pinned": " · pinned by you",
-      "preview": "Preview in the Editor",
-      "realign": "Recalculate this section",
-      "reject": "Reject performance",
-      "replaceLine": "Replace line text (reset segmentation)",
-      "roleAccessible": "Vocal role",
-      "saveJson": "Save review JSON",
-      "selectUnit": "Select a unit",
-      "split": "Split before selected word",
-      "timelineHint": "Click: select · drag the edges to adjust · Ctrl+wheel: zoom · wheel: scroll · double-click: listen from there. Green = high confidence, blue = medium, red = low; dashed border = approximate timing; accent border = pinned by you.",
-      "uncalibrated": " / uncalibrated role suggestion",
-      "undo": "Undo",
-      "unitAccessible": "Selected unit text",
-      "unitPlaceholder": "Selected word / syllable text",
-      "unitSummary": "{kind}: “{text}” · confidence {confidence}",
-      "unknownAgent": "unknown agent"
+      "approveBlocked": "Accept, correct, or reject pending candidates before export."
     },
     "settings": {
       "componentDone": "{name}: done.",
@@ -963,13 +907,6 @@
       "separate": "Separating vocals",
       "separateLayers": "Separating lead and backing vocals",
       "start": "{label}…"
-    },
-    "timeline": {
-      "overlap": "Possible vocal overlap (no inferred text)"
-    },
-    "title": "Sync with Audio",
-    "window": {
-      "title": "Sync with Audio (experimental)"
     }
   },
   "library": {
@@ -1008,7 +945,8 @@
     "playerPrev": "Previous",
     "search": "Search",
     "settings": "Settings",
-    "toggleMenu": "Toggle menu (Ctrl+B)"
+    "toggleMenu": "Toggle menu (Ctrl+B)",
+    "ttmlStudio": "TTML Studio"
   },
   "oleaje": {
     "experimental": "Experimental: kinetic typography studio. Changes you save here are used by the editor and by exports.",
@@ -1247,11 +1185,10 @@
       "experimental": "Experimental features",
       "export": "Export",
       "keys": "API keys",
-      "spotify": "Spotify"
+      "spotify": "Spotify",
+      "ttmlStudio": "TTML Studio"
     },
     "experimental": {
-      "align": "Automatic lyrics sync with the audio",
-      "alignNote": "Aligns lyrics with the audio (word, syllable and approximate vowel) and lets you review them before exporting a NEW TTML: your original file is never modified. It uses the GPU and, when installed, downloads several GB. It shows up as “Sync with audio” in the Editor menu.",
       "wordfx": "Semantic per-word effects",
       "wordfxNote": "Individual words in the lyrics react to their meaning and emotion (time, loss, love…), only within the word. You see it in the preview and in the export. The category library is editable: docs/wordfx.md.",
       "kinetic": "Kinetic typography (experimental)",
@@ -1317,7 +1254,10 @@
     "chroma_semantic": "Semantic effects",
     "chroma_accent": "Album color accent",
     "chroma_texture": "Paper texture",
-    "chroma_reduced": "Reduced motion"
+    "chroma_reduced": "Reduced motion",
+    "studio": {
+      "note": "The environment and models the TTML Studio uses to sync lyrics with the audio. Nothing is installed or downloaded until you ask; it can take several GB and uses the GPU when there is one. Your original lyrics file is never modified."
+    }
   },
   "style": {
     "bloom": "Bloom",
@@ -1532,5 +1472,197 @@
     "vhs": "VHS look on the background",
     "note": "Only the background changes: your background color is never replaced.",
     "reset": "Reset atmosphere"
+  },
+  "studio": {
+    "backToLyrics": "Lyrics and sources",
+    "empty": {
+      "title": "Open a song first",
+      "body": "The TTML Studio works on the song open in the Editor. Open a song or a lyrics file from Home, then come back."
+    },
+    "sources": {
+      "title": "Sources",
+      "chooseSong": "Choose song…",
+      "openSettings": "Open Settings",
+      "song": "Song"
+    },
+    "stems": {
+      "vocals": "One all-vocals file",
+      "lead": "Lead",
+      "backing": "Backing",
+      "noFile": "No file chosen",
+      "incomplete": "Choose every stem file for this mode first.",
+      "pick": {
+        "lead": "Choose the lead vocal file",
+        "backing": "Choose the backing vocals file",
+        "vocals": "Choose the all-vocals file"
+      }
+    },
+    "lyrics": {
+      "title": "Lyrics",
+      "placeholder": "One line per row. Start a line with (backing), (feat) or (harmony) to tag it.",
+      "count": "{lines} lines · {backing} (backing) · {feat} (feat) · {harmony} (harmony)"
+    },
+    "tag": {
+      "lead": "Main singer (plain lines are lead too)",
+      "backing": "Backing vocals: shown smaller, behind the lead",
+      "feat": "Featured singer or speaker: shown on the right",
+      "harmony": "Harmony parallel to the lead"
+    },
+    "help": {
+      "tip": "How tags work",
+      "body": "<b>Line tags</b><br>Start a line with a tag in parentheses. Tags are always written in English.<br><br><b>(lead)</b> the main singer. Lines with no tag are lead.<br><b>(backing)</b> backing vocals and ad-libs.<br><b>(harmony)</b> a harmony sung with the lead.<br><b>(feat)</b> a second singer or a person who speaks. In Standard mode their lines appear on the right.<br><br>Transcribing suggests tags; every guess is flagged so you can confirm it.",
+      "keysTip": "Shortcuts and gestures",
+      "keys": "<b>Gestures</b><br>Drag a clip edge to trim it · drag the clip to move it · double-click to play it · drag on the waveform to select a range · right-click a clip for more.<br><br><b>Keys</b> (with the timeline focused)<br><b>Space</b> play / pause · <b>Shift+Space</b> loop the range · <b>J / L</b> back / forward 5 s · <b>Home</b> start<br><b>Tab / Shift+Tab</b> next / previous clip · <b>Enter</b> play the clip · <b>Esc</b> clear range, then clip<br><b>← / →</b> nudge 10 ms (<b>Shift</b>: 100 ms) · <b>S</b> split at the playhead · <b>Delete</b> remove the clip<br><b>1 2 3 4</b> tag as (lead) (backing) (feat) (harmony) · <b>Ctrl+Z / Ctrl+Y</b> undo / redo<br><b>+ / -</b> zoom · <b>F</b> fit the whole song<br><br><b>Tags</b>: (lead) main singer · (backing) backing vocals · (feat) second singer or speaker, shown on the right · (harmony) harmony with the lead.<br><br><b>Editing</b><br>Ins: insert a line · Ctrl+C / Ctrl+V: copy and paste at the playhead · Ctrl+D: duplicate · N / Shift+N: next or previous alert · F2: edit text in the sheet"
+    },
+    "tr": {
+      "start": "Go to start (Home)",
+      "back": "Back 5 seconds (J)",
+      "play": "Play / pause (Space)",
+      "fwd": "Forward 5 seconds (L)",
+      "loop": "Loop the selection (Shift+Space)",
+      "source": "What you hear and see",
+      "offset": "Audio offset",
+      "undo": "Undo (Ctrl+Z)",
+      "zoomOut": "Zoom out (-)",
+      "zoomIn": "Zoom in (+)",
+      "fit": "Fit the whole song (F)",
+      "redo": "Redo (Ctrl+Y)",
+      "offsetTip": "Shifts the audio against the lyrics; the clips do not move"
+    },
+    "src": {
+      "mix": "Song"
+    },
+    "timeline": {
+      "aria": "Lyrics timeline",
+      "selected": "{text}, {tag}, from {start} to {end}"
+    },
+    "insp": {
+      "textPlaceholder": "Select a clip to edit its text",
+      "tag": "Tag",
+      "start": "Start",
+      "end": "End",
+      "apply": "Set times",
+      "split": "Split at the playhead (S)",
+      "realign": "Re-sync this clip",
+      "accept": "Mark as reviewed",
+      "delete": "Delete",
+      "text": "Clip text",
+      "splitShort": "Split",
+      "realignShort": "Re-sync clip",
+      "none": "Pick a verse in the sheet or a clip on the timeline.",
+      "verse": "Verse {label}",
+      "follows": "Verse {label} · backing voice of verse {parent}: “{text}”",
+      "backedBy": "backed by {labels}"
+    },
+    "review": {
+      "count": {
+        "one": "{count} to review",
+        "other": "{count} to review"
+      },
+      "prev": "Previous",
+      "next": "Next alert",
+      "blocking": {
+        "one": "{count} blocks export",
+        "other": "{count} block export"
+      },
+      "clean": "No alerts",
+      "prevTip": "Previous alert (Shift+N)",
+      "nextTip": "Next alert (N)",
+      "blockedTip": "Decide these verses first: {lines}"
+    },
+    "restore": "Restore the original lyrics in the Editor",
+    "preview": "Preview in Editor",
+    "export": "Export TTML",
+    "sep": {
+      "label": "Vocal separation",
+      "none": "None: use the song as it is",
+      "vocals": "Isolate the vocals (local)",
+      "layers": "Separate lead and backing (local)",
+      "split": "I have lead and backing files",
+      "allVocals": "I have one all-vocals file",
+      "alsoSplit": "Also split lead and backing from that file (local model)",
+      "hint": {
+        "sep": "Removes the instruments before syncing. More accurate with heavy backing; about 1.5 min per song.",
+        "layers": "Splits lead from backing so each is synced on its own stem. Local models; suggestions still need your review.",
+        "split": "Bring the lead vocal and the backing vocals as two files. The separation models are skipped.",
+        "vocals": "Bring one file with every vocal and no instruments. The vocal-isolation model is skipped."
+      }
+    },
+    "hint": "Double-click a verse to change its text. On the timeline drag the edges to trim and the clip to move it; Ctrl+click picks several. Press ? for all shortcuts.",
+    "progress": {
+      "aria": "Progress",
+      "working": "Working"
+    },
+    "synced": {
+      "one": "Synced. {count} clip needs review.",
+      "other": "Synced. {count} clips need review."
+    },
+    "syncedClean": "Synced. Nothing is flagged for review.",
+    "discard": {
+      "title": "Replace your timing edits?",
+      "body": "You edited the timing of this song. Replacing it now would lose those edits.",
+      "save": "Save alignment…",
+      "drop": "Discard edits",
+      "saveTitle": "Save alignment",
+      "filter": "Alignment (*.json)"
+    },
+    "autosave": {
+      "failed": "Could not autosave your edits: {error}"
+    },
+    "exportDlg": {
+      "title": "Export TTML",
+      "filter": "TTML (*.ttml)",
+      "fallback": "That folder is not writable. Saved to {folder} instead."
+    },
+    "backToEdit": "Back to the timeline",
+    "rail": "alerts",
+    "issue": {
+      "block": "Blocks",
+      "warn": "Review",
+      "pending": "undecided candidate",
+      "zero_len": "no duration",
+      "role": "unsure voice type",
+      "approx": "approximate timing",
+      "low_conf": "low confidence",
+      "overlap": "another voice with no lyric"
+    },
+    "sheet": {
+      "aria": "Lyric sheet, verse by verse",
+      "empty": "No lines. Press Insert line or the Ins key."
+    },
+    "edit": {
+      "insert": "Insert line",
+      "insertTip": "New line at the playhead, or filling the marked range (Ins)",
+      "copy": "Copy",
+      "copyTip": "Copy the selected lines with their backing voices (Ctrl+C)",
+      "paste": "Paste",
+      "pasteTip": "Paste at the playhead keeping the timing (Ctrl+V)",
+      "duplicate": "Duplicate",
+      "duplicateTip": "Copy right after (Ctrl+D)",
+      "link": "Attach to…",
+      "linkTip": "Choose which main line this backing voice belongs to",
+      "repeat": "Match repeats",
+      "repeatCount": {
+        "one": "Match repeats ({count})",
+        "other": "Match repeats ({count})"
+      },
+      "repeatTip": "Give lines with the same words the timing and backing voices of the selected ones",
+      "copied": {
+        "one": "{count} line copied.",
+        "other": "{count} lines copied."
+      },
+      "pasted": "Pasted.",
+      "duplicated": "Duplicated.",
+      "inserted": "Line inserted. Type its text.",
+      "linked": "Backing voice attached to that line.",
+      "repeated": "Repeats matched.",
+      "newLine": "New line"
+    },
+    "gutter": {
+      "tip": "Click to tag (Alt+1 to Alt+4)",
+      "noMain": "This backing voice has no main line before it.",
+      "typo": "Did you mean ({tag})?",
+      "inline": "Is the part in parentheses a backing voice? Put it on its own line with Alt+2."
+    }
   }
 }

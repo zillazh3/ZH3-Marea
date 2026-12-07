@@ -10,6 +10,8 @@ Principios:
 from __future__ import annotations
 
 import statistics
+import re
+
 import numpy as np
 
 from sidecar.pipeline import FRAME_MS, frame_energy
@@ -217,6 +219,60 @@ def detect_polyphonic_overlaps(pcm: np.ndarray, primary_lines: list[dict], rate:
     return regions
 
 
+_PLAIN = (None, "", "lead", "uncertain")
+
+
+def suggest_backing(lines: list[dict]) -> dict[int, dict]:
+    """Backing-vocal guesses from the text alone, only where Whisper shows its own evidence: a line it wrapped in parentheses, or a
+    short line that repeats the end of the previous one (an echo). Always low confidence: a person confirms them."""
+    out, prev = {}, []
+    for i, l in enumerate(lines):
+        text = str(l.get("text", "")).strip()
+        words = re.findall(r"\w+", text.casefold())
+        wrapped = len(text) > 2 and text[0] == "(" and text[-1] == ")"
+        echo = 0 < len(words) <= 3 and prev[-len(words):] == words  # whole words: "no" is not an echo of "piano"
+        if l.get("role") in _PLAIN and (wrapped or echo):
+            out[i] = {"role": "backing", "bg": True, "role_confidence": 0.5, "text": text[1:-1].strip() if wrapped else text}
+        elif not wrapped:
+            prev = words
+    return out
+
+
+def suggest_roles(pcm: np.ndarray, lines: list[dict], rate: int = 16000, min_sep_st: float = 5.0) -> dict[int, dict]:
+    """Guess which lines belong to a second singer (`feat`) from a single mixed vocal stem, with numpy only.
+
+    Each line gets its median pitch; the lines are cut into two registers at the best 1-D split (Otsu). It only answers when the two
+    registers are at least `min_sep_st` semitones apart, each is tight, and the smaller one holds at least 10 % of the voiced time over
+    at least two lines. A melody that simply moves around never passes this. Confidence stays below the review threshold."""
+    feats = []  # (line index, median log2 f0, voiced ms)
+    for i, l in enumerate(lines):
+        if l.get("suspect") or l.get("role") not in _PLAIN or "start" not in l:
+            continue
+        f0, v, _ = pitch_track(_slice_pcm(pcm, l["start"], l["end"], rate), rate=rate)
+        ok = (v >= 0.5) & (f0 > 0)
+        if int(ok.sum()) >= 5:
+            feats.append((i, float(np.median(np.log2(f0[ok]))), int(ok.sum()) * FRAME_MS))
+    if len(feats) < 4:
+        return {}
+    feats.sort(key=lambda f: f[1])
+    vals, w = np.array([f[1] for f in feats]), np.array([f[2] for f in feats], float)
+    best, cut = -1.0, 0
+    for k in range(1, len(vals)):
+        between = w[:k].sum() * w[k:].sum() * (np.average(vals[:k], weights=w[:k]) - np.average(vals[k:], weights=w[k:])) ** 2
+        if between > best:
+            best, cut = between, k
+    groups = [(vals[:cut], w[:cut], feats[:cut]), (vals[cut:], w[cut:], feats[cut:])]
+    (v0, w0, _), (v1, w1, _) = groups
+    m0, m1 = np.average(v0, weights=w0), np.average(v1, weights=w1)
+    sep = 12.0 * (m1 - m0)
+    spread = [12.0 * float(np.sqrt(np.average((v - m) ** 2, weights=ww))) for v, ww, m in ((v0, w0, m0), (v1, w1, m1))]
+    minority = min(groups, key=lambda g: g[1].sum())
+    if sep < min_sep_st or max(spread) > sep / 3 or len(minority[2]) < 2 or minority[1].sum() < 0.10 * w.sum():
+        return {}
+    conf = round(float(np.clip(0.30 + 0.03 * (sep - min_sep_st), 0.30, 0.55)), 3)
+    return {f[0]: {"role": "duet", "agent": "v2", "bg": False, "role_confidence": conf} for f in minority[2]}
+
+
 def has_active_backing(lead_pcm: np.ndarray, back_pcm: np.ndarray, rate: int = 16000) -> bool:
     """¿Contiene el stem secundario energía vocal real por encima del umbral de fuga? Evita correr Whisper sobre silencio."""
     eb = frame_energy(back_pcm, rate=rate)
@@ -247,7 +303,7 @@ def partition_streams(lines: list[dict]) -> tuple[list[int], list[list[int]]]:
         is_bg = bool(line.get("bg")) or role in BG_ROLES
         layer = int(line.get("layer", 0))
         hint = line.get("hint")
-        if hint or is_bg or layer > 0 or line.get("source_stem") == "backing":
+        if is_bg or layer > 0 or line.get("source_stem") == "backing":
             rest.append(idx)
             continue
         if hint and len(hint) == 2:
@@ -294,3 +350,16 @@ def layer_window(line: dict, aligned_by_id: dict[str, dict], clock_shift_ms: int
         if b - a >= 200:
             return a, b
     return None
+
+
+def neighbor_window(lines: list[dict], backbone: list[int], aligned_by_idx: dict[int, dict], idx: int, duration_ms: int,
+                    margin_ms: int = 500) -> tuple[int, int] | None:
+    """Ventana `[a_ms, b_ms]` de una línea secundaria sin pista de tiempo: entre el inicio de la línea principal que la precede en el texto y el
+    fin de la que la sigue (el borrador sale ordenado por tiempo), con un margen. None si no hay ninguna línea principal alineada a un lado."""
+    before = [i for i in backbone if i < idx and i in aligned_by_idx]
+    after = [i for i in backbone if i > idx and i in aligned_by_idx]
+    if not before and not after:
+        return None
+    a = max(0, aligned_by_idx[before[-1]]["start"] - margin_ms) if before else 0
+    b = min(duration_ms, aligned_by_idx[after[0]]["end"] + margin_ms) if after else duration_ms
+    return (a, b) if b - a >= 200 else None

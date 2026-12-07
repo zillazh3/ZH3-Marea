@@ -126,6 +126,7 @@ class SettingsBody(QWidget):
         self._keys_section(self._card("settings.card.keys"))
         self._export_section(self._card("settings.card.export"), settings)
         self._audio_section(self._card("settings.card.audio"), settings)
+        self._studio_section(self._card("settings.card.ttmlStudio"))
         self._experimental_section(self._card("settings.card.experimental"), settings)
         version = QLabel()
         version.setObjectName("Body")
@@ -361,21 +362,6 @@ class SettingsBody(QWidget):
     def _experimental_section(self, lay: QVBoxLayout, settings: QSettings):
         """Funciones experimentales: apagadas por defecto. Con la función apagada no se importa nada de marea.lab."""
         self._chroma_section(lay)
-        self.cb_align = ToggleSwitch()
-        lang.bind(self.cb_align, "settings.experimental.align")
-        self.cb_align.setChecked(settings.value("experimental/align", False, type=bool))
-        lay.addWidget(self.cb_align)
-        note = QLabel()
-        lang.bind(note, "settings.experimental.alignNote")
-        note.setObjectName("Caption")
-        note.setWordWrap(True)
-        lay.addWidget(note)
-        self._lab_holder = QVBoxLayout()
-        lay.addLayout(self._lab_holder)
-        self._lab_panel = None
-        self.cb_align.toggled.connect(self._align_toggled)
-        if self.cb_align.isChecked():
-            self._mount_lab_panel()
         self.cb_wordfx = ToggleSwitch()
         lang.bind(self.cb_wordfx, "settings.experimental.wordfx")
         self.cb_wordfx.setChecked(settings.value("experimental/wordfx", False, type=bool))
@@ -494,25 +480,8 @@ class SettingsBody(QWidget):
             self._remeasure_experimental_card()
         self.loop_settings_changed.emit()
 
-    def _align_toggled(self, on: bool):
-        self.settings.setValue("experimental/align", on)
-        if on:
-            self._mount_lab_panel()
-        elif self._lab_panel is not None:
-            self._lab_panel.setParent(None)
-            self._lab_panel.deleteLater()
-            self._lab_panel = None
-        self._remeasure_experimental_card()
-
-    def _mount_lab_panel(self):
-        if self._lab_panel is None:
-            from marea.ui.lab import LabSettingsPanel  # import perezoso: con la función apagada nada del laboratorio se carga
-            self._lab_panel = LabSettingsPanel(self.settings, self.notify)
-            self._lab_holder.addWidget(self._lab_panel)
-            self._lab_panel.show()
-
     def _remeasure_experimental_card(self):
-        card = self._lab_holder.parentWidget()
+        card = self.cb_loop.parentWidget()
         for column in self._col_layouts:
             index = column.indexOf(card)
             if index >= 0:
@@ -521,17 +490,24 @@ class SettingsBody(QWidget):
                 column.insertWidget(index, card)
                 break
 
+    def _studio_section(self, lay: QVBoxLayout):
+        """Environment and models the TTML Studio syncs with: nothing is installed or downloaded until the person asks."""
+        note = QLabel()
+        lang.bind(note, "settings.studio.note")
+        note.setObjectName("Caption")
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        from marea.ui.lab import LabSettingsPanel
+        self._lab_panel = LabSettingsPanel(self.settings, self.notify)
+        lay.addWidget(self._lab_panel)
+
     def focus_lab_model(self, model_id: str) -> QWidget:
-        """Refresh lab status and return the target widget for a given model id."""
-        if self._lab_panel is not None:
-            self._lab_panel.refresh()
-            return self._lab_panel.rows[model_id][1]
-        return self.cb_align
+        """Refresh the Studio panel and return the row of a given model id."""
+        self._lab_panel.refresh()
+        return self._lab_panel.rows[model_id][1]
 
     def refresh_lab_status(self):
-        """Refresh the lab panel if mounted."""
-        if self._lab_panel is not None:
-            self._lab_panel.refresh()
+        self._lab_panel.refresh()
 
     def _fill_devices(self, current: str, devices: list[dict] | None = None):
         """Llena la lista sin tocar el ajuste guardado (clear/addItem disparan currentIndexChanged). Un dispositivo guardado

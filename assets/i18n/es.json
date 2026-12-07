@@ -461,7 +461,6 @@
       "exitCode": "{check} (código {code}). Últimas líneas:\n",
       "installEnvFirst": "Primero instala el entorno de sincronía.",
       "invalidTtml": "El archivo no es un TTML válido: {error}",
-      "keepPendingLines": "Keep pending candidate lines in the draft; accept or reject them in review after alignment.",
       "mergeMissing": "líneas que no existen en la alineación: {missing}",
       "mergeNoLines": "no se indicó qué líneas reemplazar",
       "moreErrors": " (+{count} más)",
@@ -479,9 +478,14 @@
         "selectRole": "Select a performance and a valid vocal role.",
         "selectUnitText": "Select a unit and enter nonempty text.",
         "selectWordToSplit": "Select a word after the first word to split the performance.",
+        "outOfSong": "Un clip no puede salir de la canción.",
         "startBeforeEnd": "El inicio ({start} ms) debe ser menor que el fin ({end} ms).",
         "textAndInterval": "Enter text and a valid interval inside the audio.",
-        "unitNotFound": "No existe la unidad {id}."
+        "unitNotFound": "No existe la unidad {id}.",
+        "nothingToPaste": "No hay nada que pegar. Copia primero una o más líneas.",
+        "pasteOutside": "No cabe: pasaría del final de la canción.",
+        "selectBackingAndLead": "Elige una voz de fondo y una línea principal.",
+        "parentTooFar": "Esa línea suena a más de 3 segundos de la voz de fondo."
       },
       "torchFailed": "No pude instalar torch",
       "ttml": {
@@ -676,7 +680,6 @@
     },
     "replaceLyrics": "Reemplazar letra con .ttml…",
     "saveProject": "Guardar proyecto…",
-    "syncAudio": "Sincronizar con audio (experimental)…",
     "target": {
       "mp4": "MP4",
       "png": "Secuencia PNG con transparencia",
@@ -793,32 +796,19 @@
       "separation": "Separación de voz · BS-Roformer"
     },
     "dialog": {
-      "addText": "Text:",
-      "addTitle": "Add vocal performance",
-      "endLabel": "End (ms):",
-      "endTitle": "Performance end",
       "openFilter": "Alineación (*.json)",
-      "openTitle": "Abrir alineación",
-      "saveFilter": "Alignment JSON (*.json)",
-      "saveTitle": "Save review",
-      "startLabel": "Start (ms):",
-      "startTitle": "Performance start"
+      "openTitle": "Abrir alineación"
     },
     "envStage": {
       "packages": "paquetes",
       "separation": "separación",
       "verification": "verificación"
     },
-    "experimental": "EXPERIMENTAL",
     "layerMissing": {
       "karaokeModel": "lead/backing model ({filename})",
       "package": "separation package (Settings > Experimental features)",
       "summary": "Missing: {items}. Model folder: {folder}.",
       "vocalModel": "vocal-isolation model ({filename})"
-    },
-    "layers": {
-      "available": "Local models are available. Role suggestions still require review.",
-      "incomplete": "Optional lead/backing model setup is incomplete. Leave this option off to transcribe or align without it.\nModel folder: {folder}"
     },
     "notify": {
       "exported": "Exportado {name} (el original no se tocó).",
@@ -828,20 +818,16 @@
     },
     "prepare": {
       "align": "Alinear con el audio",
-      "chooseAudio": "Elegir audio…",
       "langDetect": "Detectar (solo para el borrador)",
       "language": "Idioma de la letra",
-      "layerModels": "Download model in Settings",
       "layers": "Separate lead/backing vocals (local models; review required)",
       "layersTip": "Supply both weights and their configs in lab/separator-models. No weights are bundled or downloaded by this option.",
       "modeText": "Este proyecto no tiene un TTML con sílabas. Escribe o pega la letra (una línea por verso) o pide un borrador a Whisper.",
       "modeTtml": "Se alineará la letra de este proyecto (TTML con sílabas): conserva su texto, agentes y voces de fondo.",
       "openSaved": "Abrir alineación guardada…",
       "separate": "Separar la voz antes de alinear (más preciso en música con mucho acompañamiento; ~1.5 min por canción)",
-      "textPlaceholder": "Una línea por verso…",
       "transcribe": "Transcribir un borrador (Whisper)"
     },
-    "prepareBack": "← Preparar",
     "prereq": {
       "audio": "Elige primero un archivo de audio.",
       "env": "Falta instalar el entorno de sincronía (Ajustes → Funciones experimentales → Instalar).",
@@ -872,61 +858,19 @@
       "noOutputDevice": "No hay dispositivo de salida de audio para reproducir.",
       "notApplied": "No se aplicó: {error}",
       "notExported": "No se exportó: {error}",
-      "overlaps": {
-        "one": "{count} possible overlap regions; no secondary text was inferred. Align, then add or split performances for review.",
-        "other": "{count} possible overlap regions; no secondary text was inferred. Align, then add or split performances for review."
-      },
-      "performanceAdded": "Performance added with approximate timing.",
       "performanceSplit": "Performance split; timings retained.",
       "previewInvalid": "La vista previa no es válida: {error}",
       "readingAudio": "Leyendo el audio…",
       "realignFailed": "No pude integrar el recálculo: {error}",
       "realigned": "Sección recalculada.",
       "rejected": "Performance rejected; undo restores it.",
-      "saveFailed": "Could not save review: {error}",
+      "saveFailed": "No se pudo guardar la alineación: {error}",
       "sourceChanged": "El TTML de origen cambió desde que se guardó esta alineación: se exportará como TTML nuevo sin él.",
-      "textCorrected": "Text corrected; uncertain timing still requires review.",
-      "unitCorrected": "Unit text corrected; other performances retain their timing."
+      "textCorrected": "Text corrected; uncertain timing still requires review."
     },
     "review": {
-      "accept": "Accept candidate",
-      "addPerformance": "Add performance",
-      "agentAccessible": "Agent identifier",
-      "agentPlaceholder": "Agent ID (empty = unknown)",
-      "applyIdentity": "Apply role / agent",
-      "applyTimes": "Aplicar tiempos",
       "approve": "Aprobar y exportar TTML nuevo",
-      "approveBlocked": "Accept, correct, or reject pending candidates before export.",
-      "approximate": " · aproximada",
-      "backToOriginal": "Volver al original",
-      "correctUnit": "Correct selected word / syllable",
-      "globalOffset": "Desfase global",
-      "itemLabel": "{time}  {text}   ·  conf {confidence}",
-      "kindLine": "Línea",
-      "kindSyllable": "Sílaba",
-      "kindWord": "Palabra",
-      "linePlaceholder": "Texto de la línea",
-      "listen": "▶ Escuchar",
-      "needsReview": "Requieren revisión: {count} de {total}",
-      "offsetInfo": "{method} · confianza {confidence}",
-      "offsetManual": "manual · ajustado por ti",
-      "offsetUnreliable": "  (sin desfase fiable: ajústalo si lo notas)",
-      "pinned": " · fijada por ti",
-      "preview": "Vista previa en el Editor",
-      "realign": "Recalcular esta sección",
-      "reject": "Reject performance",
-      "replaceLine": "Replace line text (reset segmentation)",
-      "roleAccessible": "Vocal role",
-      "saveJson": "Save review JSON",
-      "selectUnit": "Selecciona una unidad",
-      "split": "Split before selected word",
-      "timelineHint": "Clic: seleccionar · arrastra los bordes para ajustar · Ctrl+rueda: zoom · rueda: desplazar · doble clic: escuchar desde ahí. Verde = confianza alta, azul = media, rojo = baja; borde punteado = tiempo aproximado; borde de acento = fijado por ti.",
-      "uncalibrated": " / uncalibrated role suggestion",
-      "undo": "Deshacer",
-      "unitAccessible": "Selected unit text",
-      "unitPlaceholder": "Selected word / syllable text",
-      "unitSummary": "{kind}: «{text}» · confianza {confidence}",
-      "unknownAgent": "unknown agent"
+      "approveBlocked": "Accept, correct, or reject pending candidates before export."
     },
     "settings": {
       "componentDone": "{name}: listo.",
@@ -963,13 +907,6 @@
       "separate": "Separando la voz",
       "separateLayers": "Separating lead and backing vocals",
       "start": "{label}…"
-    },
-    "timeline": {
-      "overlap": "Possible vocal overlap (no inferred text)"
-    },
-    "title": "Sincronizar con audio",
-    "window": {
-      "title": "Sincronizar con audio (experimental)"
     }
   },
   "library": {
@@ -1008,7 +945,8 @@
     "playerPrev": "Anterior",
     "search": "Buscar",
     "settings": "Ajustes",
-    "toggleMenu": "Alternar menú (Ctrl+B)"
+    "toggleMenu": "Alternar menú (Ctrl+B)",
+    "ttmlStudio": "TTML Studio"
   },
   "oleaje": {
     "experimental": "Experimental: estudio de tipografía cinética. Lo que guardes aquí lo usan el editor y las exportaciones.",
@@ -1247,11 +1185,10 @@
       "experimental": "Funciones experimentales",
       "export": "Exportación",
       "keys": "Claves de API",
-      "spotify": "Spotify"
+      "spotify": "Spotify",
+      "ttmlStudio": "TTML Studio"
     },
     "experimental": {
-      "align": "Sincronización automática de letras con el audio",
-      "alignNote": "Alinea una letra con el audio (palabra, sílaba y vocal aproximada) y te deja revisarla antes de exportar un TTML NUEVO: tu archivo original nunca se modifica. Usa la GPU y, al instalarla, descarga varios GB. Aparece como «Sincronizar con audio» en el menú del Editor.",
       "wordfx": "Efectos semánticos por palabra",
       "wordfxNote": "Palabras sueltas de la letra reaccionan a su significado y emoción (tiempo, pérdida, amor…), solo dentro de la palabra. Se ve en el preview y en el export. La biblioteca de categorías es editable: docs/wordfx.md.",
       "kinetic": "Tipografía cinética (experimental)",
@@ -1317,7 +1254,10 @@
     "chroma_semantic": "Efectos semánticos",
     "chroma_accent": "Acento de color del álbum",
     "chroma_texture": "Textura de papel",
-    "chroma_reduced": "Movimiento reducido"
+    "chroma_reduced": "Movimiento reducido",
+    "studio": {
+      "note": "El entorno y los modelos que usa el TTML Studio para sincronizar la letra con el audio. No se instala ni descarga nada hasta que lo pidas; pueden ser varios GB y usa la GPU si hay una. Tu archivo de letra original nunca se modifica."
+    }
   },
   "style": {
     "bloom": "Bloom",
@@ -1532,5 +1472,197 @@
     "vhs": "Look VHS en el fondo",
     "note": "Solo cambia el fondo: tu color de fondo nunca se reemplaza.",
     "reset": "Restablecer atmósfera"
+  },
+  "studio": {
+    "backToLyrics": "Letra y fuentes",
+    "empty": {
+      "title": "Abre una canción primero",
+      "body": "El TTML Studio trabaja con la canción abierta en el Editor. Abre una canción o un archivo de letra desde Inicio y vuelve."
+    },
+    "sources": {
+      "title": "Fuentes",
+      "chooseSong": "Elegir canción…",
+      "openSettings": "Abrir Ajustes",
+      "song": "Canción"
+    },
+    "stems": {
+      "vocals": "Un archivo con todas las voces",
+      "lead": "Lead",
+      "backing": "Backing",
+      "noFile": "Sin archivo",
+      "incomplete": "Elige primero todos los archivos de voces de este modo.",
+      "pick": {
+        "lead": "Elige el archivo de la voz principal",
+        "backing": "Elige el archivo de los coros",
+        "vocals": "Elige el archivo con todas las voces"
+      }
+    },
+    "lyrics": {
+      "title": "Letra",
+      "placeholder": "Una línea por renglón. Empieza una línea con (backing), (feat) o (harmony) para etiquetarla.",
+      "count": "{lines} líneas · {backing} (backing) · {feat} (feat) · {harmony} (harmony)"
+    },
+    "tag": {
+      "lead": "Cantante principal (las líneas sin etiqueta también son lead)",
+      "backing": "Coros: se muestran más chicos, detrás del lead",
+      "feat": "Cantante invitado o persona que habla: se muestra a la derecha",
+      "harmony": "Armonía en paralelo al lead"
+    },
+    "help": {
+      "tip": "Cómo funcionan las etiquetas",
+      "body": "<b>Etiquetas de línea</b><br>Empieza una línea con una etiqueta entre paréntesis. Las etiquetas siempre van en inglés.<br><br><b>(lead)</b> la voz principal. Las líneas sin etiqueta son lead.<br><b>(backing)</b> coros y ad-libs.<br><b>(harmony)</b> una armonía cantada junto al lead.<br><b>(feat)</b> un segundo cantante o una persona que habla. En el modo Estándar sus líneas salen a la derecha.<br><br>Al transcribir se sugieren etiquetas; cada suposición queda marcada para que la confirmes.",
+      "keysTip": "Atajos y gestos",
+      "keys": "<b>Gestos</b><br>Arrastra el borde de un clip para recortarlo · arrastra el clip para moverlo · doble clic para reproducirlo · arrastra sobre la onda para elegir un rango · clic derecho en un clip para más opciones.<br><br><b>Teclas</b> (con la línea de tiempo enfocada)<br><b>Espacio</b> reproducir / pausa · <b>Mayús+Espacio</b> repetir el rango · <b>J / L</b> atrasar / adelantar 5 s · <b>Inicio</b> al principio<br><b>Tab / Mayús+Tab</b> clip siguiente / anterior · <b>Enter</b> reproducir el clip · <b>Esc</b> quitar rango y luego clip<br><b>← / →</b> mover 10 ms (<b>Mayús</b>: 100 ms) · <b>S</b> dividir en el cursor · <b>Supr</b> quitar el clip<br><b>1 2 3 4</b> etiquetar como (lead) (backing) (feat) (harmony) · <b>Ctrl+Z / Ctrl+Y</b> deshacer / rehacer<br><b>+ / -</b> zoom · <b>F</b> ver toda la canción<br><br><b>Etiquetas</b>: (lead) voz principal · (backing) coros · (feat) segundo cantante o persona que habla, se muestra a la derecha · (harmony) armonía con el lead.<br><br><b>Editar</b><br>Ins: insertar línea · Ctrl+C / Ctrl+V: copiar y pegar en el cursor · Ctrl+D: duplicar · N / Mayús+N: siguiente o anterior aviso · F2: editar el texto en la hoja"
+    },
+    "tr": {
+      "start": "Ir al inicio (Inicio)",
+      "back": "Atrasar 5 segundos (J)",
+      "play": "Reproducir / pausa (Espacio)",
+      "fwd": "Adelantar 5 segundos (L)",
+      "loop": "Repetir la selección (Mayús+Espacio)",
+      "source": "Lo que escuchas y ves",
+      "offset": "Desfase del audio",
+      "undo": "Deshacer (Ctrl+Z)",
+      "zoomOut": "Alejar (-)",
+      "zoomIn": "Acercar (+)",
+      "fit": "Ver toda la canción (F)",
+      "redo": "Rehacer (Ctrl+Y)",
+      "offsetTip": "Mueve el audio respecto a la letra; los clips no se mueven"
+    },
+    "src": {
+      "mix": "Canción"
+    },
+    "timeline": {
+      "aria": "Línea de tiempo de la letra",
+      "selected": "{text}, {tag}, de {start} a {end}"
+    },
+    "insp": {
+      "textPlaceholder": "Selecciona un clip para editar su texto",
+      "tag": "Etiqueta",
+      "start": "Inicio",
+      "end": "Fin",
+      "apply": "Aplicar tiempos",
+      "split": "Dividir en el cursor (S)",
+      "realign": "Volver a sincronizar este clip",
+      "accept": "Marcar como revisada",
+      "delete": "Eliminar",
+      "text": "Texto del clip",
+      "splitShort": "Dividir",
+      "realignShort": "Resincronizar clip",
+      "none": "Elige un verso en la hoja o un clip en la línea de tiempo.",
+      "verse": "Verso {label}",
+      "follows": "Verso {label} · coro del verso {parent}: «{text}»",
+      "backedBy": "con coros {labels}"
+    },
+    "review": {
+      "count": {
+        "one": "{count} por revisar",
+        "other": "{count} por revisar"
+      },
+      "prev": "Anterior",
+      "next": "Siguiente aviso",
+      "blocking": {
+        "one": "{count} bloquea la exportación",
+        "other": "{count} bloquean la exportación"
+      },
+      "clean": "Sin avisos",
+      "prevTip": "Aviso anterior (Mayús+N)",
+      "nextTip": "Aviso siguiente (N)",
+      "blockedTip": "Decide primero estos versos: {lines}"
+    },
+    "restore": "Restaurar la letra original en el Editor",
+    "preview": "Previsualizar en el Editor",
+    "export": "Exportar TTML",
+    "sep": {
+      "label": "Separación de voces",
+      "none": "Ninguna: usar la canción tal cual",
+      "vocals": "Aislar las voces (local)",
+      "layers": "Separar lead y backing (local)",
+      "split": "Tengo archivos de lead y backing",
+      "allVocals": "Tengo un archivo con todas las voces",
+      "alsoSplit": "Separar también lead y backing de ese archivo (modelo local)",
+      "hint": {
+        "sep": "Quita los instrumentos antes de sincronizar. Más preciso con coros fuertes; unos 1.5 min por canción.",
+        "layers": "Separa el lead del backing y sincroniza cada uno en su propio stem. Modelos locales; las sugerencias aún requieren tu revisión.",
+        "split": "Trae la voz principal y los coros como dos archivos. Se omiten los modelos de separación.",
+        "vocals": "Trae un archivo con todas las voces y sin instrumentos. Se omite el modelo que aísla la voz."
+      }
+    },
+    "hint": "Doble clic en un verso para cambiar su texto. En la línea de tiempo arrastra los bordes para recortar y el clip para moverlo; Ctrl+clic elige varios. Pulsa ? para ver todos los atajos.",
+    "progress": {
+      "aria": "Progreso",
+      "working": "Trabajando"
+    },
+    "synced": {
+      "one": "Sincronizado. {count} clip por revisar.",
+      "other": "Sincronizado. {count} clips por revisar."
+    },
+    "syncedClean": "Sincronizado. Nada quedó marcado para revisión.",
+    "discard": {
+      "title": "¿Reemplazar tus ediciones de tiempo?",
+      "body": "Editaste los tiempos de esta canción. Reemplazarlos ahora perdería esas ediciones.",
+      "save": "Guardar alineación…",
+      "drop": "Descartar ediciones",
+      "saveTitle": "Guardar alineación",
+      "filter": "Alineación (*.json)"
+    },
+    "autosave": {
+      "failed": "No se pudieron autoguardar tus ediciones: {error}"
+    },
+    "exportDlg": {
+      "title": "Exportar TTML",
+      "filter": "TTML (*.ttml)",
+      "fallback": "Esa carpeta no se puede escribir. Se guardó en {folder}."
+    },
+    "backToEdit": "Volver a la línea de tiempo",
+    "rail": "avisos",
+    "issue": {
+      "block": "Bloquea",
+      "warn": "Revisar",
+      "pending": "falta decidir si se queda",
+      "zero_len": "sin duración",
+      "role": "tipo de voz dudoso",
+      "approx": "tiempo aproximado",
+      "low_conf": "poca confianza",
+      "overlap": "se oye otra voz sin letra"
+    },
+    "sheet": {
+      "aria": "Hoja de la letra, verso por verso",
+      "empty": "No hay líneas. Pulsa Insertar línea o la tecla Ins."
+    },
+    "edit": {
+      "insert": "Insertar línea",
+      "insertTip": "Línea nueva en el cursor, o llenando el rango marcado (Ins)",
+      "copy": "Copiar",
+      "copyTip": "Copia las líneas elegidas con sus coros (Ctrl+C)",
+      "paste": "Pegar",
+      "pasteTip": "Pega en el cursor conservando los tiempos (Ctrl+V)",
+      "duplicate": "Duplicar",
+      "duplicateTip": "Copia justo después (Ctrl+D)",
+      "link": "Unir a…",
+      "linkTip": "Elige a qué línea principal pertenece este coro",
+      "repeat": "Igualar repeticiones",
+      "repeatCount": {
+        "one": "Igualar repeticiones ({count})",
+        "other": "Igualar repeticiones ({count})"
+      },
+      "repeatTip": "Da a las líneas con la misma letra los tiempos y coros de las elegidas",
+      "copied": {
+        "one": "{count} línea copiada.",
+        "other": "{count} líneas copiadas."
+      },
+      "pasted": "Pegado.",
+      "duplicated": "Duplicado.",
+      "inserted": "Línea insertada. Escribe su texto.",
+      "linked": "Coro unido a la línea elegida.",
+      "repeated": "Repeticiones igualadas.",
+      "newLine": "Nueva línea"
+    },
+    "gutter": {
+      "tip": "Clic para etiquetar (Alt+1 a Alt+4)",
+      "noMain": "Este coro no tiene antes una línea principal.",
+      "typo": "¿Quisiste escribir ({tag})?",
+      "inline": "¿Lo que está entre paréntesis es un coro? Ponlo en su propia línea con Alt+2."
+    }
   }
 }

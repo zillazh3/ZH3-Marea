@@ -428,11 +428,6 @@ class EditorPage(QWidget):
         lang.bind_fn(self.tabs, f"tab-{idx}", lambda: self.tabs.setTabText(idx, title()))
         return idx
 
-    def _open_sync(self):
-        from marea.ui.lab import open_review  # lazy import when experimental/align is active
-        self.preview.set_playing(False)
-        open_review(self)
-
     def _refresh_icons(self):
         t = theme.current
         self.btn_play.setIcon(theme.icon("pause" if self.preview.playing else "play", t.text, 18))

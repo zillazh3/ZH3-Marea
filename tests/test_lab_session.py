@@ -7,7 +7,7 @@ import pytest
 
 from marea.lab.align_job import apply_result, from_text_result, text_request_lines
 from marea.lab.alignment import Alignment, validate
-from marea.lab.session import REALIGN_MARGIN_MS, Session
+from marea.lab.session import PLACED_MARGIN_MS, REALIGN_MARGIN_MS, Session
 from marea.lab.ttml_in import from_ttml
 from tests.test_lab_align_job import DEMO, DUR, fake_sidecar
 
@@ -130,3 +130,33 @@ def test_preview_and_export_never_touch_the_original_file(sess, raw, tmp_path):
     assert hashlib.sha256(orig.read_bytes()).hexdigest() == digest
     from marea.lab.alignment import load
     assert load(js).lines[0].words[0].syllables[0].text == "Ca"
+
+
+def test_resync_of_a_clip_the_person_moved_looks_close_to_where_they_put_it_and_replaces_it(sess):
+    line = sess.alignment.lines[5]
+    plain = sess.realign_request(line.id)["window"]
+    assert plain == [max(0, line.start - REALIGN_MARGIN_MS), min(DUR, line.end + REALIGN_MARGIN_MS)]
+    assert sess.shift(line.id, 300) == []  # moving it is saying where it is
+    moved = sess.find(line.id)[1]
+    assert moved.manual_override
+    assert sess.realign_request(line.id)["window"] == [moved.start - PLACED_MARGIN_MS, moved.end + PLACED_MARGIN_MS]
+    data = {"lines": [dict(dataclasses.asdict(moved), id=line.id)]}
+    for w in data["lines"][0]["words"]:
+        w.pop("id", None), w.pop("ref", None)
+        for s in w["syllables"]:
+            s.pop("id", None), s.pop("ref", None)
+            s["start"], s["end"], s["manual_override"] = s["start"] + 40, s["end"] + 40, False
+        w["start"], w["end"], w["manual_override"] = w["start"] + 40, w["end"] + 40, False
+    data["lines"][0]["start"], data["lines"][0]["end"] = moved.start + 40, moved.end + 40
+    data["lines"][0].pop("ref"), data["lines"][0].pop("agent")
+    assert sess.apply_realign(line.id, data, free=True) == []
+    assert sess.find(line.id)[1].start == moved.start + 40  # the new result is what stays; the pin from moving it did not hold it back
+
+
+def test_loading_an_alignment_with_a_few_ms_overlap_heals_it_so_the_preview_is_valid(sess):
+    al = copy.deepcopy(sess.alignment)
+    line = next(l for l in al.lines if len(l.leaves) > 1)
+    a, b = line.leaves[:2]
+    a.end = b.start + 3  # what a build before the fix left behind
+    assert validate(al) != []
+    assert validate(Session(al).alignment) == []

@@ -311,3 +311,45 @@ def test_windowed_realign_returns_times_on_the_songs_clock():
     assert out[0]["pauses"][0]["start"] == base[0]["pauses"][0]["start"] + 5000
     assert w0["syllables"][0]["vowels"][0]["start"] == base[0]["words"][0]["syllables"][0]["vowels"][0]["start"] + 5000
     assert validate(Alignment(20000, [line_from_dict({**out[0], "id": "L0"})])) == []
+
+
+def test_a_held_note_the_model_cannot_see_stays_with_the_syllable_that_started_it():
+    """«vez» got one frame per letter and «tal» was spread over the whole held note: the next syllable «took» the note and «vez» shrank to 60 ms."""
+    logp = emissions(120, [(10, "v"), (11, "e"), (12, "z"), (13, "t"), (14, "a"), (90, "l")])
+    loud = energy_with(120, [(10, 100)])
+    lines = align_lines(logp, [[["vez"]], [["tal"]]], VOCAB, energy=loud)
+    vez, tal = (l["words"][0]["syllables"][0] for l in lines)
+    assert vez["start"] == 200 and tal["start"] >= 85 * FRAME_MS  # «tal» begins where its last letter is
+    assert vez["end"] >= tal["start"] - FRAME_MS  # and the held note is «vez»'s
+
+
+def test_a_long_note_inside_one_syllable_is_left_alone():
+    logp = emissions(120, [(10, "t"), (11, "a"), (90, "l")])
+    loud = energy_with(120, [(10, 100)])
+    tal = align_lines(logp, [[["tal"]]], VOCAB, energy=loud)[0]["words"][0]["syllables"][0]
+    assert tal["start"] == 200
+
+
+def test_start_latency_is_compensated_by_the_first_letter_of_the_syllable():
+    """Measured on JamendoLyrics: consonants are seen ~23 ms before the annotated start and vowels ~23 ms after."""
+    logp = emissions(60, [(10, "t"), (11, "a"), (30, "a"), (31, "m")])
+    loud = energy_with(60, [(5, 50)])
+    plain = align_lines(logp, [[["ta"]], [["am"]]], VOCAB, energy=loud)
+    es = align_lines(logp, [[["ta"]], [["am"]]], VOCAB, energy=loud, lang="es")
+    starts = lambda r: [l["words"][0]["syllables"][0]["start"] for l in r]
+    assert starts(es)[0] == starts(plain)[0] + 23  # consonant: later
+    assert starts(es)[1] == starts(plain)[1] - 23  # vowel: earlier
+    assert plain[0]["end"] == plain[1]["start"] and es[0]["end"] == es[1]["start"]  # a legato boundary moves as one
+    for l in es:  # nothing overlaps or collapses
+        syl = l["words"][0]["syllables"][0]
+        assert syl["end"] > syl["start"]
+
+
+def test_latency_compensation_never_makes_a_unit_start_inside_the_one_before():
+    """A vowel moves 23 ms earlier; with a 20 ms gap before it that used to leave a 3 ms overlap, and the editor refused the preview."""
+    logp = emissions(60, [(10, "t"), (11, "a"), (13, "a"), (14, "m")])
+    loud = energy_with(60, [(5, 12), (13, 40)])
+    lines = align_lines(logp, [[["ta"]], [["am"]]], VOCAB, energy=loud, lang="es")
+    first, second = (l["words"][0]["syllables"][0] for l in lines)
+    assert second["start"] >= first["end"] > first["start"] and second["end"] > second["start"]
+    assert validate(Alignment(2000, [line_of(l, id=f"L{i}") for i, l in enumerate(lines)])) == []

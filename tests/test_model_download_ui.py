@@ -1,10 +1,10 @@
-"""Explicit model downloads and navigation preserve the open review."""
+"""Explicit model downloads and navigation preserve the open Studio session."""
 import pytest
 from PySide6.QtWidgets import QLabel
 
 from marea.lab import env
 from marea.ui import lab
-from tests.test_lab_ui import FakeRunner, aligned, panel, review
+from tests.test_lab_ui import FakeRunner, panel
 
 
 def ready_panel(panel, monkeypatch):
@@ -78,18 +78,18 @@ def test_optional_package_installation_precedes_model_request(panel, monkeypatch
     assert runner.calls == [("fetch_separator", {"model": env.KARAOKE_MODEL})]
 
 
-def test_model_settings_navigation_preserves_draft_and_session(review, qapp):
-    rw, runner, _, win, _ = review
+def test_model_settings_navigation_preserves_draft_and_session(make_window, tmp_path, qapp):
+    from tests.test_ttml_studio import synced, studio_page
+    win, page, runner = studio_page(make_window, tmp_path)
+    win.page_studio.layout().addWidget(page)  # the page lives inside the main window, as in the app
     win.show()  # a hidden window never lays out its pages, so the scroll area could not reveal the row
-    aligned(rw, runner)
-    session = rw.session
-    rw.ed_text.setPlainText("Keep my corrected lyric draft")
-    win.settings_body.cb_align.setChecked(True)
-    rw.btn_layer_models.click()
+    synced(page, runner)
+    session = page.session
+    page.prepare.ed_text.setPlainText("Keep my corrected lyric draft")
+    page._open_settings()
     qapp.processEvents()
     assert win.pages.currentWidget() is win.page_settings
-    assert rw.ed_text.toPlainText() == "Keep my corrected lyric draft" and rw.session is session
-    assert rw.isVisible() and not rw.cb_layers.isChecked()
+    assert page.prepare.ed_text.toPlainText() == "Keep my corrected lyric draft" and page.session is session
     panel = win.settings_body._lab_panel
     button = panel.rows[env.KARAOKE_MODEL][1]
     assert win.settings_scroll.viewport().rect().intersects(button.rect().translated(button.mapTo(win.settings_scroll.viewport(), button.rect().topLeft())))

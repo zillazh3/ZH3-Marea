@@ -191,7 +191,8 @@ def _passthrough_meta(src: dict) -> dict:
 
 
 def align(ctx: Ctx, audio: str, ffmpeg: str, lang: str, lines: list, use_energy: bool = True, syllables: bool = True,
-          device: str = "auto", model: str = "", separate: str = "", karaoke: str = "", window: list | None = None) -> dict:
+          device: str = "auto", model: str = "", separate: str = "", karaoke: str = "", window: list | None = None,
+          stems: dict | None = None) -> dict:
     """Alinea la letra dada con el audio. Cada línea es `{"id", "words": [[sílabas]]}` (Modo A, con la segmentación de la fuente) o
     `{"id", "text"}` (Modo B: el sidecar parte el texto en palabras y, en español, en sílabas). decode → emissions → energy → align, cada
     etapa cacheada por separado: cambiar solo el texto reutiliza las emisiones sin cargar ningún modelo.
@@ -199,13 +200,13 @@ def align(ctx: Ctx, audio: str, ffmpeg: str, lang: str, lines: list, use_energy:
     independent windows on a shared stem) without clipping or shifting another performance.
     `window=[inicio_ms, fin_ms]` alinea solo ese tramo de las emisiones (recalcular una sección sin reprocesar la canción)."""
     from sidecar import device as dev_mod
-    from sidecar.layers import layer_window, partition_streams
+    from sidecar.layers import layer_window, neighbor_window, partition_streams
     from sidecar.models import load_vocab, repo_for
     from sidecar.pipeline import FRAME_MS, align_lines, shift_times
     from sidecar.syllables import split_text
 
     lines = [{**l, "words": l["words"]} if l.get("words") else {**l, "words": split_text(l.get("text", ""), lang)} for l in lines]
-    if not karaoke and any(l.get("source_stem") in ("lead", "backing") for l in lines):
+    if not (karaoke or (stems or {}).get("lead")) and any(l.get("source_stem") in ("lead", "backing") for l in lines):
         raise StageError("Enable local lead/backing separation to realign performances from separated stems.")
     if not lines or not all(l["words"] for l in lines):
         raise StageError("No hay letra que alinear.")
@@ -218,14 +219,29 @@ def align(ctx: Ctx, audio: str, ffmpeg: str, lang: str, lines: list, use_energy:
     dev = dev_mod.pick_device() if device == "auto" else {"device": device, "reason": "forzado", "name": "", "capability": None, "total_gb": 0.0}
     pcm, source = d["pcm_path"], "mix"
     back_em = back_en = None
-    if karaoke:
+    user = user_stems(ctx, sha, stems, ffmpeg, d["samples"]) if stems else {}
+    lead_p = back_p = None
+    if "lead" in user:
+        lead_p, back_p, tag = user["lead"], user["backing"], f"user:{user['lead'].name}:{user['backing'].name}"
+    elif "vocals" in user and karaoke:
+        v_mod = separate or SEPARATOR_DEFAULT
+        lead_p, back_p = separate_lead_backing(ctx, sha, audio, ffmpeg, v_mod, karaoke, dev, vocals_file=stems["vocals"])
+        tag = f"user-split:{user['vocals'].name}:{karaoke}"
+    elif "vocals" in user:
+        pcm, source = str(user["vocals"]), f"user:{user['vocals'].name}"
+    elif karaoke:
         v_mod = separate or SEPARATOR_DEFAULT
         lead_p, back_p = separate_lead_backing(ctx, sha, audio, ffmpeg, v_mod, karaoke, dev)
-        pcm, source = str(lead_p), f"lead:{v_mod}:{karaoke}"
+        tag = f"{v_mod}:{karaoke}"
+    layered = lead_p is not None  # lead and backing really are separate stems
+    if layered:
+        pcm, source = str(lead_p), f"lead:{tag}"
         if any(_is_secondary_line(l) for l in lines):
-            back_src = f"backing:{v_mod}:{karaoke}"
+            back_src = f"backing:{tag}"
             back_em = emissions(ctx, sha, str(back_p), repo, dev, back_src)
             back_en = energy(ctx, sha, str(back_p), back_src) if use_energy else None
+    elif "vocals" in user:
+        pass
     elif separate:  # voz aislada completa (todas las voces juntas, sin instrumentos)
         pcm, source = str(separate_vocals(ctx, sha, audio, ffmpeg, separate, dev)), f"vocals:{separate}"
     em = emissions(ctx, sha, pcm, repo, dev, source)
@@ -253,41 +269,47 @@ def align(ctx: Ctx, audio: str, ffmpeg: str, lang: str, lines: list, use_energy:
         groups = ([backbone] if backbone else []) + secondary
         by_idx = {}
         for group in groups:
-            ctx.check()
-            use_back = b_logp is not None and all(_is_secondary_line(lines[i]) for i in group)
-            lp_src, eg_src = (b_logp, b_e) if use_back else (logp, e)
             own_window = layer_window(lines[group[0]], {}, 0, d["duration_ms"]) if len(group) == 1 else None
-            win = tuple(window) if window is not None else own_window
-            try:
-                results = _run_window(lp_src, eg_src, [lines[i]["words"] for i in group], win, vocab, blank)
-            except ValueError:
-                if not all(lines[i].get("fallback") for i in group):
-                    raise StageError("The section cannot be aligned reliably; correct its text or timing window.")
-                results = [json.loads(json.dumps(lines[i]["fallback"])) for i in group]
-                for result in results:
-                    result["approximate"], result["confidence"] = True, 0.0
-                    for word in result["words"]:
-                        for unit in [word, *word.get("syllables", [])]:
-                            unit["approximate"], unit["confidence"] = True, 0.0
-            for i, result in zip(group, results):
-                result["source_stem"] = ("backing" if use_back else "lead") if karaoke else ("vocals" if separate else "mix")
-                if not karaoke and (len(groups) > 1 or _is_secondary_line(lines[i])):
-                    # Shared-stem energy cannot establish which performance sustained a note.
-                    result["approximate"] = True
-                    for word in result["words"]:
-                        word["approximate"] = True
-                        for unit in word.get("syllables", []):
-                            unit["approximate"] = True
-                by_idx[i] = result
+            if window is None and own_window is None and group is not backbone and by_idx:
+                # A backing line with no timing hint used to be aligned inside a stream over the WHOLE stem, so it could land anywhere in the
+                # song. Each one now looks only between the main lines that surround it in the text (the draft is in time order).
+                units = [([i], neighbor_window(lines, backbone, by_idx, i, d["duration_ms"])) for i in group]
+            else:
+                units = [(group, tuple(window) if window is not None else own_window)]
+            for group, win in units:
+                ctx.check()
+                use_back = b_logp is not None and all(_is_secondary_line(lines[i]) for i in group)
+                lp_src, eg_src = (b_logp, b_e) if use_back else (logp, e)
+                try:
+                    results = _run_window(lp_src, eg_src, [lines[i]["words"] for i in group], win, vocab, blank)
+                except ValueError:
+                    if not all(lines[i].get("fallback") for i in group):
+                        raise StageError("The section cannot be aligned reliably; correct its text or timing window.")
+                    results = [json.loads(json.dumps(lines[i]["fallback"])) for i in group]
+                    for result in results:
+                        result["approximate"], result["confidence"] = True, 0.0
+                        for word in result["words"]:
+                            for unit in [word, *word.get("syllables", [])]:
+                                unit["approximate"], unit["confidence"] = True, 0.0
+                for i, result in zip(group, results):
+                    result["source_stem"] = ("backing" if use_back else "lead") if layered else ("vocals" if separate or "vocals" in user else "mix")
+                    if not layered and (len(groups) > 1 or _is_secondary_line(lines[i])):
+                        # Shared-stem energy cannot establish which performance sustained a note.
+                        result["approximate"] = True
+                        for word in result["words"]:
+                            word["approximate"] = True
+                            for unit in word.get("syllables", []):
+                                unit["approximate"] = True
+                    by_idx[i] = result
         out = [{**by_idx[i], "id": line["id"], **_passthrough_meta(line)} for i, line in enumerate(lines)]
 
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(out, f, ensure_ascii=False)
 
     key = {"lines": lines, "lang": lang, "model": repo, "energy": use_energy, "syllables": syllables, "device": dev["device"], "source": source,
-           "karaoke": karaoke, "window": window, "vocal_layers_version": 2}
+           "karaoke": karaoke, "window": window, "vocal_layers_version": 2, "align_version": 5}  # 5: unhinted backing lines look between their neighbours; 4: start latency by first letter; 3: held notes stay with their syllable
     path = run_stage(ctx, sha, "align", key, "json", compute)
-    return {"audio_sha256": sha, "duration_ms": d["duration_ms"], "language": lang, "model": repo, "device": dev, "source": source, "separate": separate, "karaoke": karaoke, "lines": json.loads(path.read_text("utf-8"))}
+    return {"audio_sha256": sha, "duration_ms": d["duration_ms"], "language": lang, "model": repo, "device": dev, "source": source, "separate": separate, "karaoke": karaoke, "stems": stems or {}, "lines": json.loads(path.read_text("utf-8"))}
 
 
 # ---------------- separación de voz ----------------
@@ -404,14 +426,15 @@ def separate_vocals(ctx: Ctx, sha: str, audio: str, ffmpeg: str, model: str, dev
 
 
 def separate_lead_backing(ctx: Ctx, sha: str, audio: str, ffmpeg: str, vocal_model: str, karaoke_model: str,
-                          dev: dict) -> tuple[Path, Path]:
+                          dev: dict, vocals_file: str = "") -> tuple[Path, Path]:
     """Separa en dos etapas: (1) todas las voces en estéreo 44.1 kHz sin instrumentos y (2) voz principal (`lead`) vs coros/armonías/ad-libs
     (`backing`). Nunca descarga modelos implícitamente; si falta alguno, falla con mensaje claro."""
     d = models_dir(ctx)
-    for m in (vocal_model, karaoke_model):
+    for m in ((karaoke_model,) if vocals_file else (vocal_model, karaoke_model)):  # the user's vocals file replaces the first model
         if not (d / m).exists():
             raise StageError(f"El modelo de separación «{m}» no está descargado. Descárgalo primero (es una descarga explícita).")
-    key = params_key({"vocal_model": vocal_model, "karaoke_model": karaoke_model, "vocal_layers_version": 2})
+    key = params_key({"vocal_model": vocal_model, "karaoke_model": karaoke_model, "vocal_layers_version": 2,
+                      **({"vocals_file": file_sha256(vocals_file, ctx)} if vocals_file else {})})
     lead_path = ctx.cache_dir / sha / f"lead-{key}.npy"
     back_path = ctx.cache_dir / sha / f"backing-{key}.npy"
     if lead_path.exists() and back_path.exists():
@@ -433,18 +456,21 @@ def separate_lead_backing(ctx: Ctx, sha: str, audio: str, ffmpeg: str, vocal_mod
     try:
         if use_cuda:
             torch.cuda.reset_peak_memory_stats()
-        sep1 = Separator(model_file_dir=str(d), output_dir=str(work), output_format="WAV", output_single_stem="Vocals",
-                         log_level=40, use_autocast=use_cuda)
-        sep1.load_model(vocal_model)
-        ctx.check()
-        n1 = sep1.separate(audio, custom_output_names={"Vocals": "all_vocals"})
-        del sep1
-        if use_cuda:
-            torch.cuda.empty_cache()
-        ctx.check()
-        vocal_wav = work / "all_vocals.wav"
-        if not vocal_wav.is_file() or len(n1) != 1:
-            raise StageError("The vocal separator did not return its declared Vocals stem.")
+        if vocals_file:
+            vocal_wav = Path(vocals_file)
+        else:
+            sep1 = Separator(model_file_dir=str(d), output_dir=str(work), output_format="WAV", output_single_stem="Vocals",
+                             log_level=40, use_autocast=use_cuda)
+            sep1.load_model(vocal_model)
+            ctx.check()
+            n1 = sep1.separate(audio, custom_output_names={"Vocals": "all_vocals"})
+            del sep1
+            if use_cuda:
+                torch.cuda.empty_cache()
+            ctx.check()
+            vocal_wav = work / "all_vocals.wav"
+            if not vocal_wav.is_file() or len(n1) != 1:
+                raise StageError("The vocal separator did not return its declared Vocals stem.")
 
         work2 = work / "stage2"
         work2.mkdir(exist_ok=True)
@@ -484,6 +510,32 @@ def separate_lead_backing(ctx: Ctx, sha: str, audio: str, ffmpeg: str, vocal_mod
     return lead_path, back_path
 
 
+STEM_TOLERANCE_MS = 50  # a stem exported from the same start differs from the song by a few samples at most
+
+
+def user_stems(ctx: Ctx, sha: str, stems: dict | None, ffmpeg: str, n_samples: int) -> dict[str, Path]:
+    """Stems the user already separated ({"lead", "backing"} or {"vocals"}) → cached mono 16 kHz PCM with the song's length.
+    A stem that ends a few ms early/late is padded/cut at the end; a bigger gap is refused: nothing is ever shifted."""
+    stems = {k: v for k, v in (stems or {}).items() if v}
+    if not stems:
+        return {}
+    if set(stems) not in ({"vocals"}, {"lead", "backing"}):
+        raise StageError("Give either the lead and backing stems together, or one all-vocals stem.")
+    out = {}
+    for kind, path in stems.items():
+        stem_sha = file_sha256(path, ctx)
+
+        def compute(tmp: Path, path=path):
+            pcm = ffmpeg_pcm(ctx, path, ffmpeg)
+            if abs(n_samples - len(pcm)) * 1000 / RATE > STEM_TOLERANCE_MS:
+                raise StageError("Stems must be exported from the same start and length as the song.")
+            with open(tmp, "wb") as f:
+                np.save(f, np.pad(pcm, (0, max(0, n_samples - len(pcm))))[:n_samples])
+
+        out[kind] = run_stage(ctx, sha, f"stem-{kind}", {"stem": stem_sha, "samples": n_samples}, "npy", compute)
+    return out
+
+
 # ---------------- transcripción (Modo B: no hay letra) ----------------
 
 ASR_DEFAULT = "large-v3-turbo"  # faster-whisper; ~1.6 GB. MIT (código y pesos de Whisper)
@@ -506,19 +558,29 @@ def fetch_asr(ctx: Ctx, model: str = ASR_DEFAULT) -> dict:
 
 
 def asr(ctx: Ctx, audio: str, ffmpeg: str, model: str = ASR_DEFAULT, lang: str = "", separate: str = "",
-        karaoke: str = "", device: str = "auto") -> dict:
+        karaoke: str = "", device: str = "auto", stems: dict | None = None) -> dict:
     """Borrador de letra: texto por línea (con tiempos aproximados de Whisper, que NO son el resultado final) e idioma detectado.
     Con `karaoke` activo transcribe por separado la voz principal y el stem secundario (rechazando fugas acústicas del separador y
     clasificando coros/armonías/ad-libs/duetos/inciertos sin concatenarlos jamás en el verso principal). Sin `karaoke`, detecta
     solapes polifónicos en el stem común y los reporta como `uncertain` sin fingir haber separado las voces."""
     from sidecar import device as dev_mod
-    from sidecar.layers import classify_layer, detect_polyphonic_overlaps, has_active_backing, stem_metrics
+    from sidecar.layers import (classify_layer, detect_polyphonic_overlaps, has_active_backing, stem_metrics, suggest_backing,
+                                suggest_roles)
 
     d = decode(ctx, audio, ffmpeg)
     sha = d["audio_sha256"]
     dev = dev_mod.pick_device() if device == "auto" else {"device": device, "reason": "forzado", "name": "", "capability": None, "total_gb": 0.0}
     pcm, back_pcm_path, source = d["pcm_path"], None, "mix"
-    if karaoke:
+    user = user_stems(ctx, sha, stems, ffmpeg, d["samples"]) if stems else {}
+    if "lead" in user:
+        pcm, back_pcm_path, source = str(user["lead"]), str(user["backing"]), f"user:{user['lead'].name}:{user['backing'].name}"
+    elif "vocals" in user and karaoke:
+        v_mod = separate or SEPARATOR_DEFAULT
+        lead_p, back_p = separate_lead_backing(ctx, sha, audio, ffmpeg, v_mod, karaoke, dev, vocals_file=stems["vocals"])
+        pcm, back_pcm_path, source = str(lead_p), str(back_p), f"user-split:{user['vocals'].name}:{karaoke}"
+    elif "vocals" in user:
+        pcm, source = str(user["vocals"]), f"user:{user['vocals'].name}"
+    elif karaoke:
         v_mod = separate or SEPARATOR_DEFAULT
         lead_p, back_p = separate_lead_backing(ctx, sha, audio, ffmpeg, v_mod, karaoke, dev)
         pcm, back_pcm_path, source = str(lead_p), str(back_p), f"layers:{v_mod}:{karaoke}"
@@ -550,7 +612,7 @@ def asr(ctx: Ctx, audio: str, ffmpeg: str, model: str = ASR_DEFAULT, lang: str =
                              "avg_logprob": round(s.avg_logprob, 3), "no_speech_prob": round(s.no_speech_prob, 3),
                              "suspect": suspect}
                     entry.update(role="lead" if back_arr is not None else "uncertain", role_confidence=0.0,
-                                 agent="", bg=False, source_stem="lead" if back_arr is not None else ("vocals" if separate else "mix"))
+                                 agent="", bg=False, source_stem="lead" if back_arr is not None else ("vocals" if separate or "vocals" in user else "mix"))
                     lines.append(entry)
 
             overlaps = []
@@ -582,6 +644,10 @@ def asr(ctx: Ctx, audio: str, ffmpeg: str, model: str = ASR_DEFAULT, lang: str =
                 lines.sort(key=lambda l: (l["start"], int(bool(l.get("bg")))))
             elif back_arr is None:
                 overlaps = detect_polyphonic_overlaps(lead_arr, lines)
+                for i, guess in suggest_backing(lines).items():
+                    lines[i].update(guess)
+                for i, guess in suggest_roles(lead_arr, lines).items():
+                    lines[i].update(guess)
         finally:
             del m
             gc.collect()
@@ -595,4 +661,4 @@ def asr(ctx: Ctx, audio: str, ffmpeg: str, model: str = ASR_DEFAULT, lang: str =
     key = {"model": model, "lang": lang, "source": source, "karaoke": karaoke, "device": dev["device"], "vocal_layers_version": 2}
     path = run_stage(ctx, sha, "asr", key, "json", compute)
     return {"audio_sha256": sha, "duration_ms": d["duration_ms"], "model": model, "device": dev, "source": source,
-            "separate": separate, "karaoke": karaoke, **json.loads(path.read_text("utf-8"))}
+            "separate": separate, "karaoke": karaoke, "stems": stems or {}, **json.loads(path.read_text("utf-8"))}

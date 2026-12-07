@@ -58,7 +58,7 @@ def test_request_and_realign_preserve_stem_independently_of_role():
 def test_secondary_draft_metadata_survives_text_correction():
     draft = [{'text': 'give love', 'start': 900, 'end': 3200, 'role': 'backing', 'agent': '',
               'bg': True, 'source_stem': 'backing', 'review_state': 'pending', 'role_confidence': 0.3}]
-    result = text_request_lines(['[backing] give me love'], draft)[0]
+    result = text_request_lines(['(backing) give me love'], draft)[0]
     assert result['hint'] == [900, 3200]
     assert result['source_stem'] == 'backing' and result['review_state'] == 'pending'
     assert result['agent'] == ''
@@ -116,11 +116,12 @@ def test_unknown_agent_and_independent_line_envelope_round_trip():
 def test_identical_text_in_different_stems_retains_the_right_candidate():
     draft = [{'text': 'oh', 'start': 100, 'end': 700, 'role': 'lead', 'source_stem': 'lead'},
              {'text': 'oh', 'start': 300, 'end': 900, 'role': 'backing', 'source_stem': 'backing', 'review_state': 'pending'}]
-    result = text_request_lines(['[backing] oh', 'oh'], draft)
+    result = text_request_lines(['(backing) oh', 'oh'], draft)
     assert [l['source_stem'] for l in result] == ['backing', 'lead']
     assert result[0]['review_state'] == 'pending'
-    with pytest.raises(ValueError, match='pending'):
-        text_request_lines(['oh'], draft)
+    # deleting a pending candidate from the draft is the person rejecting it: no error, and it is not sent for alignment
+    kept = text_request_lines(['oh'], draft)
+    assert [l['source_stem'] for l in kept] == ['lead']
 
 
 def test_syllable_text_correction_preserves_other_units_and_inline_attributes():
@@ -182,3 +183,12 @@ def test_editing_a_background_envelope_adds_its_own_timing_without_moving_syllab
     backing = next(l for l in imported.lines if l.bg)
     assert (backing.start, backing.end) == (1100, 1700)
     assert (backing.leaves[0].start, backing.leaves[0].end) == (1200, 1400)
+
+
+def test_a_backing_line_without_a_hint_looks_between_the_main_lines_that_surround_it():
+    from sidecar.layers import neighbor_window
+    lines = [{}] * 5
+    aligned = {0: {"start": 1000, "end": 3000}, 1: {"start": 4000, "end": 6000}, 3: {"start": 9000, "end": 11000}}
+    assert neighbor_window(lines, [0, 1, 3], aligned, 2, 60000) == (3500, 11500)  # after line 1 starts, before line 3 ends
+    assert neighbor_window(lines, [0, 1, 3], aligned, 4, 60000) == (8500, 60000)  # nothing follows: until the end of the song
+    assert neighbor_window(lines, [], {}, 2, 60000) is None  # no main line aligned: no basis for a window

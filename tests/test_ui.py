@@ -45,11 +45,11 @@ def test_sidebar_toggle_widths_tooltips_and_shortcut(qapp, make_window):
     shortcut.activated.emit()  # offscreen no tiene ventana activa: se verifica el cableado, no el teclado
     settle(qapp)
     assert until(lambda: win.sidebar.width() == 64)  # espera a que termine la animación (con la máquina cargada tarda más)
-    assert win.sidebar.collapsed and win.sidebar.buttons[5].toolTip() == "Biblioteca"
+    assert win.sidebar.collapsed and win.sidebar.buttons[6].toolTip() == "Biblioteca"
     win.sidebar.toggle.click()
     settle(qapp)
     assert until(lambda: win.sidebar.width() == 220)
-    assert not win.sidebar.collapsed and not win.sidebar.buttons[5].toolTip()
+    assert not win.sidebar.collapsed and not win.sidebar.buttons[6].toolTip()
 
 
 def test_auto_collapse_below_1200_keeps_user_preference(qapp, make_window):
@@ -72,8 +72,8 @@ def test_auto_collapse_below_1200_keeps_user_preference(qapp, make_window):
 def test_navigation_and_empty_states(qapp, make_window):
     win = make_window()
     win.show()
-    assert win.pages.count() == 8
-    for i in (0, 1, 2, 3, 5, 6, 7):  # 4 is Oleaje (experimental): no button until its Settings switch is on
+    assert win.pages.count() == 9
+    for i in (0, 1, 2, 3, 4, 6, 7, 8):  # 5 is Oleaje (experimental): no button until its Settings switch is on
         assert win.sidebar.buttons[i].isVisible()
         win.sidebar.buttons[i].click()
         settle(qapp, 250)
@@ -122,14 +122,12 @@ def test_expanding_settings_reserves_height_for_lab_controls(qapp, tmp_path, mon
             assert body._cols == columns
             collapsed = area.verticalScrollBar().maximum()
             body.cb_loop.click()
-            body.cb_align.click()
             qapp.processEvents()
             panel = body._lab_panel
             buttons = [panel.btn_install, panel.btn_uninstall, *(button for _, button in panel.rows.values())]
             assert all(button.height() >= button.minimumSizeHint().height() for button in buttons)
             assert panel.height() >= panel.heightForWidth(panel.width())
             assert area.verticalScrollBar().maximum() > collapsed
-            body.cb_align.click()
             body.cb_loop.click()
             QTest.qWait(30)
             assert area.verticalScrollBar().maximum() == collapsed
