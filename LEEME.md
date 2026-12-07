@@ -56,6 +56,7 @@ exactamente el mismo motor, así que lo que ves es lo que sale.
 
 - 🎼 **TTML Studio**: sincroniza la letra con el audio y corrígela en una línea de tiempo, con hoja de versos y avisos claros.
 - 🎛️ **App más ordenada**: pestañas del Editor y barra lateral reorganizadas, interruptores, **Ctrl+1–9** y la carátula en Inicio y en el mini reproductor.
+- 🧰 **Instalación más fácil**: barra de progreso, descargas en cola, **Reintentar** y **Reparar** en TTML Studio.
 - 🎤 **La voz principal manda el desplazamiento**, y los puntos de interludio son más grandes.
 - 💿 **Álbum en todos los estilos de letra**, con un aspecto por canción y una sola marca de agua.
 - 🏎️ Vista previa y exportes cinemáticos y de álbum **más rápidos**.

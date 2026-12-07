@@ -56,6 +56,7 @@ engine, so what you see is what you get.
 
 - 🎼 **TTML Studio**: sync lyrics with the audio and fix them on a timeline with a verse sheet and clear alerts.
 - 🎛️ **A tidier app**: reorganized Editor tabs and sidebar, switches for on/off options, **Ctrl+1–9**, and album covers on Home and the mini player.
+- 🧰 **Easier setup**: a progress bar, queued model downloads, **Retry** and **Repair** for the TTML Studio.
 - 🎤 **The lead voice owns the scroll**, and the interlude dots are bigger.
 - 💿 **Album in every lyric style**, with a look per song and one watermark.
 - 🏎️ **Faster** preview and cinematic and album exports.

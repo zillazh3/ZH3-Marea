@@ -25,6 +25,7 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 - **Pliegue · controls:** its own Editor tab (font, intensity, folds, fold speed, paper texture, light direction, ink, pen, chorus), saved in presets.
 - **Pliegue · colors:** paper, background, lyrics and fresh ink can each be picked by hand in the Pliegue tab; **Album colors** goes back to the ones taken from the cover.
 - **Pliegue · backing vocals:** on slips of tracing paper, without parentheses, placed above or below the lead and never over it.
+- **TTML Studio setup:** a progress bar (estimated from the disk space each step uses), several model downloads can be queued, a failed step keeps its message on screen with **Retry**, and **Repair** reinstalls the environment without downloading the models again. Settings shows a badge in the sidebar while it works.
 
 ### Changed
 
@@ -49,6 +50,14 @@ Figures were measured on one machine (Ryzen 7 5700, RTX 5060).
 - Home and the mini player show the album cover, and the empty disc is centred and larger.
 - The Chroma aurora is drawn at the height it was designed for.
 - The loop preview honours **Preview Eco**.
+- Lead and backing vocal separation works with the karaoke model offered in Settings; it stopped with *“does not declare an unambiguous lead/backing stem pair”*.
+- Transcription no longer writes video credits such as *"¡Suscríbete al canal!"* where there is no singing.
+- An environment with files deleted by hand is offered for installation again, and the Studio notices what was installed since the last visit.
+- A broken environment no longer leaves a download waiting forever, and closing the app stops installs and downloads.
+
+### Security
+
+- The optional TTML Studio environment now uses `filelock` 4.3.3 and `setuptools` 78.1.1, which closes the high-severity advisories for those packages. An environment installed earlier asks to be installed again once; only those two packages change.
 
 ## [0.2.4] - 2026-12-01
 
