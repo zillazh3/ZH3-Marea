@@ -54,6 +54,11 @@ engine, so what you see is what you get.
 
 ## 🆕 What's new in v0.2.5
 
+- 🎼 **TTML Studio**: sync lyrics with the audio and fix them on a timeline with a verse sheet and clear alerts.
+- 🎛️ **A tidier app**: reorganized Editor tabs and sidebar, switches for on/off options, **Ctrl+1–9**, and album covers on Home and the mini player.
+- 🎤 **The lead voice owns the scroll**, and the interlude dots are bigger.
+- 💿 **Album in every lyric style**, with a look per song and one watermark.
+- 🏎️ **Faster** preview and cinematic and album exports.
 - 📜 **Pliegue (experimental)**: an origami lyric mode: paper strips that unfold in 3D with texture and grain, lyrics written by a pen in step with every syllable, with ink physics, any installed font, hand-picked or album colors, backing vocals on tracing paper, words that tear off and fly, with WordFX and Oleaje speaking in paper and a chorus wave.
 - 🌊 **Chroma Kinetic plays Oleaje's letter effects**: glow, chromatic split, grain, particles and sparkles now show on the moving letters, and an Oleaje assignment plays exactly as authored, no longer clipped.
 - 💿 **Album**: turn a list of songs into one gapless, sample-exact album audio and one album video (OKLab background crossfades, lyric hand-over at every boundary), with YouTube chapters and a DaVinci Resolve marker EDL. Renders in parallel chunks and resumes after a cancel. See [Album](#-album).
@@ -293,10 +298,10 @@ simulated Spotify alignment < 40 ms.
 ## 🎚️ Automatic lyrics sync (experimental)
 
 Aligns lyrics with your song's audio (line → word → syllable, with the vowel only as an approximation) and lets you **review it before
-exporting a new TTML**. It is **off by default**: turn it on in **Settings → Experimental features**; with it off, the app behaves exactly
-the same and loads none of this.
+exporting a new TTML**. It lives in **TTML Studio** in the sidebar and works on the song open in the Editor; nothing is installed or
+downloaded until you ask.
 
-- **Mode A (you already have the lyrics):** open your `.ttml` with syllables and choose **Sync with audio** in the Editor menu; it keeps your
+- **Mode A (you already have the lyrics):** open your `.ttml` with syllables and go to **TTML Studio**; it keeps your
   text, agents and backing vocals and only fixes the timing. **Mode B (no lyrics):** Whisper proposes a draft that you correct, and then it
   is aligned.
 - **Review:** a timeline with waveform, color by confidence, a list of what needs review, editing by dragging or with numbers, listening
@@ -309,9 +314,9 @@ the same and loads none of this.
 - **What to expect:** it works very well with clear vocals (~92–97% of word starts within ±100 ms) and much better with **vocal separation**
   on dense music, but it is **not magic**: on saturated rock or very drawn-out vocals it falls short, and the app tells you by flagging more
   units for review. Spanish and English only for now.
-- **Model download:** under **Settings → Experimental features**, install the optional environment, then click **Download** for
-  **Lead/backing vocals · Karaoke (0.9 GB)** and **BS-Roformer** if needed. The synchronization window's **Download model in Settings**
-  button opens the row without losing your draft. Assets live in the configured lab's `separator-models` folder (by default
+- **Model download:** under **Settings → TTML Studio**, install the optional environment, then click **Download** for
+  **Lead/backing vocals · Karaoke (0.9 GB)** and **BS-Roformer** if needed. **Open Settings** in TTML Studio takes you
+  there without losing your draft. Assets live in the configured lab's `separator-models` folder (by default
   `data/lab/separator-models` beside the EXE). Cancellation and retry preserve installed models; no download starts automatically.
 - **Licenses:** audio-separator code is MIT licensed; model weight permissions remain unresolved. Review the
   [karaoke licensing question](https://github.com/Anjok07/ultimatevocalremovergui/issues/2295) before downloading. Weights are not bundled.

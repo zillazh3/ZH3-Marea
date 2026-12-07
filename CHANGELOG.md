@@ -7,10 +7,14 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 
 ## [Unreleased]
 
-## [0.2.5] - 2026-12-02
+## [0.2.5] - 2026-12-07
 
 ### Added
 
+- **TTML Studio:** a new page that replaces the experimental *Sync with audio* window: prepare the audio sources and tagged lyrics, sync them with the local models, then edit on a timeline. A lyric sheet sits beside the timeline with verse numbers and backing voices under their line; every alert has a reason and a severity (to review, or blocks the export); backing voices link to their line and can be attached to another one; lines can be inserted, copied, pasted, duplicated and selected together, and **Match repeats** gives a repeated chorus the same timing and backing voices. Your original lyrics file is never modified.
+- **Album · every lyric style:** each song renders in Standard, Chroma Kinetic or Pliegue, inherited from the album or set per song. The **Look** menu copies a look to other songs or makes it the album default, **Edit in the Editor** keeps it on the way back, and one album watermark covers the whole video. Preview matches export, and Standard albums stay pixel-identical. A transparent background falls back to the cover.
+- **Sidebar:** **Create** and **Your clips** groups, a badge with the number of exports in progress, **Ctrl+1–9** to jump between pages, and buttons to find a song or open a project on the empty Editor and TTML Studio.
+- **Mica transparency switch** in Settings (on by default, applies on restart). Turning it off lets the preview use less CPU.
 - **Pliegue lyric mode (experimental):** an origami mode next to Standard and Chroma Kinetic. Each line starts as a folded paper strip and opens in 2 to 4 panels with real 3D rotation, one light source, handmade paper texture, film grain and a faceted background tinted from the cover. Each line waits in faint pencil and is written over it by a fountain pen, letter by letter along its own strokes, in step with the syllables; held notes stretch their fold open, past lines fold away and the next one waits closed.
 - **Pliegue · WordFX and Oleaje:** word categories speak in paper (water ripples, fire chars the creases, flight takes off like a paper bird, sadness droops, joy pops, fear crumples, love closes the neighbouring panels), at most one strong word per line, and the Oleaje presets assigned to categories move the letters. Each layer has its own switch.
 - **Pliegue · torn paper:** the words that crack in Chroma (broken, pain, fear, strained notes…) tear little by little while they are sung, with a jerk and falling fibres on every syllable; when they end, the paper tears off and flies away, leaving a hole. At most one per line.
@@ -19,8 +23,32 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 - **Pliegue · font:** any installed font can be written, handwriting (Segoe Print) by default; the pen can be hidden.
 - **Pliegue · chorus wave:** a paper wave crosses the frame into each chorus, detected from repeated lines or marked by hand.
 - **Pliegue · controls:** its own Editor tab (font, intensity, folds, fold speed, paper texture, light direction, ink, pen, chorus), saved in presets.
-- **Pliegue · colors:** paper, background, lyrics and fresh ink can each be picked by hand in the Background tab; **Album colors** goes back to the ones taken from the cover.
+- **Pliegue · colors:** paper, background, lyrics and fresh ink can each be picked by hand in the Pliegue tab; **Album colors** goes back to the ones taken from the cover.
 - **Pliegue · backing vocals:** on slips of tracing paper, without parentheses, placed above or below the lead and never over it.
+
+### Changed
+
+- **The lead voice owns the scroll (Standard):** backing lines that start early light up, but the column stays on the line the main voice is still singing.
+- **Bigger interlude dots:** the three dots start close to their Apple Music size.
+- **Editor reorganized:** the tabs are now **Style**, **Atmosphere** or **Pliegue** (by lyric mode), **Background**, **Moments**, **Song** and **Output**, grouped into titled sections. Chroma colors moved to Atmosphere, Pliegue colors to Pliegue, and the watermark of transparent exports to Output. Some labels are plainer: *Glow* (was Bloom), *Lyric blur*, *Reading scrim*.
+- **Switches instead of checkboxes** for on/off options.
+- **Moments are opt-in** and no longer need cinematic mode: they are off for new projects and in the bundled Corrientes. Projects saved with cinematic mode off open with Moments off.
+- **Sidebar labels:** *Search* is now **Find a song**, the command button is **Go to…**, and the Spotify connection dot sits on the mini player.
+
+### Performance
+
+Figures were measured on one machine (Ryzen 7 5700, RTX 5060).
+
+- Smoother preview and scrubbing, and less stutter when moving around the app: audio analysis and WordFX planning are cached, and hidden pages no longer reload.
+- Cinematic export from 25 to 30 fps (1080×1920) and album chunks from 108 to 116 fps.
+- Chroma aurora and Pliegue with Oleaje presets render faster.
+- Finished exports release their audio from memory, and downloaded covers use a bounded cache.
+
+### Fixed
+
+- Home and the mini player show the album cover, and the empty disc is centred and larger.
+- The Chroma aurora is drawn at the height it was designed for.
+- The loop preview honours **Preview Eco**.
 
 ## [0.2.4] - 2026-12-01
 

@@ -54,6 +54,11 @@ exactamente el mismo motor, así que lo que ves es lo que sale.
 
 ## 🆕 Novedades en v0.2.5
 
+- 🎼 **TTML Studio**: sincroniza la letra con el audio y corrígela en una línea de tiempo, con hoja de versos y avisos claros.
+- 🎛️ **App más ordenada**: pestañas del Editor y barra lateral reorganizadas, interruptores, **Ctrl+1–9** y la carátula en Inicio y en el mini reproductor.
+- 🎤 **La voz principal manda el desplazamiento**, y los puntos de interludio son más grandes.
+- 💿 **Álbum en todos los estilos de letra**, con un aspecto por canción y una sola marca de agua.
+- 🏎️ Vista previa y exportes cinemáticos y de álbum **más rápidos**.
 - 📜 **Pliegue (experimental)**: modo de letras tipo origami: tiras de papel que se despliegan en 3D con textura y grano, letra escrita por una pluma al ritmo de cada sílaba, con físicas de tinta, cualquier fuente instalada, colores a mano o del álbum, coros en papel vegetal, palabras que se rasgan y salen volando, con WordFX y Oleaje traducidos a papel y ola en el coro.
 - 🌊 **Chroma Kinetic usa los efectos de letra de Oleaje**: glow, separación cromática, grano, partículas y destellos ahora se ven sobre las letras en movimiento, y una asignación de Oleaje se reproduce tal cual fue creada, sin recortes.
 - 💿 **Álbum**: convierte una lista de canciones en un solo audio de álbum continuo y exacto a la muestra y un video de álbum (fundidos de fondo en OKLab, relevo de letra en cada cambio), con capítulos de YouTube y un EDL de marcadores para DaVinci Resolve. Renderiza en bloques en paralelo y se reanuda tras cancelar. Ver [Álbum](#-álbum).
@@ -300,10 +305,10 @@ alineación con Spotify simulada < 40 ms.
 ## 🎚️ Sincronía automática de letras (experimental)
 
 Alinea una letra con el audio de tu canción (línea → palabra → sílaba, con la vocal solo como aproximación) y te deja **revisarla antes de
-exportar un TTML nuevo**. Está **apagada por defecto**: actívala en **Ajustes → Funciones experimentales**; con ella apagada la app se comporta
-exactamente igual y no carga nada de esto.
+exportar un TTML nuevo**. Vive en **TTML Studio**, en la barra lateral, y trabaja sobre la canción abierta en el Editor; no se instala ni se
+descarga nada hasta que lo pidas.
 
-- **Modo A (ya tienes la letra):** abre tu `.ttml` con sílabas y elige **Sincronizar con audio** en el menú del Editor; conserva tu texto, agentes y
+- **Modo A (ya tienes la letra):** abre tu `.ttml` con sílabas y entra a **TTML Studio**; conserva tu texto, agentes y
   voces de fondo y solo corrige los tiempos. **Modo B (no hay letra):** Whisper propone un borrador que tú corriges y luego se alinea.
 - **Revisión:** línea de tiempo con forma de onda, color por confianza, lista de lo que requiere revisión, edición arrastrando o con números,
   escuchar desde cualquier unidad, desfase global aparte, recalcular una sección sin reprocesar la canción y vista previa en el Editor.
@@ -313,9 +318,9 @@ exactamente igual y no carga nada de esto.
 - **Qué esperar:** funciona muy bien con voz clara (~92–97 % de inicios de palabra a ±100 ms) y mucho mejor con **separar la voz** en música densa,
   pero **no es mágico**: en rock saturado o voces muy arrastradas queda por debajo y la app te lo dice marcando más unidades para revisar. Solo
   español e inglés por ahora.
-- **Descarga de modelos:** en **Ajustes → Funciones experimentales**, instala el entorno opcional y pulsa **Descargar** en
-  **Voz principal/coros · Karaoke (0.9 GB)** y, si hace falta, en **BS-Roformer**. El botón **Descargar modelo en Ajustes** de la ventana de
-  sincronía abre esa fila sin perder tu borrador. Los archivos viven en la carpeta `separator-models` del laboratorio configurado (por defecto
+- **Descarga de modelos:** en **Ajustes → TTML Studio**, instala el entorno opcional y pulsa **Descargar** en
+  **Voz principal/coros · Karaoke (0.9 GB)** y, si hace falta, en **BS-Roformer**. **Abrir Ajustes** en TTML Studio te lleva
+  ahí sin perder tu borrador. Los archivos viven en la carpeta `separator-models` del laboratorio configurado (por defecto
   `data/lab/separator-models` junto al EXE). Cancelar y reintentar conserva los modelos ya instalados; nunca se descarga nada automáticamente.
 - **Licencias:** el código de audio-separator es MIT; los permisos de los pesos de los modelos siguen sin resolverse. Revisa la
   [pregunta sobre la licencia de Karaoke](https://github.com/Anjok07/ultimatevocalremovergui/issues/2295) antes de descargar. Los pesos no se incluyen.
