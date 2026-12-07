@@ -3,31 +3,18 @@ QSettings (and in presets); the chorus marks belong to the song, so they travel 
 from PySide6.QtGui import QColor, QFontDatabase, QIcon, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QFormLayout, QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget)
 
-from marea.export.ffmpeg import ALPHA_TARGETS
-from marea.model.pliegue import PliegueOptions
+from marea.model.pliegue import PliegueOptions, clean_chorus
+from marea.presets.look import CHECKS, COLOR_KEYS, FONT_KEY, SLIDERS, pliegue_values
 from marea.render.pliegue import chorus_lines, pliegue_colors
 from marea.ui import lang, theme
 from marea.ui.editor.style_tab import form_row
 from marea.ui.widgets import CoalescedAction, SliderRow, blocked_signals, make_button
 from marea.wordfx.contrast import contrast
 
-# FxSettings field -> (QSettings key, slider scale, lo, hi); a preset stores the value, QSettings the slider position
-SLIDERS = {
-    "pl_intensity": ("pliegue/intensity", 100, 0, 100),
-    "pl_folds": ("pliegue/folds", 1, 2, 4),
-    "pl_speed": ("pliegue/speed", 100, 50, 200),
-    "pl_texture": ("pliegue/texture", 100, 0, 100),
-    "pl_light": ("pliegue/light", 1, -80, 80),
-    "pl_wet": ("pliegue/wet", 100, 0, 100),
-}
-CHECKS = {"pl_semantic": "pliegue/semantic", "pl_oleaje": "pliegue/oleaje", "pl_wave": "pliegue/wave",
-          "pl_pen": "pliegue/pen"}
-FONT_KEY, FONT_DEFAULT = "pliegue/font", "Segoe Print"
-# FxSettings field -> (QSettings key, option / color role, label); an empty setting means "from the cover"
-COLORS = {"pl_paper": ("pliegue/paper", "paper", "pliegue.paper_color"),
-          "pl_background": ("pliegue/background", "background", "pliegue.background_color"),
-          "pl_ink": ("pliegue/ink", "ink", "pliegue.ink_color"),
-          "pl_accent": ("pliegue/accent", "accent", "pliegue.accent_color")}
+_COLOR_LABELS = {"pl_paper": "pliegue.paper_color", "pl_background": "pliegue.background_color", "pl_ink": "pliegue.ink_color",
+                 "pl_accent": "pliegue.accent_color"}
+# FxSettings field -> (settings key, option / color role, label)
+COLORS = {field: (*COLOR_KEYS[field], label) for field, label in _COLOR_LABELS.items()}
 LABELS = {"pl_intensity": "pliegue.intensity", "pl_folds": "pliegue.folds", "pl_speed": "pliegue.speed",
           "pl_texture": "pliegue.texture", "pl_light": "pliegue.light", "pl_semantic": "pliegue.semantic",
           "pl_oleaje": "pliegue.oleaje", "pl_wave": "pliegue.wave", "pl_wet": "pliegue.wet", "pl_pen": "pliegue.pen"}
@@ -55,24 +42,7 @@ class PliegueController:
     # ---------------- values ----------------
     def values(self) -> dict:
         """The look as FxSettings fields (what a preset captures)."""
-        defaults, out = PliegueOptions(), {}
-        names = {"pl_intensity": "intensity", "pl_folds": "folds", "pl_speed": "fold_speed", "pl_texture": "texture",
-                 "pl_light": "light_deg", "pl_semantic": "semantic_on", "pl_oleaje": "oleaje_on", "pl_wave": "chorus_wave",
-                 "pl_wet": "wet", "pl_pen": "pen"}
-        for field, (key, scale, lo, hi) in SLIDERS.items():
-            fallback = round(getattr(defaults, names[field]) * scale)
-            try:
-                value = int(self.ed.settings.value(key, fallback, type=int))
-            except (TypeError, ValueError, OverflowError):
-                value = fallback
-            out[field] = max(lo, min(hi, value)) / scale
-        for field, key in CHECKS.items():
-            out[field] = self.ed.settings.value(key, getattr(defaults, names[field]), type=bool)
-        out["pl_font"] = str(self.ed.settings.value(FONT_KEY, FONT_DEFAULT) or "")
-        for field, (key, _, _) in COLORS.items():
-            color = QColor.fromString(str(self.ed.settings.value(key, "") or ""))
-            out[field] = (color.red(), color.green(), color.blue()) if color.isValid() else None
-        return out
+        return pliegue_values(self.ed.settings)
 
     def apply_look(self, fx):
         for field, (key, scale, lo, hi) in SLIDERS.items():
@@ -87,26 +57,11 @@ class PliegueController:
     def _store_color(self, field: str, rgb):
         self.ed.settings.setValue(COLORS[field][0], QColor(*rgb).name() if rgb else "")
 
-    def options(self, target: str, *, reduced: bool, palette: tuple) -> PliegueOptions:
-        v = self.values()
-        transparent = target in ALPHA_TARGETS
-        return PliegueOptions(
-            intensity=v["pl_intensity"], folds=int(v["pl_folds"]), fold_speed=v["pl_speed"], texture=v["pl_texture"],
-            light_deg=v["pl_light"], chorus_wave=v["pl_wave"], semantic_on=v["pl_semantic"], oleaje_on=v["pl_oleaje"],
-            chorus_lines=self.chorus,
-            font=v["pl_font"], wet=v["pl_wet"], pen=v["pl_pen"],
-            **{role: v[field] for field, (_, role, _) in COLORS.items()},
-            reduced=reduced, palette=palette, transparent=transparent,
-            watermark=not transparent or self.ed.settings.value("export/alpha_watermark", True, type=bool),
-        )
-
     # ---------------- project ----------------
     def load(self, data):
         """Project data is untrusted: only the expected types and sizes are kept."""
         data = data if isinstance(data, dict) else {}
-        lines = data.get("chorus")
-        self.chorus = (tuple(sorted({i for i in lines if type(i) is int and 0 <= i < 5000}))
-                       if isinstance(lines, list) else None)
+        self.chorus = clean_chorus(data.get("chorus"))
         self.sync()
 
     def state(self) -> dict:

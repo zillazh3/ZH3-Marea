@@ -30,11 +30,11 @@ from marea.album.model import AlbumProject, album_from_dict
 from marea.album.moments import album_moment_plans
 from marea.album.scene import AlbumScene
 from marea.album.timing import AlbumTiming
+from marea.album.wordfx import album_wordfx_plans, plans_digest
 from marea.engine.engine import Params
 from marea.export.ffmpeg import FfmpegWriter
 from marea.i18n import t
 from marea.render.gpu import make_context
-from marea.render.scene import Style
 from marea.sysutil import NO_WINDOW, find_ffmpeg
 from marea.version import VERSION
 
@@ -59,13 +59,14 @@ class AlbumJob:
     transition_ms: float = 2000.0
     workers: int = 2
     chunk_s: int = CHUNK_S  # tests shrink it; it is part of the work folder's identity
-    params: Params = field(default_factory=Params)
-    style: Style = field(default_factory=Style)
+    params: Params = field(default_factory=Params)  # only `reduce` is read: the album's reduced motion, on top of each look
     prefer_gpu: bool = True
     require_gpu: bool = False  # Settings «GPU»: no silent fallback to the CPU raster
     cache_root: Path | None = None  # default: app data / album_cache
     bridge_moments: bool = False  # a song's last moment may run through the track change (see `album.moments.plan_for_track`); decides the plans only
     moments: dict = field(default_factory=dict)  # song index -> MomentPlan, built once in the parent (`render_album`); not part of the chunk identity
+    wordfx_flags: dict = field(default_factory=dict)  # `album.wordfx.wordfx_flags`: what the plans below are built with
+    wordfx: dict = field(default_factory=dict)  # song index -> FxPlan, built once in the parent (`render_album`); its digest is in `job_key`
     # what the export queue expects of any job
     loop = None
     audio_path = None
@@ -126,7 +127,7 @@ def job_key(job: AlbumJob, project: AlbumProject) -> str:
         except OSError:
             files.append((str(tr.info.path), None, None))
     settings = {"size": list(job.size), "fps": job.fps, "encoder": job.encoder, "codec": job.codec, "transition": job.transition_ms,
-                "gpu": job.prefer_gpu, "params": dataclasses.asdict(job.params), "style": dataclasses.asdict(job.style),
+                "gpu": job.prefer_gpu, "params": dataclasses.asdict(job.params), "wordfx": plans_digest(job.wordfx),
                 "chunk": job.chunk_s, "preroll": PREROLL_MS, "app": VERSION}
     blob = json.dumps({"album": raw, "files": files, "settings": settings}, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha1(blob.encode("utf-8")).hexdigest()[:16]
@@ -164,8 +165,8 @@ def render_chunk_frames(project: AlbumProject, job: AlbumJob, c: int, ctx, cance
     frames = frame_count(project.timing.total_samples, project.timing.rate, job.fps)
     first, end = chunk_range(c, frames, job)
     dt = 1 / job.fps
-    scene = AlbumScene(project, job.size, ctx=ctx, params=Params(**vars(job.params)), style=Style(**vars(job.style)),
-                       transition_ms=job.transition_ms, moment_plans=job.moments, bridge_moments=job.bridge_moments)
+    scene = AlbumScene(project, job.size, ctx=ctx, params=Params(**vars(job.params)), transition_ms=job.transition_ms,
+                       moment_plans=job.moments, bridge_moments=job.bridge_moments, wordfx_plans=job.wordfx)
     try:
         surface = ctx.make_surface(*job.size)
         canvas = surface.getCanvas()
@@ -266,6 +267,11 @@ def render_album(job: AlbumJob, progress: Callable[[AlbumProgress], None] | None
         raise album_audio.AlbumError(t("errors.album.noTracks"))
     if job.out_path.exists():
         raise RuntimeError(t("export.writeFailed", name=job.out_path.name))
+    # the effect plans first: what they draw is part of the work folder's identity
+    job = dataclasses.replace(job, wordfx=album_wordfx_plans(
+        project, job.wordfx_flags, progress=lambda i, n, title: report(AlbumProgress("audio", track=i, tracks=n, title=title))))
+    if cancelled():
+        raise AlbumRenderCancelled()
     folder = work_dir(job, project)
     folder.mkdir(parents=True, exist_ok=True)
     _prune(folder.parent, keep=folder)

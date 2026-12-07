@@ -661,6 +661,9 @@ class PliegueRenderer:
         """Watermark ink: it sits on the background, not on the paper."""
         return readable_ink(self.background)
 
+    def backdrop_at(self, t_s):
+        return self.background
+
     def sweep_progress(self, t):
         """0..1 while a chorus wave crosses the frame, else None."""
         i = bisect_right(self._sweep_starts, t) - 1

@@ -2,6 +2,13 @@
 from dataclasses import dataclass
 
 
+def clean_chorus(lines) -> tuple | None:
+    """Hand-marked chorus line indices from untrusted file data; None = detect them."""
+    if not isinstance(lines, list):
+        return None
+    return tuple(sorted({i for i in lines if type(i) is int and 0 <= i < 5000}))
+
+
 @dataclass(frozen=True)
 class PliegueOptions:
     intensity: float = 0.65  # 0..1, global: fold depth, bounce and every semantic / Oleaje movement

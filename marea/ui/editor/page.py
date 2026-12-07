@@ -44,6 +44,7 @@ from marea.model.lyrics import SOURCE_LRCLIB, SOURCE_MANUAL, SOURCE_SPICY, SOURC
 from marea.model.moments import MomentSettings, remap_marks
 from marea.paths import default_output_dir
 from marea.presets import schema as preset_schema
+from marea.presets.look import TrackLook, chroma_knobs, full_frame_options, remembered_atmosphere
 from marea.project import ClipProject, ProjectError, load_cover, load_project_file, project_from_ttml, save_project
 from marea.providers.errors import ProviderError
 from marea.providers.track import Track
@@ -158,6 +159,7 @@ class EditorPage(QWidget):
         self._pos_ms = 0.0  # last preview position (clip-relative ms): where "next moment" starts from
 
         self.hook_hover: tuple[int, int] | None = None  # rango de versos resaltado por una sugerencia de Anzuelo
+        self.leave_album = None  # set while an album song is being edited: called before anything else is opened
         self._presets = PresetsController(self)
         self._hooks = HooksController(self)
         self._cinematic = CinematicController(self)
@@ -179,6 +181,23 @@ class EditorPage(QWidget):
         head.addSpacing(theme.SPACE[3])
         head.addWidget(self.subtitle, 1, Qt.AlignBottom)
         root.addLayout(head)
+
+        self.album_bar = QWidget()
+        bar = QHBoxLayout(self.album_bar)
+        bar.setContentsMargins(0, 0, 0, 0)
+        self.album_bar_text = QLabel()
+        self.album_bar_text.setObjectName("Body")
+        self.album_bar_text.setTextFormat(Qt.PlainText)  # carries a title from file tags
+        self.btn_album_back = QPushButton()
+        self.btn_album_back.setObjectName("Ghost")
+        self.btn_album_back.setCursor(Qt.PointingHandCursor)
+        lang.bind(self.btn_album_back, "album.session.back")
+        self._album_back = None
+        self.btn_album_back.clicked.connect(lambda: self._album_back and self._album_back())
+        bar.addWidget(self.album_bar_text, 1)
+        bar.addWidget(self.btn_album_back)
+        self.album_bar.hide()
+        root.addWidget(self.album_bar)
 
         self.stack = QStackedWidget()
         card = QFrame()
@@ -383,7 +402,7 @@ class EditorPage(QWidget):
         self.tabs = QTabWidget()
         self._add_tab(build_style_tab(self, system_reduces_motion), lambda: lang.t("editor.tabs.style"))
         self._add_tab(build_background_tab(self), lambda: lang.t("editor.tabs.background"))
-        self._add_tab(self._cinematic.build_tab(), lambda: lang.t("editor.tabs.cinematic"))
+        self._cinematic_tab = self._add_tab(self._cinematic.build_tab(), lambda: lang.t("editor.tabs.cinematic"))
         self._add_tab(self._audio.build_tab(), lambda: lang.t("editor.tabs.audio"))
         self._add_tab(build_watermark_tab(self), lambda: lang.t("editor.tabs.watermark"))
         self._add_tab(self._hooks.build_tab(), lambda: lang.t("editor.tabs.hooks"))
@@ -508,6 +527,45 @@ class EditorPage(QWidget):
             self._load_saved_audio(project, project.audio_file)
         self.refresh_loop()
         self.project_changed.emit(self._title_text())
+
+    def clear_project(self):
+        """Back to the empty Editor."""
+        self.flush_atmosphere_edits()
+        self._pliegue.flush_pending()
+        self.project = None
+        self.preview.clear()
+        self.list.clear()
+        self.subtitle.setText("")
+        self.stack.setCurrentIndex(0)
+        for w in (self.btn_export, self.btn_menu, self.btn_format, *self.mode_chips.values()):
+            w.setEnabled(False)
+        self._wordfx_sync(rebuild=False)
+        self.project_changed.emit("")
+
+    # ---------------- editing an album song (see marea.ui.album.session) ----------------
+    def show_album_banner(self, title: str, on_back):
+        self._album_back = on_back
+        lang.bind(self.album_bar_text, "album.session.banner", name=title)
+        self.album_bar.show()
+        self._sync_album_controls()
+
+    def hide_album_banner(self):
+        self._album_back = None
+        self.album_bar.hide()
+        self._sync_album_controls()
+
+    def _sync_album_controls(self):
+        """In an album song the watermark belongs to the album, and a full-frame style takes no cinematic mode or video background."""
+        editing = self._album_back is not None
+        for w in (self.ed_wm, self.cmb_wm_side, self.cb_wm_glyph):
+            w.setEnabled(not editing)
+            w.setToolTip(lang.t("album.session.watermarkTip") if editing else "")
+        full = editing and self.lyrics_mode() != "standard"
+        tip = lang.t("album.cinematicFullFrame") if full else ""
+        for w in (self.tabs.widget(self._cinematic_tab), self.cmb_bgsrc, self._bgctl.video):
+            w.setEnabled(not full)
+            w.setToolTip(tip or (lang.t("background.sourceTip") if w is self.cmb_bgsrc else ""))
+        self.tabs.setTabToolTip(self._cinematic_tab, tip)
 
     def editor_state(self) -> dict:
         self.flush_atmosphere_edits()
@@ -684,6 +742,8 @@ class EditorPage(QWidget):
         except (ProjectError, OSError) as e:
             self.notify(str(e), "error")
             return False
+        if self.leave_album:
+            self.leave_album()
         self.set_project(project, editor_state=state)
         self.register_in_library()
         return True
@@ -766,16 +826,14 @@ class EditorPage(QWidget):
         self.tabs.setTabVisible(self._pliegue_tab, self.lyrics_mode() == "pliegue")
         self._atmosphere.sync()
         self._pliegue.sync()
+        if self._album_back is not None:
+            self._sync_album_controls()
 
     def flush_atmosphere_edits(self):
         self._atmosphere.flush_pending()
 
     def _remembered_atmosphere(self) -> AtmosphereOptions:
-        try:
-            data = json.loads(self.settings.value("chroma/atmosphere", "{}"))
-        except (TypeError, ValueError):
-            data = None
-        return replace(AtmosphereOptions.from_project(data), glitch_spans=())
+        return remembered_atmosphere(self.settings)
 
     def set_atmosphere(self, options: AtmosphereOptions, *, remember=False):
         shared = replace(options, glitch_spans=())
@@ -811,34 +869,23 @@ class EditorPage(QWidget):
             self._apply_chroma_preview()
             self._bgctl.sync_chroma()
 
-    def _chroma_options(self, target: str) -> ChromaOptions:
-        settings = self.settings
-
-        def fraction(name: str, default: int) -> float:
-            try:
-                value = int(settings.value(f"chroma/{name}", default, type=int))
-            except (TypeError, ValueError, OverflowError):
-                value = default
-            return max(0, min(100, value)) / 100
-
-        transparent = target in ALPHA_TARGETS
-        return ChromaOptions(
-            animation=fraction("animation", 65), semantic=fraction("semantic", 55), accent=fraction("accent", 35),
-            texture=settings.value("chroma/texture", False, type=bool),
-            reduced=settings.value("chroma/reduced", False, type=bool) or system_reduces_motion(),
-            palette=self._fx_palette[1], transparent=transparent,
-            watermark=not transparent or settings.value("export/alpha_watermark", True, type=bool),
-            colors=self.chroma_colors, atmosphere=self.atmosphere,
-        )
+    def current_look(self) -> TrackLook:
+        """Everything on screen as one look (what the Album stores for a song)."""
+        style, params, _background, fx = self.look()
+        return TrackLook(self.lyrics_mode(), style, params, fx, chroma_knobs(self.settings), self.chroma_colors,
+                         replace(self.atmosphere, glitch_spans=()), self._presets.applied)
 
     def full_frame_options(self, target: str):
         """Options of the active full-frame lyric mode, or None in Standard."""
         mode = self.lyrics_mode()
         if mode == "standard":
             return None
-        if mode == "pliegue":
-            return self._pliegue.options(target, reduced=system_reduces_motion(), palette=self._fx_palette[1])
-        return self._chroma_options(target)
+        look = TrackLook(mode, fx=preset_schema.FxSettings(**self._pliegue.values()), chroma=chroma_knobs(self.settings),
+                         colors=self.chroma_colors, atmosphere=self.atmosphere)
+        transparent = target in ALPHA_TARGETS
+        return full_frame_options(look, chorus=self._pliegue.chorus, glitch_spans=self.atmosphere.glitch_spans,
+                                  palette=self._fx_palette[1], transparent=transparent, reduced=system_reduces_motion(),
+                                  watermark=not transparent or self.settings.value("export/alpha_watermark", True, type=bool))
 
     def _apply_chroma_preview(self, *, apply=True):
         active = self.chroma_active()

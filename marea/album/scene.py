@@ -9,6 +9,11 @@ springs and cinematic intervals behave exactly as in a single-song export. What 
 * the header and lyric block of the outgoing song fade out while the incoming one fades in, over the same window;
 * the watermark is drawn once, its dodge blended across both songs.
 
+Each song renders with its own look (`AlbumProject.look_for`): Standard, Chroma Kinetic or Pliegue. A hand-over between two
+Standard songs is the one above. As soon as one of the two is a full-frame style the hand-over is staggered, because two such
+lyric layers on top of each other cannot be read: the outgoing frame dissolves (OKLab) into the incoming song's backdrop, then
+the incoming frame comes out of it. The watermark goes on top, once.
+
 Every frame is a pure function of the album time (after `warmup`), which is what lets the renderer work in chunks.
 """
 from __future__ import annotations
@@ -16,6 +21,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import struct
+from dataclasses import replace
 
 import skia
 
@@ -26,8 +32,11 @@ from marea.engine.engine import Params
 from marea.model.lyrics import Lyrics
 from marea.album.moments import _wordfx_library, plan_for_track
 from marea.model.moments import MomentPlan
+from marea.presets.look import full_frame_options
 from marea.project import ClipProject
-from marea.render.scene import Scene, Style
+from marea.render.scene import Scene
+from marea.render.text import Fonts
+from marea.wordfx.palette import dominant_colors
 
 LEAD_MS = 1000  # a song's Scene is created this long before its transition window opens, so it is already settled
 MAX_BACKGROUNDS = 4  # blurred cover layers kept for reuse (one per distinct cover)
@@ -110,23 +119,28 @@ class AlbumEngine:
 
 
 class AlbumScene:
-    def __init__(self, album: AlbumProject, size: tuple[int, int], *, ctx=None, params: Params | None = None, style: Style | None = None,
+    def __init__(self, album: AlbumProject, size: tuple[int, int], *, ctx=None, params: Params | None = None,
                  transition_ms: float = 2000.0, async_video: bool = False, on_video_frame=None,
-                 moment_plans: dict[int, MomentPlan | None] | None = None, bridge_moments: bool = False):
-        """`album.timing` must describe `album.tracks`. `ctx` is a render context (`marea.render.gpu`); without it everything is raster."""
+                 moment_plans: dict[int, MomentPlan | None] | None = None, bridge_moments: bool = False,
+                 wordfx_plans: dict | None = None):
+        """`album.timing` must describe `album.tracks`. `ctx` is a render context (`marea.render.gpu`); without it everything is raster.
+        `params.reduce` is the album's reduced motion; the rest of each song's motion comes from its look. `wordfx_plans`:
+        `album.wordfx.album_wordfx_plans`, built once by the caller."""
         timing = album.timing
         if timing is None or len(timing.lengths) != len(album.tracks) or not album.tracks:
             raise ValueError("The album's timing table does not match its tracks")
         self.album, self.timing, self.w, self.h = album, timing, *size
         self.ctx, self.gpu = ctx, bool(ctx and ctx.gpu)
-        self.params, self.style, self.async_video, self.on_video_frame = params or Params(), style or Style(), async_video, on_video_frame
+        self.params, self.async_video, self.on_video_frame = params or Params(), async_video, on_video_frame
+        self.wordfx_plans = dict(wordfx_plans or {})
+        self._wm_fonts = Fonts("")  # the watermark does not change typeface with the song
         self.transition_ms = float(transition_ms)
         self.bridge_moments = bridge_moments  # only for a plan this scene builds itself; the callers' plans already carry it
         self.engine = AlbumEngine(self)
         self._t = 0.0
         self._scenes: dict[int, Scene] = {}
         self._clips: dict[int, ClipProject] = {}
-        self._backgrounds: dict[str, object] = {}  # cover key -> shared Background
+        self._backgrounds: dict[tuple, object] = {}  # background key -> shared Background
         self._cover_keys: dict[int, str] = {}
         self._moment_plans: dict[int, MomentPlan | None] = dict(moment_plans or {})  # built once by the caller (see marea.album.moments)
         self._wordfx_lib = None  # loaded once for the emotion score of every song's moments (False = unavailable)
@@ -136,6 +150,8 @@ class AlbumScene:
         self.loop_watermark = True
         self.cinematic_bg = None
         self.wordfx_debug = False
+        self.chroma = None  # a window can mix styles: the preview keeps ticking like it does for Standard
+        self.canvas_transparent = False
         from marea.model.background import BackgroundConfig
         self.background = BackgroundConfig()
 
@@ -224,6 +240,8 @@ class AlbumScene:
         """The emotional moments of song `i`: the plan the caller built (with the song's audio, once: `album_moment_plans`) or, without
         one, lyrics and emotion only. It never starts before the transition into the song ends and, unless `bridge_moments`, it is released
         before the transition out of it opens; with it, the last moment dissolves with the song through the crossfade instead."""
+        if self.album.look_for(i).mode != "standard":
+            return None  # moments grade and move the cover picture, which the full-frame styles do not draw
         if i not in self._moment_plans:
             self._moment_plans[i] = plan_for_track(self.album, i, self.transition_ms, lib=self._library(), bridge=self.bridge_moments)
         return self._moment_plans[i]
@@ -237,33 +255,56 @@ class AlbumScene:
         """Seconds of background motion the moments of the earlier songs slowed down: the shared background must not jump at a boundary."""
         if self.params.reduce:
             return 0.0  # reduced motion: moments never slow the background (see Scene._moments_now)
-        return sum(p.total_lost_s for k in range(i) if (p := self._moment_plan(k)) is not None)
+        return sum(p.total_lost_s for k in range(i)
+                   if not self.album.look_for(k).params.reduce and (p := self._moment_plan(k)) is not None)
 
     def _scene(self, i: int) -> Scene:
         if i not in self._scenes:
-            clip = self._clip(i)
-            at = self.album.tracks[i]
-            style = Style(**{**vars(self.style), "title": at.title, "artist": at.artist})
-            cin = self._soften_edges(i, clip.cinematic.resolved(0.0, self.timing.duration_ms(i) - self.offset_ms(i))) if clip.cinematic.enabled else None
-            sc = Scene(clip.lyrics, clip.cover, (self.w, self.h), self.params, style, gpu=self.gpu, cinematic=cin,
-                       async_video=self.async_video, on_video_frame=self.on_video_frame, moments=self._moment_plan(i))
-            key = self._cover_key(i)
-            shared = self._backgrounds.get(key)
-            if shared is None:
-                self._backgrounds[key] = shared = sc.bg
-                if len(self._backgrounds) > MAX_BACKGROUNDS:  # drop the oldest one no live scene uses
-                    live = {id(s.bg) for s in self._scenes.values()} | {id(shared)}
-                    for k in [k for k, b in self._backgrounds.items() if id(b) not in live][:len(self._backgrounds) - MAX_BACKGROUNDS]:
-                        del self._backgrounds[k]
-            sc.bg = shared  # same cover -> the very same blurred layers, hence the very same pixels
-            sc.bg_phase_s = (self.start_ms(i) + self.offset_ms(i)) / 1000.0 - self._lost_before(i)  # local clock + this = album clock
-            self._scenes[i] = sc
+            self._scenes[i] = self._build_scene(i)
             self._warm(i, 3000)
         return self._scenes[i]
 
+    def _build_scene(self, i: int) -> Scene:
+        clip, at, look = self._clip(i), self.album.tracks[i], self.album.look_for(i)
+        style = replace(look.style, title=at.title, artist=at.artist, **self.album.watermark.style_fields())
+        params = replace(look.params, reduce=look.params.reduce or self.params.reduce)
+        common = dict(gpu=self.gpu, wordfx=self.wordfx_plans.get(i))
+        if look.mode != "standard":
+            # no cinematic, video or moments: the full-frame styles paint the whole canvas from the lyrics and the cover colors
+            options = full_frame_options(look, chorus=at.chorus, glitch_spans=at.glitch_spans, reduced=self.params.reduce,
+                                         palette=dominant_colors(clip.cover))
+            sc = Scene(clip.lyrics, clip.cover, (self.w, self.h), params, style, chroma=options, **common)
+            sc.wm_fonts = self._wm_fonts
+            return sc
+        cin = self._soften_edges(i, clip.cinematic.resolved(0.0, self.timing.duration_ms(i) - self.offset_ms(i))) if clip.cinematic.enabled else None
+        background = clip.background
+        if background.transparent:  # an album video has no alpha: the cover instead (the Album page warns about it)
+            background = replace(background, source="cover")
+        sc = Scene(clip.lyrics, clip.cover, (self.w, self.h), params, style, cinematic=cin, background=background,
+                   async_video=self.async_video, on_video_frame=self.on_video_frame, moments=self._moment_plan(i), **common)
+        sc.wm_fonts = self._wm_fonts
+        key = self._bg_key(i)
+        shared = self._backgrounds.get(key)
+        if shared is None:
+            self._backgrounds[key] = shared = sc.bg
+            if len(self._backgrounds) > MAX_BACKGROUNDS:  # drop the oldest one no live scene uses
+                live = {id(s.bg) for s in self._scenes.values()} | {id(shared)}
+                for k in [k for k, b in self._backgrounds.items() if id(b) not in live][:len(self._backgrounds) - MAX_BACKGROUNDS]:
+                    del self._backgrounds[k]
+        sc.bg = shared  # same cover and treatment -> the very same blurred layers, hence the very same pixels
+        sc.bg_phase_s = (self.start_ms(i) + self.offset_ms(i)) / 1000.0 - self._lost_before(i)  # local clock + this = album clock
+        return sc
+
+    def _bg_key(self, i: int) -> tuple:
+        st = self.album.look_for(i).style
+        return self._cover_key(i), st.bg_blur, st.bg_veil, st.bg_sat, st.bg_speed
+
     def _warm(self, i: int, preroll_ms: float, dt: float = 1 / 60):
         local = self.local_ms(i, self._t * 1000)
-        self._scenes[i].engine.warmup(max(0.0, local), dt, preroll_ms)  # the engine cannot start before its own 0
+        sc = self._scenes[i]
+        sc.engine.warmup(max(0.0, local), dt, preroll_ms)  # the engine cannot start before its own 0
+        if sc.chroma is not None:
+            sc.engine.t = max(0.0, local) / 1000  # a full-frame style is drawn from t alone: exactly the album clock
 
     def _sync(self, warm_all: bool = False, dt: float = 1 / 60, preroll_ms: float = 3000):
         wanted = self._wanted(self._t * 1000)
@@ -294,6 +335,8 @@ class AlbumScene:
                     e.t = local / 1000  # the album clock is the truth: no accumulated drift, and a song that just started begins exactly on time
             else:
                 e.advance(dt, running=False)  # before its own 0 (or paused) the springs still settle
+            if sc.chroma is not None:
+                e.t = max(0.0, local) / 1000
 
     # ---- drawing ----
     def _plan(self) -> tuple[int, float]:
@@ -310,11 +353,25 @@ class AlbumScene:
             self._scene(k if s >= 1.0 or k < 1 else k - 1).render(canvas)  # a plain single-song frame, also exactly at a window's edges
             return
         a, b = self._scene(k - 1), self._scene(k)
-        self._background(canvas, k, a, b, s)
-        a.render_foreground(canvas, 1.0 - s)
-        b.render_foreground(canvas, s)
         dodge = max(a.watermark_dodge() * (1.0 - s), b.watermark_dodge() * s)
-        (b if s >= 0.5 else a)._watermark(canvas, dodge=dodge)
+        if a.chroma is None and b.chroma is None:
+            self._background(canvas, k, a, b, s)
+            a.render_foreground(canvas, 1.0 - s)
+            b.render_foreground(canvas, s)
+            (b if s >= 0.5 else a)._watermark(canvas, dodge=dodge)
+            return
+        sa, sb = self._surfaces()  # one lyric layer at a time: out into the incoming backdrop, then the incoming song out of it
+        if s < 0.5:
+            a.render(sa.getCanvas(), watermark=False)
+            b.render_backdrop(sb.getCanvas())
+            self._mix_onto(canvas, smoothstep(2.0 * s))
+        else:
+            b.render_backdrop(sa.getCanvas())
+            b.render(sb.getCanvas(), watermark=False)
+            self._mix_onto(canvas, smoothstep(2.0 * s - 1.0))
+        rgb = tuple(round(x + (y - x) * s) for x, y in zip(a.watermark_rgb(), b.watermark_rgb()))
+        halo = (1.0 - s) * (a.chroma is None) + s * (b.chroma is None)
+        b._watermark(canvas, dodge=dodge, rgb=rgb, shadow=halo)
 
     def render_background(self, canvas: skia.Canvas):
         """Just the (possibly mixed) background of the current frame."""
@@ -326,20 +383,29 @@ class AlbumScene:
 
     def _same_look(self, k: int, a: Scene, b: Scene) -> bool:
         t_ms = self._t * 1000
-        plain = all(sc.cinematic_bg is None or not sc.cinematic_bg.active_at(self.local_ms(i, t_ms)) for i, sc in ((k - 1, a), (k, b)))
+        plain = all(sc.bgvideo is None and (sc.cinematic_bg is None or not sc.cinematic_bg.active_at(self.local_ms(i, t_ms)))
+                    for i, sc in ((k - 1, a), (k, b)))
         calm = a._moments_now() is None and b._moments_now() is None  # a moment still showing must fade with its song, not pop off at s = 1
-        return plain and calm and self._cover_key(k - 1) == self._cover_key(k)
+        return plain and calm and self._bg_key(k - 1) == self._bg_key(k)
 
     def _background(self, canvas: skia.Canvas, k: int, a: Scene, b: Scene, s: float):
         if self._same_look(k, a, b):
             a.render_background(canvas)  # one cover, no cinematic: nothing to blend, nothing may change
             return
+        sa, sb = self._surfaces()
+        a.render_background(sa.getCanvas())
+        b.render_background(sb.getCanvas())
+        self._mix_onto(canvas, s)
+
+    def _surfaces(self) -> tuple:
         if self._mix is None:
             make = self.ctx.make_surface if self.ctx is not None else skia.Surface
             self._mix = (make(self.w, self.h), make(self.w, self.h))
+        return self._mix
+
+    def _mix_onto(self, canvas: skia.Canvas, s: float):
+        """OKLab mix of the two offscreen surfaces: 0 = the first, 1 = the second."""
         sa, sb = self._mix
-        a.render_background(sa.getCanvas())
-        b.render_background(sb.getCanvas())
         sampling = skia.SamplingOptions(skia.FilterMode.kNearest)
         kids = skia.VectorRuntimeEffectChildPtr([skia.RuntimeEffectChildPtr(sa.makeImageSnapshot().makeShader(sampling)),
                                                  skia.RuntimeEffectChildPtr(sb.makeImageSnapshot().makeShader(sampling))])

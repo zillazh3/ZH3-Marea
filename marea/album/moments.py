@@ -20,7 +20,7 @@ from marea.model.moments import MomentPlan, build_moments
 
 log = logging.getLogger("marea.album")
 
-_ANALYSES: OrderedDict[tuple[str, int, int], object] = OrderedDict()  # (path, mtime_ns, size) -> AudioAnalysis
+_ANALYSES: OrderedDict[tuple[str, int, int], tuple] = OrderedDict()  # (path, mtime_ns, size) -> (AudioAnalysis, AudioStats | None)
 _ANALYSES_MAX = 32  # an analysis is ~100 KB; the decoded samples are never kept
 _LOCK = threading.Lock()
 _LIB: list = []  # [wordfx library or None], loaded once
@@ -40,13 +40,19 @@ def _wordfx_library():
 
 def track_analysis(info):
     """`AudioAnalysis` of one track's audio file (decoded once, cached by path + mtime + size), or None when it cannot be decoded."""
+    return track_audio(info)[0]
+
+
+def track_audio(info, stats: bool = False) -> tuple:
+    """(AudioAnalysis, AudioStats) of one track. The stats (mood, vocal strain) are only measured with `stats`, for the effect plans;
+    both are None when the file cannot be decoded."""
     try:
         st = Path(info.path).stat()
     except OSError:
-        return None
+        return None, None
     key = (str(info.path), st.st_mtime_ns, st.st_size)
     with _LOCK:
-        if key in _ANALYSES:
+        if key in _ANALYSES and (not stats or _ANALYSES[key][1] is not None):
             _ANALYSES.move_to_end(key)
             return _ANALYSES[key]
     try:
@@ -54,15 +60,19 @@ def track_analysis(info):
         from marea.audio.analysis import analyze_audio
         samples = local.decode(info.path)
         analysis = analyze_audio(samples, local.RATE)
-        del samples  # ~90 MB for a 4-minute song: only the analysis is kept
+        measured = None
+        if stats:
+            from marea.wordfx import audiofeat
+            measured = audiofeat.analyze(samples, local.RATE, stem=audiofeat.find_cached_stem(info.path), analysis=analysis)
+        del samples  # ~90 MB for a 4-minute song: only the results are kept
     except Exception as e:  # noqa: BLE001 - a track that cannot be analysed must never fail the album: its plan falls back to lyrics only
         log.warning("moments: no audio analysis for %s (%s); using lyrics and emotion only", info.path, e)
-        return None
+        return None, None
     with _LOCK:
-        _ANALYSES[key] = analysis
+        _ANALYSES[key] = analysis, measured
         while len(_ANALYSES) > _ANALYSES_MAX:
             _ANALYSES.popitem(last=False)
-    return analysis
+    return analysis, measured
 
 
 def plan_for_track(album, i: int, transition_ms: float, analysis=None, lib=None, bridge: bool = False) -> MomentPlan | None:
@@ -73,7 +83,7 @@ def plan_for_track(album, i: int, transition_ms: float, analysis=None, lib=None,
     run through the window into the next song (it dissolves with the song's picture) instead of being released before it opens; the
     start limit stays: a moment never begins before the transition into its song has finished."""
     clip = album.tracks[i].clip
-    if clip is None or not (clip.cinematic.enabled and clip.cinematic.moments.enabled and clip.lyrics.lines):
+    if clip is None or album.look_for(i).mode != "standard" or not (clip.cinematic.enabled and clip.cinematic.moments.enabled and clip.lyrics.lines):
         return None
     timing, n = album.timing, len(album.tracks)
 
@@ -93,7 +103,8 @@ def album_moment_plans(album, transition_ms: float, progress: Callable[[int, int
     """A plan (or None) for every song of the album. `progress(done, total, title)` is called before each song that gets analysed.
     `bridge`: let a song's last moment flow through the track change (see `plan_for_track`)."""
     lib = _wordfx_library()
-    todo = [i for i, at in enumerate(album.tracks) if at.clip is not None and at.clip.cinematic.enabled and at.clip.cinematic.moments.enabled]
+    todo = [i for i, at in enumerate(album.tracks)
+            if at.clip is not None and album.look_for(i).mode == "standard" and at.clip.cinematic.enabled and at.clip.cinematic.moments.enabled]
     plans: dict[int, MomentPlan | None] = {i: None for i in range(len(album.tracks))}
     for done, i in enumerate(todo):
         if progress is not None:

@@ -320,3 +320,19 @@ def test_the_transition_preview_opens_a_window_around_the_boundary_on_the_album_
     finally:
         d.close()
     assert until(lambda: p.preview_dialog is None)
+
+
+def test_the_album_preview_never_puts_a_gl_view_under_a_translucent_window(qapp, monkeypatch):
+    """Regression: opening it made the whole Mica window see-through until the app was closed."""
+    from PySide6.QtWidgets import QWidget
+
+    from marea.ui.album.preview_window import AlbumPreviewDialog
+    from marea.ui.preview import PreviewWidget
+
+    seen = []
+    monkeypatch.setattr(PreviewWidget, "set_project", lambda self, *a, **k: seen.append(self._over_translucent_window()))
+    window = QWidget()
+    window.setAttribute(Qt.WA_TranslucentBackground)
+    AlbumPreviewDialog(SimpleNamespace(tracks=[]), (0.0, 1000.0), None, "t", (640, 360), prefer_gpu=False, parent=window)
+    AlbumPreviewDialog(SimpleNamespace(tracks=[]), (0.0, 1000.0), None, "t", (640, 360), prefer_gpu=False, parent=QWidget())
+    assert seen == [True, False]

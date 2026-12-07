@@ -16,6 +16,7 @@ from marea.providers.errors import ProviderError
 from marea.providers.spotify import Track
 from marea.ui import lang, theme
 from marea.ui.album import AlbumPage
+from marea.ui.album.session import AlbumSession
 from marea.ui.editor import EditorPage, project_filter
 from marea.ui.exports import ExportsPage
 from marea.ui.home import HomePage
@@ -160,6 +161,7 @@ class MainWindow(QWidget):
         root.addWidget(self.titlebar)
         body = QHBoxLayout()
         body.setSpacing(0)
+        self._album_session: AlbumSession | None = None
         self.sidebar = Sidebar()
         self.pages = FadeStack()
         self.services = services or Services(self.settings)
@@ -231,6 +233,8 @@ class MainWindow(QWidget):
 
     # ---- API ----
     def _on_navigated(self, idx: int):
+        if self.pages.widget(idx) is self.page_album:
+            self.end_album_session()
         if self.pages.widget(idx) is not self.page_editor and self.editor.preview.playing:
             self.editor.preview.set_playing(False)
         self.pages.set_page(idx)
@@ -320,13 +324,28 @@ class MainWindow(QWidget):
         self.load_project(demo_project())
 
     def load_project(self, project: ClipProject, editor_state: dict | None = None):
+        self.end_album_session()
         self.set_cover(qimage_from_skia(project.cover))
         self.editor.set_project(project, editor_state=editor_state)
         self._goto_page(self.page_editor)
 
     def edit_album_track(self, track):
-        """An album track's clip in the Editor: it edits the very same ClipProject, so the Album sees the changes when you come back."""
-        self.load_project(track.clip)
+        """An album song in the Editor with its own look; the look and the clip go back to the album on the way out."""
+        self.end_album_session()
+        self.set_cover(qimage_from_skia(track.clip.cover))
+        self._album_session = AlbumSession(self.editor, self.settings_body, self.page_album.album, track,
+                                           lambda: self._goto_page(self.page_album))
+        self.editor.leave_album = self.end_album_session
+        self._goto_page(self.page_editor)
+
+    def end_album_session(self):
+        if self._album_session is None:
+            return
+        session, self._album_session = self._album_session, None
+        self.editor.leave_album = None
+        session.end()
+        self.page_album.model.refresh()
+        self.page_album._on_edited()
 
     def set_cover(self, cover: QImage):
         """Velo muy sutil con los colores de la portada actual (tapa ya borrosa: 8 px escalados suavemente)."""

@@ -304,6 +304,7 @@ def _draw_kin_extras(canvas, kin, base_states, states, blobs, xs, letters, base,
             canvas.drawTextBlob(blobs[i], xs[i], base, sc.body)
             canvas.restore()
 
+    sc.stroke.setBlendMode(skia.BlendMode.kSrcOver)  # shared paint: never inherit the additive blend of an earlier frame's motifs
     for ghost_i, gdx, gdy, grot, gscale, ga in kin.ghosts:
         st = base_states[ghost_i]
         pose = replace(st, dx=st.dx + gdx, dy=st.dy + gdy, rot_deg=st.rot_deg + math.degrees(grot), scale=st.scale * gscale)

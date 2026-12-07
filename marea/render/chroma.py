@@ -587,6 +587,10 @@ class ChromaRenderer:
         """Return the shared watermark ink for this timestamp's phrase palette."""
         return self._palettes[self._inverted_at(t_s)][1]
 
+    def backdrop_at(self, t_s):
+        """The flat color behind this timestamp's phrase."""
+        return self._palettes[self._inverted_at(t_s)][0]
+
     def _inverted_at(self, t_s):
         index = bisect_right(self._lead_starts, round(float(t_s), 9)) - 1
         return index >= 0 and self._leads[index].inverted

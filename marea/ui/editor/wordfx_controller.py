@@ -217,11 +217,10 @@ class WordFXController:
         else:
             from marea.model.cinematic import cached_audio_analysis
             from marea.kinetic.presets import PresetError, load_store
-            from marea.wordfx import library, rules, songs
-            from marea.wordfx.matcher import match_lyrics
+            from marea.wordfx import build, library, rules, songs
             from marea.wordfx.palette import dominant_colors
-            from marea.wordfx.plan import build_plan, track_key
-            from marea.wordfx.profile import ProfileError, classify
+            from marea.wordfx.plan import track_key
+            from marea.wordfx.profile import ProfileError
 
             cover_rev = state[6]
             if self._palette[0] != cover_rev:
@@ -231,33 +230,20 @@ class WordFXController:
                 key = track_key(p.lyrics, p.track.id if p.track else "")
                 base_key = (state[5], key, state[9], state[8])
                 if self._cached_base is not None and self._cached_base[0] == base_key:
-                    _, lib, rls, raw_matches, profile = self._cached_base
+                    base = self._cached_base[1:]
                 else:
-                    lib = library.load()
-                    rls = rules.load()
-                    raw_matches = match_lyrics(p.lyrics, lib, rules=rls)
-                    profile = songs.load_profile(key) or classify(p.lyrics, lib, stats, track_id=key)
-                    self._cached_base = (base_key, lib, rls, raw_matches, profile)
+                    base = build.load_base(p.lyrics, p.track.id if p.track else "", stats)
+                    self._cached_base = (base_key, *base)
+                profile = base[3]
                 palette = self._palette[1]
                 kinetic_store = load_store() if state[11][0] else None
 
                 def make_plan(intensity, adapt_bg, for_chroma=False):
-                    return build_plan(
-                        p.lyrics,
-                        lib,
-                        intensity=intensity,
-                        track_id=p.track.id if p.track else "",
-                        palette=palette,
-                        analysis=analysis,
-                        profile=profile,
-                        audio_stats=stats,
-                        adapt_bg=adapt_bg,
-                        rules=rls,
-                        matches=raw_matches,
-                        audio_offset_ms=float(p.audio_offset_ms),
-                        kinetic_store=kinetic_store if kinetic or for_chroma else None,
-                        kinetic_on_start=for_chroma or state[11][2],
-                    )
+                    return build.make_plan(
+                        p.lyrics, base, for_chroma=for_chroma, intensity=intensity, adapt_bg=adapt_bg,
+                        kinetic_store=kinetic_store if kinetic or for_chroma else None, on_start=state[11][2],
+                        track_id=p.track.id if p.track else "", palette=palette, analysis=analysis, audio_stats=stats,
+                        audio_offset_ms=float(p.audio_offset_ms))
 
                 self._plan_builder = make_plan
                 self.plan = make_plan(state[2] / 100, state[3]) if on else None

@@ -317,8 +317,7 @@ class PreviewWidget(QWidget):
             except RuntimeError as e:  # «GPU» without OpenGL: the preview still works (the export is the one that reports it)
                 accel.log.warning("preview: GPU required but unavailable (%s); using the CPU", e)
                 self.ctx = make_context(False)
-        # A GL child turns a translucent top-level (the Mica window) fully see-through, so only opaque windows get the GL view.
-        gl_ok = not self.window().testAttribute(Qt.WA_TranslucentBackground) and os.environ.get("MAREA_PREVIEW_GL") != "0"  # =0: always copy through the CPU
+        gl_ok = not self._over_translucent_window() and os.environ.get("MAREA_PREVIEW_GL") != "0"  # =0: always copy through the CPU
         self._use_gl_view(getattr(self.ctx, "shared", False) and gl_ok)
         if self.ctx.gpu:
             self.ctx.make_current()
@@ -367,6 +366,14 @@ class PreviewWidget(QWidget):
         if self._on_pointer is not None:
             self._on_pointer(None, False)
         super().leaveEvent(e)
+
+    def _over_translucent_window(self) -> bool:
+        """A GL child anywhere under the Mica window, child dialogs included, turns that window fully see-through.
+        Only parents tell: put the preview in its layout before giving it a project."""
+        widget = self
+        while widget is not None and not widget.testAttribute(Qt.WA_TranslucentBackground):
+            widget = widget.parentWidget()
+        return widget is not None
 
     def _use_gl_view(self, on: bool):
         """Show the frame through the GL view (needs a render context that shares its textures) or through a QImage."""
@@ -691,6 +698,19 @@ class PreviewWidget(QWidget):
     def closeEvent(self, e):
         self.shutdown()
         super().closeEvent(e)
+
+    def clear(self):
+        """Back to nothing loaded."""
+        if self.playing:
+            self.set_playing(False)
+        self._timer.stop()
+        self._project = None
+        if self.ctx is not None and self.ctx.gpu:
+            self.ctx.make_current()
+        if self.scene is not None:
+            self.scene.close()
+            self.scene = None
+        self.update()
 
     def shutdown(self):
         self._timer.stop()

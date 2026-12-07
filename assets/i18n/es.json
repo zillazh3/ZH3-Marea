@@ -22,6 +22,7 @@
       "length": "Duración",
       "lyrics": "Letra",
       "num": "#",
+      "style": "Estilo",
       "title": "Título"
     },
     "down": "Bajar",
@@ -96,8 +97,33 @@
       "depth": "“{name}” ({codec}) tiene un tipo de muestra que el álbum no puede guardar exacto: se convirtió a 24 bits.",
       "lossy": "“{name}” es con pérdida ({codec}): sus bordes sin pausa dependen de los metadatos del codificador, así que puede haber unas pocas muestras de diferencia.",
       "order": "Las etiquetas de “{name}” (pista {track}) no coinciden con el orden que pusiste. Respeté tu orden.",
-      "resampled": "“{name}” está a {rate} Hz: se remuestreó a los {album_rate} Hz del álbum con el remuestreador SoX de alta calidad."
-    }
+      "resampled": "“{name}” está a {rate} Hz: se remuestreó a los {album_rate} Hz del álbum con el remuestreador SoX de alta calidad.",
+      "transparent": "«{name}» tiene fondo transparente y un video de álbum no lo admite: se usa la portada."
+    },
+    "style": {
+      "label": "Estilo de letra del álbum",
+      "inherited": "Del álbum · {style}",
+      "albumDefault": "El del álbum"
+    },
+    "look": {
+      "menu": "Look",
+      "setStyle": "Estilo",
+      "copySelected": "Copiar este look a las seleccionadas",
+      "copyAll": "Copiar este look a todas",
+      "reset": "Volver al del álbum",
+      "useDefault": "Usar como look del álbum"
+    },
+    "watermark": {
+      "on": "Marca de agua",
+      "text": "Texto de la marca de agua",
+      "opacity": "Opacidad"
+    },
+    "session": {
+      "banner": "Editando «{name}» desde el álbum",
+      "back": "Volver al álbum",
+      "watermarkTip": "La marca de agua de una canción del álbum se ajusta en la página Álbum, una sola para todo el video."
+    },
+    "cinematicFullFrame": "Chroma Kinetic y Pliegue pintan todo el cuadro: el modo cinemático y el video de fondo no aplican. Tus ajustes se conservan."
   },
   "app": {
     "unexpectedError": "Algo falló por dentro. Puedes seguir; el detalle quedó en data/marea.log."

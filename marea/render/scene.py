@@ -114,6 +114,7 @@ class Scene:
         self._mom_layer: MomentLayer | None = None
         self._zoom_cap = self._lb_cap = 0.0
         self.loop_watermark = True
+        self.wm_fonts: Fonts | None = None  # an album keeps one watermark typeface across songs; None = the song's font
         self.bg_phase_s = 0.0  # added to the song clock for the cover background only (albums); 0 keeps single songs exactly as before
         self._loop_phase_ms = 0.0
         # tick -> exact LoopEngine copy from one uninterrupted run; None once a restyle or new effects made the live engine
@@ -531,15 +532,31 @@ class Scene:
             int((sat[i11 + 2] - sat[i01 + 2] - sat[i10 + 2] + sat[i00 + 2]) / area),
         )
 
-    def render(self, canvas: skia.Canvas):
+    def render(self, canvas: skia.Canvas, watermark: bool = True):
+        """`watermark=False`: an album mixing two frames draws the one watermark itself, on top."""
         if self._chroma_renderer is not None:
             self._chroma_renderer.draw(canvas, self.engine.t)
-            if self.chroma.watermark:
-                self._watermark(canvas, dodge=0.0, rgb=self._chroma_renderer.foreground_at(self.engine.t))
+            if watermark and self.chroma.watermark:
+                self._watermark(canvas, dodge=0.0, rgb=self.watermark_rgb())
             return
         self.render_background(canvas)
         self.render_foreground(canvas)
-        self._watermark(canvas)
+        if watermark:
+            self._watermark(canvas)
+
+    def render_backdrop(self, canvas: skia.Canvas):
+        """What lies under the lyrics of this frame: the cover or video, or the flat color of a full-frame style (an album dips to
+        it between two songs)."""
+        if self._chroma_renderer is None:
+            self.render_background(canvas)
+        else:
+            canvas.clear(skia.ColorSetRGB(*self._chroma_renderer.backdrop_at(self.engine.t)))
+
+    def watermark_rgb(self) -> tuple:
+        """The watermark ink of this frame: white over the cover, the phrase's own ink in a full-frame mode."""
+        if self._chroma_renderer is None:
+            return (255, 255, 255)
+        return self._chroma_renderer.foreground_at(self.engine.t)
 
     def render_background(self, canvas: skia.Canvas):
         if self.background.transparent:
@@ -620,7 +637,7 @@ class Scene:
         if not st.wm_text.strip():
             return None
         gw = 1.5 * sz if st.wm_glyph else 0.0
-        w = gw + (0.5 * sz if gw else 0.0) + self.fonts.text(st.wm_text, sz)[1]
+        w = gw + (0.5 * sz if gw else 0.0) + (self.wm_fonts or self.fonts).text(st.wm_text, sz)[1]
         x = self.profile.wm_right - w if st.wm_side == "right" else self.profile.wm_left
         base = self.profile.wm_base
         return skia.Rect.MakeXYWH(x, base - sz, w, 1.25 * sz)
@@ -642,12 +659,15 @@ class Scene:
 
     def watermark_dodge(self) -> float:
         """0..1 overlap of the sung line with the watermark right now (0 without a watermark)."""
+        if self._chroma_renderer is not None:
+            return 0.0  # the standard layout this measures is not what is on screen
         sz = WM_SIZE * self.h
         box = self._watermark_box(sz)
         return 0.0 if box is None else self._wm_dodge(box, sz)
 
-    def _watermark(self, canvas, dodge: float | None = None, rgb=(255, 255, 255)):
-        """`dodge` overrides the measured 0..1 overlap with the sung line (an album blends it across two songs)."""
+    def _watermark(self, canvas, dodge: float | None = None, rgb=(255, 255, 255), shadow: float | None = None):
+        """`dodge` overrides the measured 0..1 overlap with the sung line (an album blends it across two songs), and `shadow` the
+        0..1 strength of the dark halo (full over the cover, none over a full-frame mode)."""
         if self.loop is not None and not self.loop_watermark:
             return
         sz = WM_SIZE * self.h
@@ -660,14 +680,16 @@ class Scene:
             alpha = self.style.wm_alpha
         if alpha < 0.003:
             return
-        blob, tw = self.fonts.text(self.style.wm_text, sz)
+        blob, tw = (self.wm_fonts or self.fonts).text(self.style.wm_text, sz)
         tx = box.left() + (box.width() - tw)
         base = box.top() + sz  # línea base
-        if self.chroma is None and not self.background.transparent:  # sobre transparencia una sombra negra se vería como un halo oscuro
-            shadow = self._p_glow
-            shadow.setColor(skia.ColorSetARGB(round(alpha * 0.9 * 255), 0, 0, 0))
-            shadow.setMaskFilter(self._mask_blur(0.25 * sz))
-            canvas.drawTextBlob(blob, tx, base + 0.06 * sz, shadow)
+        if shadow is None:  # sobre transparencia una sombra negra se vería como un halo oscuro
+            shadow = 1.0 if self.chroma is None and not self.background.transparent else 0.0
+        if shadow > 0.0:
+            halo = self._p_glow
+            halo.setColor(skia.ColorSetARGB(round(alpha * 0.9 * shadow * 255), 0, 0, 0))
+            halo.setMaskFilter(self._mask_blur(0.25 * sz))
+            canvas.drawTextBlob(blob, tx, base + 0.06 * sz, halo)
         fill = self._p_fill
         fill.setColor(_argb(alpha, rgb))
         canvas.drawTextBlob(blob, tx, base, fill)

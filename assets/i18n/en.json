@@ -22,6 +22,7 @@
       "length": "Length",
       "lyrics": "Lyrics",
       "num": "#",
+      "style": "Style",
       "title": "Title"
     },
     "down": "Move down",
@@ -96,8 +97,33 @@
       "depth": "“{name}” ({codec}) has a sample type the album can't hold exactly: it was converted to 24-bit.",
       "lossy": "“{name}” is lossy ({codec}): its gapless edges depend on the encoder's metadata, so a few samples of difference are possible.",
       "order": "The tags of “{name}” (track {track}) disagree with the order you set. I kept your order.",
-      "resampled": "“{name}” is {rate} Hz: it was resampled to the album's {album_rate} Hz with the high-quality SoX resampler."
-    }
+      "resampled": "“{name}” is {rate} Hz: it was resampled to the album's {album_rate} Hz with the high-quality SoX resampler.",
+      "transparent": "“{name}” has a transparent background, which an album video cannot hold: the cover is used instead."
+    },
+    "style": {
+      "label": "Album lyric style",
+      "inherited": "Album default · {style}",
+      "albumDefault": "Album default"
+    },
+    "look": {
+      "menu": "Look",
+      "setStyle": "Style",
+      "copySelected": "Copy this look to the selected songs",
+      "copyAll": "Copy this look to all songs",
+      "reset": "Reset to the album default",
+      "useDefault": "Use as the album default"
+    },
+    "watermark": {
+      "on": "Watermark",
+      "text": "Watermark text",
+      "opacity": "Opacity"
+    },
+    "session": {
+      "banner": "Editing “{name}” from the album",
+      "back": "Back to the album",
+      "watermarkTip": "The watermark of an album song is set on the Album page, once for the whole video."
+    },
+    "cinematicFullFrame": "Chroma Kinetic and Pliegue paint the whole frame: cinematic mode and video backgrounds do not apply. Your settings are kept."
   },
   "app": {
     "unexpectedError": "Something went wrong internally. You can keep going; the details are in data/marea.log."

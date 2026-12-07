@@ -8,15 +8,16 @@ import threading
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
-                               QLineEdit, QMenu, QProgressBar, QStackedWidget, QTableView, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView,
+                               QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStackedWidget, QTableView, QVBoxLayout, QWidget)
 
 from marea import accel
 from marea.album import audio as album_audio
 from marea.album.markers import chapters_problems, chapters_txt, resolve_edl
 from marea.album.metadata import apply_resolution, resolve_track
-from marea.album.model import AlbumProject, AlbumTrack, album_to_dict, load_album, save_album
+from marea.album.model import AlbumProject, AlbumTrack, AlbumWatermark, album_to_dict, load_album, save_album
 from marea.album.moments import album_moment_plans
+from marea.album.wordfx import album_wordfx_plans, wordfx_flags
 from marea.album.preview import boundary_window, song_window, window_audio
 from marea.album.render import AlbumJob
 from marea.async_util import run_async
@@ -25,15 +26,18 @@ from marea.demo_cover import demo_cover
 from marea.export import ffmpeg
 from marea.export.job import PRESETS
 from marea.export.queue import QueueItem
+from marea.presets.look import MODES, look_from_settings
 from marea.project import ProjectError
 from marea.providers.links import parse_music_link
+from marea.render.scene import Style
 from marea.sysutil import is_local_path, safe_filename
 from marea.ui import lang, theme
 from marea.ui.album.preview_window import AlbumPreviewDialog
 from marea.ui.album.video_dialog import bridge_moments_setting, reduce_motion_setting
 from marea.ui.album.video_dialog import AlbumVideoDialog
-from marea.ui.album.table import CINEMATIC, FORMAT, LENGTH, LYRICS, NUM, AlbumDelegate, AlbumTableModel, audio_paths
-from marea.ui.widgets import EmptyState, make_button
+from marea.ui.album.table import (CINEMATIC, FORMAT, LENGTH, LYRICS, MODE_KEYS, NUM, STYLE, AlbumDelegate, AlbumTableModel,
+                                  audio_paths)
+from marea.ui.widgets import EmptyState, SliderRow, blocked_signals, make_button
 
 EDL_FPS = 60  # the video's frame rate: markers land on its frames
 
@@ -49,6 +53,8 @@ class AlbumPage(QWidget):
         self.prefer_gpu, self.queue = prefer_gpu, queue  # the export queue renders the album video
         self.preview_dialog: AlbumPreviewDialog | None = None
         self.album = AlbumProject()
+        self._pristine = True  # a new album takes the Editor's style and watermark until the user sets them here
+        self._seed_look()
         self.model = AlbumTableModel(self.album, self)
         self._queue: list[AlbumTrack] = []  # lyrics lookups waiting, one at a time (the providers are rate limited)
         self._looking_up = False
@@ -59,6 +65,7 @@ class AlbumPage(QWidget):
         lay.setSpacing(theme.SPACE[4])
         lay.addLayout(self._build_head())
         lay.addLayout(self._build_meta())
+        lay.addLayout(self._build_look_rows())
         self.stack = QStackedWidget()
         self.empty = EmptyState("disc-3", "", "", [("", self.choose_files, True)])
         lang.bind(self.empty.head, "album.emptyTitle")
@@ -72,6 +79,7 @@ class AlbumPage(QWidget):
         self.model.files_dropped.connect(lambda paths, row: self.add_files(paths, row))
         self.table.selectionModel().selectionChanged.connect(lambda *_: self._sync_buttons())
         lang.signals.changed.connect(self._refresh_warnings)
+        self._sync_look_controls()
         self._on_edited()
 
     # ---- layout ----
@@ -117,6 +125,77 @@ class AlbumPage(QWidget):
         row.addWidget(self.ed_artist, 2)
         return row
 
+    def _build_look_rows(self) -> QVBoxLayout:
+        """The album's default lyric style and its one watermark."""
+        rows = QVBoxLayout()
+        rows.setSpacing(theme.SPACE[2])
+        style_row, wm_row = QHBoxLayout(), QHBoxLayout()
+        for row in (style_row, wm_row):
+            row.setSpacing(theme.SPACE[3])
+        label = QLabel()
+        label.setObjectName("Caption")
+        lang.bind(label, "album.style.label")
+        self.cmb_style = QComboBox()
+        lang.bind_items(self.cmb_style, [(MODE_KEYS[m], m) for m in MODES])
+        lang.bind(self.cmb_style, "album.style.label", "setAccessibleName")
+        self.cmb_style.currentIndexChanged.connect(lambda _i: self._default_style_changed())
+        style_row.addWidget(label)
+        style_row.addWidget(self.cmb_style)
+        style_row.addStretch()
+        self.btn_look = self._build_look_menu()  # acts on the selected songs
+        style_row.addWidget(self.btn_look)
+
+        self.cb_wm = QCheckBox()
+        lang.bind(self.cb_wm, "album.watermark.on")
+        self.ed_wm = QLineEdit()
+        self.ed_wm.setMaxLength(60)
+        lang.bind(self.ed_wm, "editor.watermark.placeholder", "setPlaceholderText")
+        lang.bind(self.ed_wm, "album.watermark.text", "setAccessibleName")
+        self.cmb_wm_side = QComboBox()
+        lang.bind_items(self.cmb_wm_side, [("editor.watermark.left", "left"), ("editor.watermark.right", "right")])
+        lang.bind(self.cmb_wm_side, "editor.watermark.position", "setAccessibleName")
+        self.cb_wm_glyph = QCheckBox()
+        lang.bind(self.cb_wm_glyph, "editor.watermark.glyph")
+        self.lb_wm_alpha = QLabel()
+        self.lb_wm_alpha.setObjectName("Caption")
+        lang.bind(self.lb_wm_alpha, "album.watermark.opacity")
+        self.sl_wm_alpha = SliderRow(0, 100, 40, lambda v: f"{v} %")
+        lang.bind(self.sl_wm_alpha.slider, "album.watermark.opacity", "setAccessibleName")
+        self.cb_wm.toggled.connect(lambda _v: self._watermark_changed())
+        self.ed_wm.textEdited.connect(lambda _t: self._watermark_changed())
+        self.cmb_wm_side.currentIndexChanged.connect(lambda _i: self._watermark_changed())
+        self.cb_wm_glyph.toggled.connect(lambda _v: self._watermark_changed())
+        self.sl_wm_alpha.valueChanged.connect(lambda _v: self._watermark_changed())
+        for w, stretch in ((self.cb_wm, 0), (self.ed_wm, 2), (self.cmb_wm_side, 0), (self.cb_wm_glyph, 0), (self.lb_wm_alpha, 0),
+                           (self.sl_wm_alpha, 1)):
+            wm_row.addWidget(w, stretch)
+        rows.addLayout(style_row)
+        rows.addLayout(wm_row)
+        return rows
+
+    def _build_look_menu(self):
+        """Actions on the selected songs' looks. The menu is how a style is set on several at once."""
+        button = make_button("", "Ghost")
+        lang.bind(button, "album.look.menu")
+        menu = self.look_menu = QMenu(self)
+        self.look_actions = {}
+
+        def add(target, key, i18n_key, call):
+            action = self.look_actions[key] = target.addAction("", call)
+            lang.bind(action, i18n_key)
+
+        styles = menu.addMenu("")
+        lang.bind_fn(styles, "title", lambda: styles.setTitle(lang.t("album.look.setStyle")))
+        add(styles, "default", "album.style.albumDefault", lambda: self.model.set_style(self.selected_rows(), ""))
+        for mode in MODES:
+            add(styles, mode, MODE_KEYS[mode], lambda *_, m=mode: self.model.set_style(self.selected_rows(), m))
+        add(menu, "copySelected", "album.look.copySelected", lambda: self.model.copy_to(self._source_row(), self.selected_rows()))
+        add(menu, "copyAll", "album.look.copyAll", lambda: self.model.copy_to(self._source_row(), range(len(self.album.tracks))))
+        add(menu, "reset", "album.look.reset", lambda: self.model.set_style(self.selected_rows(), ""))
+        add(menu, "useDefault", "album.look.useDefault", self._use_as_default)
+        button.setMenu(menu)
+        return button
+
     def _build_body(self) -> QWidget:
         body = QWidget()
         col = QVBoxLayout(body)
@@ -128,7 +207,7 @@ class AlbumPage(QWidget):
         t.setMouseTracking(True)
         t.setModel(self.model)
         t.setSelectionBehavior(QAbstractItemView.SelectRows)
-        t.setSelectionMode(QAbstractItemView.SingleSelection)
+        t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         t.setDragDropMode(QAbstractItemView.DragDrop)  # DragDrop, not InternalMove: files dragged in from the Explorer are accepted too
         t.setDefaultDropAction(Qt.MoveAction)
         t.setDragDropOverwriteMode(False)
@@ -144,7 +223,7 @@ class AlbumPage(QWidget):
         head.setHighlightSections(False)
         head.setStretchLastSection(False)
         head.setSectionResizeMode(QHeaderView.Stretch)
-        for c in (NUM, FORMAT, LENGTH, LYRICS, CINEMATIC):
+        for c in (NUM, FORMAT, LENGTH, LYRICS, CINEMATIC, STYLE):
             head.setSectionResizeMode(c, QHeaderView.ResizeToContents)
         col.addWidget(t, 1)
         tools = QHBoxLayout()
@@ -185,14 +264,69 @@ class AlbumPage(QWidget):
     # ---- state ----
     def set_album(self, album: AlbumProject):
         self.album = album
+        self._pristine = False
         self.model.set_album(album)
         self.ed_title.setText(album.title)
         self.ed_artist.setText(album.artist)
+        self._sync_look_controls()
         self._on_edited()
 
+    def selected_rows(self) -> list[int]:
+        return sorted(i.row() for i in self.table.selectionModel().selectedRows())
+
     def current_track(self) -> AlbumTrack | None:
-        rows = self.table.selectionModel().selectedRows()
-        return self.album.tracks[rows[0].row()] if rows else None
+        """The selected song, when exactly one is selected: what the single-song actions work on."""
+        rows = self.selected_rows()
+        return self.album.tracks[rows[0]] if len(rows) == 1 else None
+
+    def _source_row(self) -> int:
+        """Which selected song a look is copied from: the one the cursor is on, else the first."""
+        rows, current = self.selected_rows(), self.table.currentIndex().row()
+        return current if current in rows else rows[0]
+
+    def _use_as_default(self):
+        self.model.use_as_default(self._source_row())
+        self._pristine = False
+        self._sync_look_controls()
+
+    # ---- the album's default style and watermark ----
+    def _seed_look(self):
+        """A new album starts from what the Editor is set to."""
+        s = self.settings
+        text = str(s.value("watermark/text", Style.wm_text) or "")
+        self.album.look = look_from_settings(s)
+        self.album.watermark = AlbumWatermark.from_dict(
+            {"on": bool(text.strip()), "text": text.strip() or Style.wm_text, "side": s.value("watermark/side", Style.wm_side),
+             "glyph": s.value("watermark/glyph", False, type=bool)})
+
+    def _sync_look_controls(self):
+        wm = self.album.watermark
+        for widget, apply in ((self.cmb_style, lambda: self.cmb_style.setCurrentIndex(self.cmb_style.findData(self.album.look.mode))),
+                              (self.cb_wm, lambda: self.cb_wm.setChecked(wm.on)),
+                              (self.cmb_wm_side, lambda: self.cmb_wm_side.setCurrentIndex(self.cmb_wm_side.findData(wm.side))),
+                              (self.cb_wm_glyph, lambda: self.cb_wm_glyph.setChecked(wm.glyph)),
+                              (self.sl_wm_alpha.slider, lambda: self.sl_wm_alpha.slider.setValue(round(wm.alpha * 100)))):
+            with blocked_signals(widget):
+                apply()
+        self.sl_wm_alpha.label.setText(f"{self.sl_wm_alpha.slider.value()} %")
+        self.ed_wm.setText(wm.text)
+        self._enable_watermark_controls()
+
+    def _enable_watermark_controls(self):
+        for w in (self.ed_wm, self.cmb_wm_side, self.cb_wm_glyph, self.lb_wm_alpha, self.sl_wm_alpha):
+            w.setEnabled(self.album.watermark.on)
+
+    def _watermark_changed(self):
+        self._pristine = False
+        self.album.watermark = AlbumWatermark(self.cb_wm.isChecked(), self.ed_wm.text(), self.cmb_wm_side.currentData(),
+                                              self.cb_wm_glyph.isChecked(), self.sl_wm_alpha.slider.value() / 100)
+        self._enable_watermark_controls()
+
+    def _default_style_changed(self):
+        self._pristine = False
+        self.album.look.mode = self.cmb_style.currentData()
+        self.model.refresh()
+        self._on_edited()
 
     def _on_edited(self):
         self.stack.setCurrentIndex(1 if self.album.tracks else 0)
@@ -200,6 +334,10 @@ class AlbumPage(QWidget):
         self._sync_buttons()
 
     def _sync_buttons(self):
+        selected = len(self.selected_rows())
+        self.btn_look.setEnabled(selected > 0)
+        self.look_actions["copySelected"].setEnabled(selected > 1)
+        self.look_actions["useDefault"].setEnabled(selected == 1)
         at, working = self.current_track(), self._cancel is not None
         row = self.model.row_of(at) if at else -1
         n = len(self.album.tracks)
@@ -218,8 +356,10 @@ class AlbumPage(QWidget):
 
     def _refresh_warnings(self):
         infos = self._infos()
-        warnings = album_audio.plan_warnings(infos, album_audio.plan_format(infos)) if infos else []
-        self.warnings.setText("\n".join(w.text for w in warnings))
+        warnings = [w.text for w in (album_audio.plan_warnings(infos, album_audio.plan_format(infos)) if infos else [])]
+        warnings += [lang.t("album.warn.transparent", name=at.title) for i, at in enumerate(self.album.tracks)
+                     if at.clip is not None and at.clip.background.transparent and self.album.look_for(i).mode == "standard"]
+        self.warnings.setText("\n".join(warnings))
         self.warnings.setVisible(bool(warnings))
 
     def _base_name(self) -> str:
@@ -264,6 +404,9 @@ class AlbumPage(QWidget):
         tracks = [AlbumTrack.from_info(i) for i in infos]
         if not tracks:
             return
+        if self._pristine and not self.album.tracks:
+            self._seed_look()  # the Editor may have changed since the page was built
+            self._sync_look_controls()
         self.model.add_tracks(tracks, row)
         if not self.album.title and len({i.album for i in self._infos()}) == 1 and self._infos()[0].album:
             self.album.title = self._infos()[0].album
@@ -352,10 +495,22 @@ class AlbumPage(QWidget):
         tracks = tuple(album.tracks)  # the worker reads this snapshot: reordering or removing songs meanwhile cannot misplace a plan
         snapshot = dataclasses.replace(album, tracks=list(tracks))
         bridge = bridge_moments_setting(self.settings)
-        run_async(lambda: (window_audio(album, *window), album_moment_plans(snapshot, transition_ms, bridge=bridge)),
-                  lambda r: self._show_preview(album, window, r[0], name, transition_ms, r[1] if tuple(album.tracks) == tracks else {}, bridge), self._failed)
+        flags, timing = wordfx_flags(self.settings), album.timing
+        near = [i for i in range(len(tracks)) if timing.start_ms(i) < window[1] + transition_ms
+                and timing.start_ms(i) + timing.duration_ms(i) > window[0] - transition_ms]  # the songs this window can show
 
-    def _show_preview(self, album: AlbumProject, window, audio, name: str, transition_ms: float, plans: dict, bridge: bool = False):
+        def prepare():
+            effects = album_wordfx_plans(snapshot, flags, near)  # first: the moment plans reuse its audio analysis
+            return window_audio(album, *window), album_moment_plans(snapshot, transition_ms, bridge=bridge), effects
+
+        def ready(r):
+            same = tuple(album.tracks) == tracks
+            self._show_preview(album, window, r[0], name, transition_ms, r[1] if same else {}, bridge, r[2] if same else {})
+
+        run_async(prepare, ready, self._failed)
+
+    def _show_preview(self, album: AlbumProject, window, audio, name: str, transition_ms: float, plans: dict, bridge: bool = False,
+                      wordfx: dict | None = None):
         self._hide_status()
         if album is not self.album:
             return
@@ -365,7 +520,8 @@ class AlbumPage(QWidget):
         canvas = PRESETS[preset if preset in PRESETS else "tiktok"][1:]
         self.preview_dialog = d = AlbumPreviewDialog(album, window, audio, lang.t("album.previewTitle", name=name), canvas,
                                                      transition_ms=transition_ms, moment_plans=plans, prefer_gpu=self.prefer_gpu, parent=self,
-                                                     params=Params(reduce=reduce_motion_setting(self.settings)), bridge_moments=bridge)
+                                                     params=Params(reduce=reduce_motion_setting(self.settings)), bridge_moments=bridge,
+                                                     wordfx_plans=wordfx)
         d.setAttribute(Qt.WA_DeleteOnClose)
         d.destroyed.connect(lambda *_: setattr(self, "preview_dialog", None))
         d.show()
@@ -434,7 +590,7 @@ class AlbumPage(QWidget):
         accel.log.info("album export: mode=%s encoder=%s/%s", mode, backend, codec)
         job = AlbumJob(album_to_dict(album), path, size=self.canvas(), encoder=backend, codec=codec, container=opts.container,
                        transition_ms=opts.transition_ms, workers=opts.workers, params=Params(reduce=opts.reduce_motion),
-                       bridge_moments=opts.bridge_moments,
+                       bridge_moments=opts.bridge_moments, wordfx_flags=wordfx_flags(self.settings),
                        prefer_gpu=self.prefer_gpu and accel.prefer_gpu(mode), require_gpu=accel.require_gpu(mode))
         first = next((t.clip for t in album.tracks if t.clip is not None), None)
         cover = first.cover_png() if first is not None else bytes(demo_cover().encodeToData())

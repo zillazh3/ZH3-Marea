@@ -7,17 +7,45 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from marea.album.audio import TrackInfo
 from marea.album.timing import AlbumTiming
+from marea.model.chroma import clean_spans
+from marea.model.pliegue import clean_chorus
+from marea.presets.look import TrackLook
+from marea.presets.schema import FIELDS, _clean
+from marea.render.scene import Style
 from marea.project import ClipProject, ProjectError, project_from_dict, project_to_dict
 from marea.i18n import t
 from marea.sysutil import is_local_path
 
 ALBUM_SCHEMA = "marea.album"
-ALBUM_VERSION = 1
+ALBUM_VERSION = 2
+
+
+@dataclass
+class AlbumWatermark:
+    """One watermark for the whole video. The defaults are what albums drew before it could be set."""
+    on: bool = True
+    text: str = Style.wm_text
+    side: str = Style.wm_side
+    glyph: bool = Style.wm_glyph
+    alpha: float = Style.wm_alpha
+
+    def style_fields(self) -> dict:
+        return {"wm_text": self.text if self.on else "", "wm_side": self.side, "wm_glyph": self.glyph, "wm_alpha": self.alpha}
+
+    @classmethod
+    def from_dict(cls, data) -> "AlbumWatermark":
+        data = data if isinstance(data, dict) else {}
+        out = cls()
+        for name, key in (("text", "wm_text"), ("side", "wm_side"), ("glyph", "wm_glyph"), ("alpha", "wm_alpha")):
+            _, _, kind, extra = FIELDS[key]
+            setattr(out, name, _clean(kind, extra, data.get(name), getattr(out, name)))
+        out.on = data.get("on") is not False
+        return out
 
 
 @dataclass
@@ -28,6 +56,9 @@ class AlbumTrack:
     lyrics_link: str = ""  # Spotify / Apple Music link that fixes a wrong automatic lyrics match
     clip: ClipProject | None = None  # lyrics, cover, cinematic and background of this track; None until lyrics were found
     ambiguous: bool = False  # the automatic match had close rivals: worth a look
+    look: TrackLook | None = None  # None = the album's default look
+    chorus: tuple | None = None  # Pliegue chorus lines marked by hand (this song only); None = detected
+    glitch_spans: tuple = ()  # Chroma glitch spans edited by hand (this song only)
 
     @classmethod
     def from_info(cls, info: TrackInfo) -> "AlbumTrack":
@@ -62,6 +93,11 @@ class AlbumProject:
     tracks: list[AlbumTrack] = field(default_factory=list)
     timing: AlbumTiming | None = None  # set once the album audio has been built
     path: Path | None = None  # where it was saved
+    look: TrackLook = field(default_factory=TrackLook)  # the default for every track without its own
+    watermark: AlbumWatermark = field(default_factory=AlbumWatermark)
+
+    def look_for(self, i: int) -> TrackLook:
+        return self.tracks[i].look or self.look
 
     def move(self, src: int, dst: int):
         """Drag-to-reorder: the only way the order changes (it is never re-sorted automatically)."""
@@ -101,16 +137,30 @@ def _info_from_dict(d: dict) -> TrackInfo:
 
 def album_to_dict(album: AlbumProject) -> dict:
     return {"schema": ALBUM_SCHEMA, "version": ALBUM_VERSION, "title": album.title, "artist": album.artist,
+            "look": album.look.to_dict(), "watermark": asdict(album.watermark),
             "timing": album.timing.to_dict() if album.timing else None,
             "tracks": [{"info": _info_to_dict(t.info), "title": t.title, "artist": t.artist, "lyrics_link": t.lyrics_link,
-                        "ambiguous": t.ambiguous, "clip": project_to_dict(t.clip) if t.clip else None} for t in album.tracks]}
+                        "ambiguous": t.ambiguous, "clip": project_to_dict(t.clip) if t.clip else None,
+                        "look": t.look.to_dict() if t.look else None, "chorus": None if t.chorus is None else list(t.chorus),
+                        "glitch_spans": [list(span) for span in t.glitch_spans]} for t in album.tracks]}
+
+
+def _v1_to_v2(raw: dict) -> dict:
+    """v1 albums only ever rendered Standard with the default watermark."""
+    return {**raw, "version": 2, "look": TrackLook().to_dict(), "watermark": asdict(AlbumWatermark())}
+
+
+MIGRATIONS = {1: _v1_to_v2}  # v -> transform to v+1
 
 
 def album_from_dict(raw: dict) -> AlbumProject:
     if not isinstance(raw, dict) or raw.get("schema") != ALBUM_SCHEMA:
         raise ProjectError(t("errors.album.notAlbum"))
-    if raw.get("version") != ALBUM_VERSION:
-        raise ProjectError(t("errors.album.badVersion", version=raw.get("version")))
+    version = raw.get("version")
+    if type(version) is not int or not 1 <= version <= ALBUM_VERSION:
+        raise ProjectError(t("errors.album.badVersion", version=version))
+    for v in range(version, ALBUM_VERSION):
+        raw = MIGRATIONS[v](raw)
     tracks = raw.get("tracks")
     if not isinstance(tracks, list):
         raise ProjectError(t("errors.album.badTrack", detail="tracks"))
@@ -123,7 +173,8 @@ def album_from_dict(raw: dict) -> AlbumProject:
         if clip is not None:
             clip.audio_file = info.path  # the clip's audio is always the album track's own file
         out.append(AlbumTrack(info, str(d.get("title", "")), str(d.get("artist", "")), str(d.get("lyrics_link", "")), clip,
-                              bool(d.get("ambiguous"))))
+                              bool(d.get("ambiguous")), TrackLook.from_dict(d["look"]) if isinstance(d.get("look"), dict) else None,
+                              clean_chorus(d.get("chorus")), clean_spans(d.get("glitch_spans"))))
     timing = None
     if raw.get("timing") is not None:
         try:
@@ -132,7 +183,8 @@ def album_from_dict(raw: dict) -> AlbumProject:
             raise ProjectError(t("errors.album.badTrack", detail="timing")) from e
         if len(timing.lengths) != len(out):
             timing = None  # stale table: the audio gets rebuilt
-    return AlbumProject(str(raw.get("title", "")), str(raw.get("artist", "")), out, timing)
+    return AlbumProject(str(raw.get("title", "")), str(raw.get("artist", "")), out, timing,
+                        look=TrackLook.from_dict(raw.get("look")), watermark=AlbumWatermark.from_dict(raw.get("watermark")))
 
 
 def save_album(album: AlbumProject, path: str | Path) -> Path:

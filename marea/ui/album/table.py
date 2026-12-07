@@ -5,17 +5,24 @@ from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QByteArray, QMimeData, QModelIndex, QRectF, Qt, Signal
 from PySide6.QtGui import QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QStyle, QStyledItemDelegate
+from PySide6.QtWidgets import QComboBox, QStyle, QStyledItemDelegate
 
 from marea.album.model import AlbumProject, AlbumTrack
+from marea.presets.look import MODES, TrackLook
 from marea.ui import lang, theme
 from marea.ui.source_tag import plain_tooltip, source_label
 from marea.ui.widgets import fmt_ms
 
 MIME_ROW = "application/x-marea-album-row"
-NUM, TITLE, ARTIST, FORMAT, LENGTH, LYRICS, CINEMATIC = range(7)
+NUM, TITLE, ARTIST, FORMAT, LENGTH, LYRICS, CINEMATIC, STYLE = range(8)
 HEADER_KEYS = ("album.col.num", "album.col.title", "album.col.artist", "album.col.format", "album.col.length", "album.col.lyrics",
-               "album.col.cinematic")
+               "album.col.cinematic", "album.col.style")
+MODE_KEYS = {"standard": "lyrics_mode.standard", "chroma": "lyrics_mode.chroma", "pliegue": "lyrics_mode.pliegue"}
+
+
+def copy_look(look: TrackLook) -> TrackLook:
+    """An independent copy: editing one song's look never reaches another's."""
+    return TrackLook.from_dict(look.to_dict())
 
 
 def format_badge(at: AlbumTrack) -> str:
@@ -34,7 +41,7 @@ class AlbumTableModel(QAbstractTableModel):
         super().__init__(parent)
         self.album = album
         self.states: dict[int, str] = {}  # id(track) -> "searching" | "error"
-        lang.signals.changed.connect(lambda: self.headerDataChanged.emit(Qt.Horizontal, 0, CINEMATIC))
+        lang.signals.changed.connect(lambda: self.headerDataChanged.emit(Qt.Horizontal, 0, STYLE))
         lang.signals.changed.connect(self.refresh)
 
     # ---- model ----
@@ -78,7 +85,15 @@ class AlbumTableModel(QAbstractTableModel):
                 return fmt_ms(at.info.duration_ms) if at.info.duration_ms else ""
             if col == LYRICS:
                 return self.lyrics_text(at)
+            if col == STYLE:
+                if role == Qt.EditRole:
+                    return at.look.mode if at.look else ""
+                if at.look is None:
+                    return lang.t("album.style.inherited", style=lang.t(MODE_KEYS[self.album.look.mode]))
+                return lang.t(MODE_KEYS[at.look.mode])
         if role == Qt.ToolTipRole:  # tag/provider text is external data: tooltips would render it as HTML
+            if col == CINEMATIC and self.full_frame(index.row()):
+                return lang.t("album.cinematicFullFrame")
             if col == LYRICS and at.clip is not None:
                 tip = source_label(at.clip.lyrics.resolved_source_tag)
                 return plain_tooltip(f"{tip}\n{lang.t('album.lyrics.checkTip')}" if at.ambiguous else tip)
@@ -93,9 +108,9 @@ class AlbumTableModel(QAbstractTableModel):
         if not index.isValid():
             return base
         base |= Qt.ItemIsDragEnabled
-        if index.column() in (TITLE, ARTIST):
+        if index.column() in (TITLE, ARTIST, STYLE):
             base |= Qt.ItemIsEditable
-        if index.column() == CINEMATIC and self.album.tracks[index.row()].clip is not None:
+        if index.column() == CINEMATIC and self.album.tracks[index.row()].clip is not None and not self.full_frame(index.row()):
             base |= Qt.ItemIsUserCheckable
         return base
 
@@ -103,7 +118,12 @@ class AlbumTableModel(QAbstractTableModel):
         if not index.isValid():
             return False
         at, col = self.album.tracks[index.row()], index.column()
-        if role == Qt.CheckStateRole and col == CINEMATIC and at.clip is not None:
+        if role == Qt.EditRole and col == STYLE:
+            if value not in ("", *MODES):
+                return False
+            self.set_style([index.row()], value)
+            return True
+        if role == Qt.CheckStateRole and col == CINEMATIC and at.clip is not None and not self.full_frame(index.row()):
             at.cinematic = Qt.CheckState(value) == Qt.Checked
         elif role == Qt.EditRole and col in (TITLE, ARTIST):
             text = str(value).strip()
@@ -120,6 +140,40 @@ class AlbumTableModel(QAbstractTableModel):
         self.dataChanged.emit(index, index)
         self.edited.emit()
         return True
+
+    # ---- looks ----
+    def full_frame(self, row: int) -> bool:
+        """The song's style paints the whole canvas: no cinematic mode or video background there (their values are kept)."""
+        return self.album.look_for(row).mode != "standard"
+
+    def set_style(self, rows, mode: str):
+        """`mode` "" = follow the album default. Only the style changes: the song's other knobs stay."""
+        for row in rows:
+            at = self.album.tracks[row]
+            if not mode:
+                at.look = None
+            elif at.look is None or at.look.mode != mode:
+                look = copy_look(self.album.look_for(row))
+                look.mode = mode
+                at.look = look
+        self._looks_changed()
+
+    def copy_to(self, source: int, rows):
+        """The whole look of `source` (not its chorus lines or glitch spans, which belong to that song) onto `rows`."""
+        look = self.album.look_for(source)
+        for row in rows:
+            if row != source:
+                self.album.tracks[row].look = copy_look(look)
+        self._looks_changed()
+
+    def use_as_default(self, row: int):
+        self.album.look = copy_look(self.album.look_for(row))
+        self.album.tracks[row].look = None
+        self._looks_changed()
+
+    def _looks_changed(self):
+        self.refresh()
+        self.edited.emit()
 
     # ---- drag and drop: a row moves by hand, files dropped from the Explorer are added ----
     def supportedDropActions(self):
@@ -205,11 +259,11 @@ class AlbumTableModel(QAbstractTableModel):
     def refresh_track(self, at: AlbumTrack):
         row = self.row_of(at)
         if row >= 0:
-            self.dataChanged.emit(self.index(row, 0), self.index(row, CINEMATIC))
+            self.dataChanged.emit(self.index(row, 0), self.index(row, STYLE))
 
     def refresh(self):
         if self.album.tracks:
-            self.dataChanged.emit(self.index(0, 0), self.index(len(self.album.tracks) - 1, CINEMATIC))
+            self.dataChanged.emit(self.index(0, 0), self.index(len(self.album.tracks) - 1, STYLE))
 
     def _renumber(self):
         if self.album.tracks:
@@ -217,7 +271,34 @@ class AlbumTableModel(QAbstractTableModel):
 
 
 class AlbumDelegate(QStyledItemDelegate):
-    """Selection, hover and the cinematic check box painted with the theme's tokens (QSS can't style this view's items)."""
+    """Selection, hover and the cinematic check box painted with the theme's tokens (QSS can't style this view's items), and the
+    style column's combo box."""
+
+    def createEditor(self, parent, option, index):
+        if index.column() != STYLE:
+            return super().createEditor(parent, option, index)
+        combo = QComboBox(parent)
+        combo.addItem(lang.t("album.style.albumDefault"), "")
+        for mode, key in MODE_KEYS.items():
+            combo.addItem(lang.t(key), mode)
+
+        def commit(_index):
+            self.commitData.emit(combo)
+            self.closeEditor.emit(combo)
+
+        combo.activated.connect(commit)
+        return combo
+
+    def setEditorData(self, editor, index):
+        if index.column() != STYLE:
+            return super().setEditorData(editor, index)
+        editor.setCurrentIndex(max(0, editor.findData(index.data(Qt.EditRole))))
+
+    def setModelData(self, editor, model, index):
+        if index.column() != STYLE:
+            return super().setModelData(editor, model, index)
+        selected = [i.row() for i in editor.parent().parent().selectionModel().selectedRows()]
+        model.set_style(selected if index.row() in selected else [index.row()], editor.currentData())
 
     def paint(self, painter: QPainter, option, index):
         t, opt = theme.current, option
