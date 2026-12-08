@@ -36,7 +36,7 @@ STYLES = ("standard", "chroma", "pliegue")
 def custom_look(mode: str) -> TrackLook:
     look = TrackLook(mode, preset="Mine")
     look.style = replace(look.style, font_family="Arial", credit=False, text_rgb=(10, 200, 30), glow_rgb=(1, 2, 3), bg_veil=0.5)
-    look.params.reduce, look.params.wob = True, 0.7
+    look.params.reduce, look.params.blurm = True, 0.7
     look.fx.pl_folds, look.fx.pl_ink, look.fx.fx_intensity, look.fx.adapt_bg = 4.0, (9, 8, 7), 0.5, False
     look.chroma.animation, look.chroma.texture = 0.2, True
     look.colors = ChromaColors((1, 1, 1), (250, 250, 250), (5, 6, 7), False)
@@ -64,7 +64,7 @@ def test_a_look_never_holds_what_belongs_to_the_song_or_the_album():
 
 
 @pytest.mark.parametrize("data", [None, 7, "x", [], {"mode": "neon", "style": 3, "params": [], "fx": "x", "chroma": 1, "preset": 5},
-                                  {"style": {"font_frac": "big", "credit": "no", "text_rgb": [1, 2]}, "params": {"wob": float("nan"), "reduce": 1},
+                                  {"style": {"font_frac": "big", "credit": "no", "text_rgb": [1, 2]}, "params": {"blurm": float("nan"), "reduce": 1},
                                    "chroma": {"animation": "fast", "texture": 1}, "chroma_colors": {"background": [999, 0, 0]}}])
 def test_untrusted_look_data_falls_back_to_the_defaults(data):
     assert TrackLook.from_dict(data).to_dict() == TrackLook().to_dict()

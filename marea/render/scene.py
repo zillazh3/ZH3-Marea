@@ -1036,8 +1036,9 @@ class Scene:
         c_letters = []
         filled = 0.0
         total_w = 0.0
-        for u in word.parts:
-            pw = self.fonts.text(u.text, size)[1] + len(u.text) * gap
+        widths = [self.fonts.text(u.text, size)[1] + len(u.text) * gap for u in word.parts]
+        mid = sum(widths) / 2
+        for u, pw in zip(word.parts, widths):
             filled += pw * u.p
             total_w += pw
             k = max(1, len(u.text))
@@ -1048,14 +1049,14 @@ class Scene:
             else:
                 front_px = u.p * pw
                 cx = 0.0
-                grow = (u.scale - 1.0) / size  # base renderer scales the whole syllable about its centre: each letter drifts by this share of its offset
+                grow = (u.scale - 1.0) / size  # base renderer scales the word about its centre: each letter drifts by this share of its offset
                 for j, cw in enumerate(_part_char_widths(self.fonts, u.text, size)):
                     cw += gap
                     lp = min(1.0, max(0.0, (front_px - cx) / max(1.0, cw)))
                     dy = u.y + (u.wdy[j] if u.wdy else 0.0)
                     sc = u.scale * (1.0 + (u.wds[j] if u.wds else 0.0))
                     c_letters.append(CarrierLetter(lp, u.b + (u.e - u.b) * j / k, dy, sc, u.glow_a, u.glow_r,
-                                                   (cx + cw / 2 - pw / 2) * grow + u.x))
+                                                   (total_w - pw + cx + cw / 2 - mid) * grow + u.x))
                     cx += cw
         front_u = min(1.0, max(0.0, filled / total_w)) if total_w > 0.0 else word.p
         return CarrierWord(tuple(c_letters), front_u, L.act, L.on, L.opacity, L.blur * self.k, L.start, L.end, word.bg), front_u
@@ -1249,13 +1250,17 @@ class Scene:
         if not word.emph:
             fw = FW_SOFT if word.soft else FW
             last_u = word.parts[-1]
-            for u in word.parts:
-                blob, pw = self.fonts.text(u.text, size, track=gap)
-                if u.p <= 0.0:
+            blobs = [self.fonts.text(u.text, size, track=gap) for u in word.parts]
+            total = sum(pw for _, pw in blobs)
+            front = sum(pw * u.p for u, (_, pw) in zip(word.parts, blobs)) / total if total else 0.0
+            # one wipe and one origin for the whole word: its syllables share the edge and never move apart
+            x0, ox = x, x + total / 2
+            for u, (blob, pw) in zip(word.parts, blobs):
+                if front <= 0.0:
                     p_fill.setColor(_argb(da, rgb))
                     text = p_fill
                     glow = None  # nothing sung yet, nothing glows
-                elif u.p >= 1.0:
+                elif front >= 1.0:
                     p_fill.setColor(_argb(ba, rgb))
                     text = p_fill
                     ga, gr = u.glow_a, u.glow_r
@@ -1270,15 +1275,15 @@ class Scene:
                     else:
                         glow = None
                 else:
-                    p_wipe_fill.setShader(self._wipe(x, pw, u.p, ba, da, size, fw=fw, rgb=rgb))
+                    p_wipe_fill.setShader(self._wipe(x0, total, front, ba, da, size, fw=fw, rgb=rgb))
                     text = p_wipe_fill
                     if u.glow_a > 0:
-                        p_wipe_glow.setShader(self._wipe(x, pw, u.p, ba, 0.0, size, u.glow_a * gg, fw, tint))  # unsung side of the syllable: no halo
+                        p_wipe_glow.setShader(self._wipe(x0, total, front, ba, 0.0, size, u.glow_a * gg, fw, tint))  # unsung side of the word: no halo
                         p_wipe_glow.setMaskFilter(self._mask_blur(u.glow_r * self.k / 2))
                         glow = p_wipe_glow
                     else:
                         glow = None
-                self._glyphs(canvas, u, blob, x, base, pw, size, line_top + ORIGIN_SYL * size, text, glow, gap)
+                self._glyphs(canvas, u, blob, x, base, ox, size, line_top + ORIGIN_SYL * size, text, glow, gap)
                 x += pw
             return
         # palabra con énfasis: una sola máscara para la palabra, las letras se animan dentro
@@ -1301,7 +1306,7 @@ class Scene:
                 glow = p_glow
             else:
                 glow = None
-            self._glyphs(canvas, c, blob, cx, base, pw, size, line_top + ORIGIN_CH * size,
+            self._glyphs(canvas, c, blob, cx, base, cx + pw / 2, size, line_top + ORIGIN_CH * size,
                          self._p_white, glow, gap)
             cx += pw
             filled += pw * c.p
@@ -1309,8 +1314,8 @@ class Scene:
         canvas.drawRect(bounds, self._p_dstin)
         canvas.restore()
 
-    def _glyphs(self, canvas, u, blob, x, base, pw, size, oy, text, glow, gap: float = 0.0):
-        ox = x + pw / 2
+    def _glyphs(self, canvas, u, blob, x, base, ox, size, oy, text, glow, gap: float = 0.0):
+        """`ox`, `oy`: the point the part scales about (a regular word's centre, an emphasised letter's own)."""
         canvas.save()
         canvas.translate(ox + u.x * size, oy + u.y * size)
         canvas.scale(u.scale, u.scale)

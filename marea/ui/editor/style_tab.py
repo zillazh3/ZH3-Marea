@@ -69,28 +69,22 @@ def build_style_tab(editor, reduces_motion_fn) -> QWidget:
     form_row(form, "style.motionLabel", ed.cmb_motion)
 
     amt_row = SliderRow(0, 150, 100, lambda v: f"{v} %")
-    # the value is the spring's damping ratio (less damping = more bounce): drawn reversed so right means more
-    wob_row = SliderRow(25, 100, 40, lambda v: f"{round((100 - v) / 0.75)} %")
-    wob_row.slider.setInvertedAppearance(True)
-    wob_row.slider.setInvertedControls(True)
     blur_row = SliderRow(0, 20, 10, lambda v: f"{v / 10:.1f}×")
     ed.sl_blur, ed.lb_blur = blur_row.slider, blur_row.label
-    ed.sl_wob, ed.lb_wob = wob_row.slider, wob_row.label
     ed.sl_amt, ed.lb_amt = amt_row.slider, amt_row.label
-    ed._style_sliders = (blur_row, wob_row, amt_row)
-    for key, srow in (("style.expressiveness", amt_row), ("style.bounce", wob_row), ("style.blur", blur_row)):
+    ed._style_sliders = (blur_row, amt_row)
+    for key, srow in (("style.expressiveness", amt_row), ("style.blur", blur_row)):
         form_row(form, key, srow)
         srow.valueChanged.connect(ed._style_changed)
 
     form.addRow(section("editor.section.details"))
-    ed.cb_bloom, ed.cb_vib, ed.cb_emph = ToggleSwitch(), ToggleSwitch(), ToggleSwitch()
+    ed.cb_bloom, ed.cb_emph = ToggleSwitch(), ToggleSwitch()
     lang.bind(ed.cb_bloom, "style.bloom")
-    lang.bind(ed.cb_vib, "style.vibrato")
     lang.bind(ed.cb_emph, "style.emphasis")
     ed.cb_lead = ToggleSwitch()
     lang.bind(ed.cb_lead, "style.leadScroll")
     lang.bind(ed.cb_lead, "style.leadScrollTip", "setToolTip")
-    for cb in (ed.cb_bloom, ed.cb_vib, ed.cb_emph, ed.cb_lead):
+    for cb in (ed.cb_bloom, ed.cb_emph, ed.cb_lead):
         cb.setChecked(True)
         cb.toggled.connect(ed._style_changed)
         form.addRow(cb)

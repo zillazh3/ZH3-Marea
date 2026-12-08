@@ -40,8 +40,6 @@
     "motion": "suave",
     "motion_amt": 0.6,
     "blurm": 1.6,
-    "wob": 0.4,
-    "vib": true,
     "emph": true
   },
   "cinematica": {

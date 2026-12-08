@@ -600,7 +600,6 @@ class EditorPage(QWidget):
         for w, val in (
             (self.cb_bloom, st.get("bloom")),
             (self.cb_credit, st.get("credit")),
-            (self.cb_vib, pa.get("vib")),
             (self.cb_emph, pa.get("emph")),
             (self.cb_lead, pa.get("lead_scroll", True)),
             (self.cb_reduce, pa.get("reduce")),
@@ -618,15 +617,14 @@ class EditorPage(QWidget):
             if mi >= 0:
                 with blocked_signals(self.cmb_motion):
                     self.cmb_motion.setCurrentIndex(mi)
-        for sl, key, mul in ((self.sl_blur, "blurm", 10), (self.sl_wob, "wob", 100), (self.sl_amt, "motion_amt", 100)):
+        for sl, key, mul in ((self.sl_blur, "blurm", 10), (self.sl_amt, "motion_amt", 100)):
             if key in pa:
                 with blocked_signals(sl):
                     sl.setValue(round(float(pa[key]) * mul))
         for srow in self._style_sliders:
             srow.update_readout()
-        blur, wob = self.sl_blur.value() / 10, self.sl_wob.value() / 100
-        self.params.vib, self.params.emph = self.cb_vib.isChecked(), self.cb_emph.isChecked()
-        self.params.blurm, self.params.wob = blur, wob
+        self.params.emph = self.cb_emph.isChecked()
+        self.params.blurm = self.sl_blur.value() / 10
         self.params.motion, self.params.motion_amt = self.cmb_motion.currentData(), self.sl_amt.value() / 100
         self.params.reduce = self.cb_reduce.isChecked()
         self.params.lead_scroll = self.cb_lead.isChecked()
@@ -654,7 +652,7 @@ class EditorPage(QWidget):
         for src, dst in ((style, self.style), (params, self.params)):
             for f in fields(src):
                 setattr(dst, f.name, getattr(src, f.name))
-        for w, val in ((self.cb_bloom, style.bloom), (self.cb_vib, params.vib), (self.cb_emph, params.emph),
+        for w, val in ((self.cb_bloom, style.bloom), (self.cb_emph, params.emph),
                        (self.cb_lead, params.lead_scroll),
                        (self.cb_fxbg, fx.adapt_bg), (self.cb_wm_glyph, style.wm_glyph)):
             with blocked_signals(w):
@@ -665,7 +663,7 @@ class EditorPage(QWidget):
             if i >= 0:
                 with blocked_signals(cmb):
                     cmb.setCurrentIndex(i)
-        for sl, val in ((self.sl_blur, params.blurm * 10), (self.sl_wob, params.wob * 100), (self.sl_amt, params.motion_amt * 100),
+        for sl, val in ((self.sl_blur, params.blurm * 10), (self.sl_amt, params.motion_amt * 100),
                         (self.sl_fx, fx.fx_intensity * 100)):
             with blocked_signals(sl):
                 sl.setValue(round(val))
@@ -979,9 +977,8 @@ class EditorPage(QWidget):
         self.preview.rebuild()
 
     def _style_changed(self):
-        blur, wob = self.sl_blur.value() / 10, self.sl_wob.value() / 100
-        self.params.vib, self.params.emph = self.cb_vib.isChecked(), self.cb_emph.isChecked()
-        self.params.blurm, self.params.wob = blur, wob
+        self.params.emph = self.cb_emph.isChecked()
+        self.params.blurm = self.sl_blur.value() / 10
         self.params.motion, self.params.motion_amt = self.cmb_motion.currentData(), self.sl_amt.value() / 100
         self.params.reduce = self.cb_reduce.isChecked()
         self.params.lead_scroll = self.cb_lead.isChecked()

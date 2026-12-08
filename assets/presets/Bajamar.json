@@ -40,8 +40,6 @@
     "motion": "auto",
     "motion_amt": 1.0,
     "blurm": 1.0,
-    "wob": 0.4,
-    "vib": true,
     "emph": true
   },
   "cinematica": {

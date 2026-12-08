@@ -65,12 +65,6 @@ def spline(pts):
     return f
 
 
-# Avance del wipe dentro de una sílaba: arranca y termina a ~40 % de la velocidad media y pasa de 1.4× en el centro. Sin esto el
-# relleno es lineal y las sílabas seguidas se leen como un solo barrido; con esto cada una «respira». Calibrable (0.3,0.12,0.7,0.88).
-WIPE = bezier(0.3, 0.12, 0.7, 0.88)
-WIPE_INV = bezier(0.12, 0.3, 0.88, 0.7)  # inversa de WIPE (puntos de control transpuestos): progreso del wipe -> fracción del tiempo
-
-
 def clamp(v, lo, hi):
     return lo if v < lo else hi if v > hi else v
 

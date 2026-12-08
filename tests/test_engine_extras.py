@@ -1,4 +1,4 @@
-"""Lo que el prototipo no puede dar como referencia numérica: vibrato (fases aleatorias) y transiciones CSS."""
+"""Lo que el prototipo no puede dar como referencia numérica: reglas de énfasis y transiciones CSS."""
 import pytest
 
 from marea.demo_song import exact_lyrics
@@ -16,15 +16,6 @@ def letters_at(t_ms, **params):
     eng = Engine(exact_lyrics(), measure, 900, params=Params(**params))
     eng.warmup(t_ms)
     return [c for L in eng.items for w in L.words if w.emph for c in w.parts], eng
-
-
-def test_vibrato_amplitude_bounds_and_toggle():
-    # "mar~" (letras) suena entre 11.89 s y 13.0 s
-    on, _ = letters_at(12400, vib=True)
-    off, _ = letters_at(12400, vib=False)
-    assert any(a.x != 0 for a in on) and all(b.x == 0 for b in off)
-    assert all(abs(a.x) <= 0.006 + 1e-9 for a in on)
-    assert all(abs(a.y - b.y) <= 0.011 + 1e-9 for a, b in zip(on, off))
 
 
 def test_emph_rules():

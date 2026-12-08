@@ -34,6 +34,7 @@ class Fonts:
         if f is None:
             f = skia.Font(self.bold if bold else self.regular, size)
             f.setSubpixel(True)
+            f.setBaselineSnap(False)
             f.setLinearMetrics(True)
             f.setEdging(skia.Font.Edging.kAntiAlias)
             if len(self._font_cache) >= 256:

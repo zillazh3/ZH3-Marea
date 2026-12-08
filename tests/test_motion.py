@@ -2,7 +2,7 @@
 sin desfase, continuidad, tope de acumulación y reproducibilidad de la elección automática."""
 import pytest
 
-from marea.engine import curves, motion
+from marea.engine import motion
 from marea.engine.motion import PROFILES, Profile, bump, limit, pick, resolve, syllable
 from marea.model.lyrics import Line, Syllable, parse_lrc
 
@@ -23,21 +23,16 @@ def crest(samples, j):
     return max(samples, key=lambda s: -s[1][j])[0]
 
 
-def test_wipe_inverse_is_the_inverse_of_wipe():
-    for x in (0.05, 0.25, 0.5, 0.8, 0.95):
-        assert curves.WIPE(curves.WIPE_INV(x)) == pytest.approx(x, abs=1e-5)
-
-
 @pytest.mark.parametrize("b,e,n", [(1.0, 2.0, 4), (1.0, 1.3, 4), (1.0, 1.09, 6)], ids=["lenta", "normal", "extrema"])
 def test_each_crest_lands_when_the_wipe_crosses_its_letter(b, e, n):
     s = trace(PROFILES["onda"], b, e, n)
     mid = (b + e) / 2
     stretch = min(motion.STRETCH_MAX, max(1.0, motion.STEP_MIN / ((e - b) / n)))
     for j in range(n):
-        tc = b + (e - b) * curves.WIPE_INV((j + 0.5) / n)
+        tc = b + (e - b) * (j + 0.5) / n
         target = mid + (tc - mid) * stretch
-        if target < b:
-            assert crest(s, j) >= b
+        if target < b + motion.ONSET_S:  # the smooth onset holds the first crests back a little
+            assert b <= crest(s, j) <= b + motion.ONSET_S + 1 / 60
         else:
             assert crest(s, j) == pytest.approx(target, abs=1 / 60)
     assert [crest(s, j) for j in range(n)] == sorted(crest(s, j) for j in range(n))  # la onda recorre la palabra de izquierda a derecha
@@ -73,10 +68,9 @@ def test_motion_is_continuous_and_returns_exactly_to_rest():
             assert all(v == 0.0 for v in s[0][1] + s[0][2] + s[-1][1] + s[-1][2]), name
 
 
-def test_rebote_overshoots_below_baseline_and_onda_does_not():
-    rebote = [d for _, dy, _ in trace(PROFILES["rebote"], 1.0, 1.4, 3) for d in dy]
-    onda = [d for _, dy, _ in trace(PROFILES["onda"], 1.0, 1.4, 3) for d in dy]
-    assert max(rebote) > 0.003 and max(onda) <= 1e-9  # dy > 0 = por debajo de la base
+def test_no_profile_rings_below_the_baseline():
+    for name in ("onda", "rebote"):
+        assert max(d for _, dy, _ in trace(PROFILES[name], 1.0, 1.4, 3) for d in dy) <= 1e-9, name  # dy > 0 = por debajo de la base
 
 
 def test_breathing_only_on_sustained_notes_and_pulses():
@@ -301,8 +295,8 @@ def test_drawing_letter_by_letter_with_no_offset_equals_the_fast_path():
 
 
 def test_layer_changes_the_frame_only_while_it_moves():
-    assert np.abs(px(13650) - px(13650, motion="clasico")).sum() > 0  # entra «y tu voz me llega…»: se ve la onda de entrada
-    assert np.array_equal(px(13650), px(13650))  # determinista
+    assert np.abs(px(13500) - px(13500, motion="clasico")).sum() > 0  # entra «y tu voz me llega…»: «voz» (lenta) se hunde al entrar
+    assert np.array_equal(px(13500), px(13500))  # determinista
     assert np.array_equal(px(0), px(0, motion="clasico"))  # al inicio no hay nada que mover
 
 
@@ -324,7 +318,7 @@ def test_engine_has_no_pre_playback_upward_motion_across_transitions():
     # Consecutive lines, interludes, backing vocals, and <p begin> before first <span>
     delayed_line = Line(54000, 56000, syllables=[Syllable("tarde", 54250, 55000, True), Syllable("ya", 55000, 56000)])
     lyrics = Lyrics(list(exact_lyrics().lines) + [delayed_line])
-    eng = Engine(lyrics, measure, 900.0, params=Params(vib=False))
+    eng = Engine(lyrics, measure, 900.0)
     eng.warmup(0)
     for _ in range(3400):
         eng.advance(1 / 60)

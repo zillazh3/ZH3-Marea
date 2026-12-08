@@ -16,7 +16,7 @@ def measure(line, active):
 
 
 def engine_at(t_ms):
-    eng = Engine(exact_lyrics(), measure, 900, params=Params(vib=False))
+    eng = Engine(exact_lyrics(), measure, 900)
     eng.warmup(t_ms)
     return eng
 
@@ -29,7 +29,7 @@ def test_tuning_is_frozen_and_documented():
 
 
 def test_lines_below_the_active_one_follow_in_a_cascade():
-    eng = Engine(exact_lyrics(), measure, 900, params=Params(vib=False))
+    eng = Engine(exact_lyrics(), measure, 900)
     eng.warmup(11000)
     eng.advance(DT)
     t0 = eng.now
@@ -91,7 +91,7 @@ def test_default_glow_is_moderately_stronger_than_the_prototype():
 
 
 def test_sung_syllable_glow_follows_the_fill_peak_late():
-    eng = Engine(exact_lyrics(), measure, 900, params=Params(vib=False))
+    eng = Engine(exact_lyrics(), measure, 900)
     L = next(L for L in eng.items if L.kind == "line")
     u = max((u for w in L.words for u in w.parts), key=lambda u: u.e - u.b)
     samples = []

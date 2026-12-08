@@ -72,7 +72,7 @@ def test_glow_layers_are_large_enough_not_to_clip_the_widest_halo():
 
 
 def test_emphasised_letters_do_not_glow_ahead_of_the_wipe():
-    eng = Engine(exact_lyrics(), lambda line, active: 60.0, 900, params=Params(vib=False))
+    eng = Engine(exact_lyrics(), lambda line, active: 60.0, 900)
     emph = [w for L in eng.items if L.kind == "line" for w in L.words if w.emph]
     assert emph
     word = emph[0]

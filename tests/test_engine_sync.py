@@ -1,10 +1,9 @@
-"""Intención de los ajustes de sincronía (no números): pausas entre sílabas, easing del wipe, notas sostenidas, letra por línea
+"""Intención de los ajustes de sincronía (no números): pausas entre sílabas, wipe lineal, notas sostenidas, letra por línea
 y fin del interludio. A diferencia del golden, estos tests fallan si el comportamiento deseado se pierde."""
 import pytest
 
 from marea.engine import curves
-from marea.engine.engine import LOOKAHEAD, SUSTAIN_LIFT, Engine
-from marea.engine.tuning import TUNING
+from marea.engine.engine import LOOKAHEAD, Engine
 from marea.model.lyrics import Line, Lyrics, Syllable, parse_lrc
 
 
@@ -44,41 +43,30 @@ def test_word_wipe_stops_in_the_pause_between_syllables():
 
 def test_no_letter_is_lit_during_the_pause_and_letters_follow_their_own_syllable():
     w = word_of(engine_at(SIENTO, 1700))
-    assert w.emph and all(c.S.g == curves.L_SCALE(0) and c.G.g == 0 for c in w.parts)  # todas en reposo
+    assert w.emph and all(c.S.g == 1.0 and c.G.g == 0 for c in w.parts)  # todas en reposo
     mid_ento = word_of(engine_at(SIENTO, 2100)).parts  # a la mitad de la «e» (primera letra de «ento»), no de una letra de «si»
     assert max(range(6), key=lambda i: mid_ento[i].G.g) == 2  # las vecinas brillan menos, decayendo con la distancia
     b = word_of(engine_at(SIENTO, 1000)).parts
     assert [round(c.b, 3) for c in b] == [1.0, 1.2, 2.0, 2.2, 2.4, 2.6]  # letras repartidas dentro de cada sílaba
 
 
-# ---- easing del wipe ----
+# ---- wipe y rebote ----
 
-def test_syllable_wipe_eases_in_and_out_but_stays_monotonic():
+def test_syllable_wipe_is_linear():
     line = one_line(syl("hola", 1000, 1800))  # 0.8 s: sin énfasis por letras
-    p = {f: word_of(engine_at(line, 1000 + 800 * f)).parts[0].p for f in (0.1, 0.25, 0.5, 0.75, 0.9)}
-    assert p[0.25] < 0.25 and p[0.75] > 0.75  # arranca lento y remata rápido
-    assert p[0.5] == pytest.approx(0.5, abs=1e-6)
-    assert list(p.values()) == sorted(p.values())
-    assert p[0.5] - p[0.25] > p[0.25] - 0  # el tramo central va más rápido que el inicial
+    for f in (0.1, 0.25, 0.5, 0.75, 0.9):
+        assert word_of(engine_at(line, 1000 + 800 * f)).parts[0].p == pytest.approx(f, abs=1e-6)
 
 
 # ---- notas sostenidas ----
 
-INDEPENDIENTE = one_line(syl("in", 1000, 1200), syl("de", 1200, 1400), syl("pen", 1400, 1600), syl("dien", 1600, 2900),
-                         syl("te", 2900, 3000))  # 13 letras: nunca entra en el énfasis por letras
+HELD = one_line(syl("diooooos", 1000, 4000))  # 8 letras (nunca énfasis por letras), 1.5 s por cada 4
 
 
-def test_sustained_syllable_rises_and_grows_more_than_a_short_one():
-    short = word_of(engine_at(INDEPENDIENTE, 1000 + 0.9 * 200)).parts[0]
-    held = word_of(engine_at(INDEPENDIENTE, 1600 + 0.9 * 1300)).parts[3]
-    assert not word_of(engine_at(INDEPENDIENTE, 1000)).emph
-    assert short.sus == 0 and held.sus > 0.9
-    lift = -1 / 60 * TUNING.lift_gain  # prototype peak (-1/60 em) times the tunable gain
-    assert short.Y.g == pytest.approx(lift) and held.Y.g == pytest.approx(lift * (1 + SUSTAIN_LIFT * held.sus))
-    s_short = word_of(engine_at(INDEPENDIENTE, 1000 + 0.7 * 200)).parts[0].S.g
-    s_held = word_of(engine_at(INDEPENDIENTE, 1600 + 0.7 * 1300)).parts[3].S.g
-    assert s_short == pytest.approx(curves.SCALE(0.7)) and s_held > s_short + 0.04
-    assert word_of(engine_at(INDEPENDIENTE, 1600 + 0.5 * 1300)).parts[3].G.g > word_of(engine_at(INDEPENDIENTE, 1000 + 0.1)).parts[0].G.g
+def test_a_held_word_rises_and_grows_more_than_a_normal_one():
+    short = word_of(engine_at(one_line(syl("diooooos", 1000, 2300)), 1000 + 0.7 * 1300)).parts[0]
+    held = word_of(engine_at(HELD, 1000 + 0.7 * 3000)).parts[0]
+    assert held.y < short.y < 0 and held.scale > short.scale > 1.0
 
 
 # ---- letra por línea (sin sílabas reales) ----
@@ -93,7 +81,7 @@ def test_line_synced_lyrics_sweep_without_per_word_bounce_or_letter_emphasis():
     assert all(w.soft for w in L.words)
     for w in L.words:
         for u in w.parts:
-            assert u.S.g == 1.0 and u.Y.g == 0.0  # sin saltos por palabra
+            assert u.scale == 1.0 and u.y == 0.0  # sin saltos por palabra
     first, second = L.words[0], L.words[1]
     assert first.parts[0].b == pytest.approx(1.0)  # no empieza a llenarse antes de que la línea esté activa
     assert second.parts[0].b < first.parts[-1].e  # las palabras se solapan: un solo barrido continuo

@@ -98,8 +98,6 @@ FIELDS: dict[str, tuple[str, str, str, object]] = {
     "motion": ("efectos", "params", "choice", tuple(MOTION_MODES)),
     "motion_amt": ("efectos", "params", "num", (0.0, 1.5)),
     "blurm": ("efectos", "params", "num", (0.0, 2.0)),
-    "wob": ("efectos", "params", "num", (0.25, 1.0)),
-    "vib": ("efectos", "params", "bool", None),
     "emph": ("efectos", "params", "bool", None),
     "mom_enabled": ("cinematica", "fx", "bool", None),
     "mom_intensity": ("cinematica", "fx", "num", (0.0, 1.0)),

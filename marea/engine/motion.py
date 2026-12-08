@@ -11,7 +11,7 @@ import statistics
 import zlib
 from dataclasses import dataclass
 
-from marea.engine.curves import WIPE_INV, smoothstep
+from marea.engine.curves import smoothstep
 
 LIFT_CAP, SCALE_CAP = 0.09, 0.08  # tope de la suma sílaba + capa (em / escala sobre 1.0)
 PRE, POST = 0.35, 0.65  # reparto de la ventana de la ola antes / después de la cresta
@@ -31,7 +31,7 @@ FAST_LINE, SUSTAIN_S = 0.045, 0.9  # pick: s por carácter de una línea «rápi
 class Profile:
     lift: float = 0.0  # em que sube la cresta
     swell: float = 0.0  # escala extra en la cresta
-    settle: float = 0.0  # rebote elástico tras la cresta (fracción de la cresta)
+    settle: float = 0.0  # > 0: caída corta tras la cresta («rebote»)
     breath: float = 0.0  # pulso de escala en notas sostenidas
     enter: float = 0.0  # em que se hunde cada palabra al activarse la línea
 
@@ -69,16 +69,17 @@ def limit(wave: float, base: float, cap: float) -> float:
     return math.copysign(room * math.tanh(abs(wave) / room), wave) if wave and room > 1e-9 else 0.0
 
 
-def bump(u: float, d: float, settle: float) -> float:
+def bump(u: float, d: float, settle: float, tail: bool = True) -> float:
     """Forma de la ola con u = t - tiempo de la cresta: sube en PRE·d y baja en POST·d (ambos con tangente 0). Con settle la
-    caída es corta y pasa por debajo de la base: cola elástica amortiguada que cierra exacta en 0. Soporte acotado."""
+    caída es corta y, si `tail`, pasa por debajo de la base: cola elástica amortiguada que cierra exacta en 0 (solo la usa el
+    rebote de Chroma; las palabras normales nunca oscilan). Soporte acotado."""
     fall = min(POST * d, FALL_SETTLE) if settle else POST * d
-    if u <= -PRE * d or u >= fall + (TAIL if settle else 0.0):
+    if u <= -PRE * d or u >= fall + (TAIL if settle and tail else 0.0):
         return 0.0
     if u < 0:
         return smoothstep(1 + u / (PRE * d))
     v = smoothstep(1 - u / fall)
-    if settle and u > fall:
+    if settle and tail and u > fall:
         tau = u - fall
         v -= settle * math.exp(-tau / TAIL_DECAY) * math.sin(2 * math.pi * tau / TAIL_PERIOD) * smoothstep(tau / 0.04) * smoothstep((TAIL - tau) / 0.1)
     return v
@@ -104,8 +105,8 @@ def syllable(pf: Profile, amt: float, t: float, b: float, e: float, n: int, sus:
     gate = smoothstep((t - b) / ONSET_S) if t > b else 0.0
     dys, dss = [], []
     for j in range(n):
-        tc = b + (e - b) * WIPE_INV((j + 0.5) / n)  # la cresta pasa cuando el borde del wipe cruza la letra
-        v = bump(t - (mid + (tc - mid) * stretch), d, pf.settle) * k * gate if gate else 0.0
+        tc = b + (e - b) * (j + 0.5) / n  # la cresta pasa cuando el borde del wipe cruza la letra
+        v = bump(t - (mid + (tc - mid) * stretch), d, pf.settle, tail=False) * k * gate if gate else 0.0
         dy, ds = -pf.lift * amt * v, pf.swell * amt * v
         if sus > 0 and pf.breath and b <= t:  # respiración: la nota sostenida pulsa y la onda la recorre
             env = smoothstep((t - b) / BREATH_ATTACK) * (smoothstep(1 - (t - e) / BREATH_RELEASE) if t > e else 1.0)

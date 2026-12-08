@@ -1295,7 +1295,6 @@
   "style": {
     "bloom": "Resplandor",
     "blur": "Desenfoque de letra",
-    "bounce": "Rebote",
     "credit": "Crédito de la letra al final",
     "creditTip": "«Written by…» y «Provided by…» tras el último verso, como en Spicetify",
     "emphasis": "Letras en palabras largas",
@@ -1321,8 +1320,7 @@
     "motionLabel": "Movimiento",
     "motionTip": "Movimiento por carácter: onda, rebote o respiración. Auto elige por línea según su tempo y su texto.",
     "reduce": "Movimiento reducido",
-    "reduceTip": "Sin capa por carácter, sin saltos por sílaba ni vibrato: quedan el relleno, el brillo y el desplazamiento",
-    "vibrato": "Micro-vibrato",
+    "reduceTip": "Sin capa por carácter ni saltos por palabra o letra: quedan el relleno, el brillo y el desplazamiento",
     "kineticOnStart": "Movimiento cinético solo cuando empieza la palabra",
     "kineticOnStartTip": "Las letras de una palabra se quedan quietas hasta que le toca y el movimiento arranca con ella, así lo que viene conserva la sorpresa. Experimental"
   },

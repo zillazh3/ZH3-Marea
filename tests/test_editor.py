@@ -87,12 +87,10 @@ def test_preview_plays_in_fixed_steps_and_loops_the_range(win, monkeypatch):
 
 def test_style_controls_drive_params_and_style(win):
     e = win.editor
-    e.cb_vib.setChecked(False)
     e.cb_emph.setChecked(False)
     e.cb_bloom.setChecked(False)
     e.sl_blur.setValue(0)
-    e.sl_wob.setValue(70)
-    assert (e.params.vib, e.params.emph, e.params.blurm, e.params.wob) == (False, False, 0.0, 0.7)
+    assert (e.params.emph, e.params.blurm) == (False, 0.0)
     assert e.preview.scene.style.bloom is False and e.preview.scene.engine.p is e.params  # el preview usa los mismos objetos
     e.ed_title.setText("Otra")
     e.ed_artist.setText("Alguien")
@@ -137,8 +135,8 @@ def test_build_job_uses_range_preset_and_copies_settings(win, monkeypatch, tmp_p
     assert job.size == (1920, 1080) and job.fps == 60 and job.marker == "flash" and job.encoder == ffmpeg.default_encoder()
     assert (job.start_ms, job.end_ms) == clip_range(e.project.lyrics, 1, 3)
     assert job.out_path == tmp_path / "Demo · letra original - Marea de luz (versos 2–4) [ZH3 Marea].mp4"
-    e.cb_vib.setChecked(False)
-    assert job.params.vib is True  # el job lleva una copia: cambios posteriores no lo afectan
+    e.cb_emph.setChecked(False)
+    assert job.params.emph is True  # el job lleva una copia: cambios posteriores no lo afectan
 
 
 def test_open_ttml_valid_and_invalid(make_window, qapp, monkeypatch, tmp_path):

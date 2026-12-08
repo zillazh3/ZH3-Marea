@@ -1295,7 +1295,6 @@
   "style": {
     "bloom": "Glow",
     "blur": "Lyric blur",
-    "bounce": "Bounce",
     "credit": "Lyrics credit at the end",
     "creditTip": "“Written by…” and “Provided by…” after the last line, like in Spicetify",
     "emphasis": "Letter emphasis on long words",
@@ -1321,8 +1320,7 @@
     "motionLabel": "Motion",
     "motionTip": "Per-character motion: wave, bounce or breathing. Auto picks per line based on its tempo and text.",
     "reduce": "Reduced motion",
-    "reduceTip": "No per-character layer, no per-syllable jumps and no vibrato: only the fill, the glow and the scroll remain",
-    "vibrato": "Micro-vibrato",
+    "reduceTip": "No per-character layer and no word or letter jumps: only the fill, the glow and the scroll remain",
     "kineticOnStart": "Kinetic motion only when the word starts",
     "kineticOnStartTip": "Letters of a word stay still until its turn comes and the motion starts with the word, so what is coming keeps the surprise. Experimental"
   },

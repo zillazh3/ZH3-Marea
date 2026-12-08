@@ -5,12 +5,11 @@ a paso fijo, así que dos corridas iguales producen estados idénticos. El rende
 Las unidades de longitud son px de diseño (letra de 42 px) o em, según el campo.
 """
 import logging
-import math
 from dataclasses import dataclass
 from typing import Callable
 
 from marea.engine import curves, motion
-from marea.engine.curves import L_SCALE, L_YOFF, SCALE, WIPE, YOFF, clamp01, glow_curve, smoothstep
+from marea.engine.curves import L_SCALE, L_YOFF, SCALE, YOFF, clamp01, glow_curve, smoothstep, smoothstep_range
 from marea.engine.interlude import HIDDEN, interlude_snap, plan_interlude
 from marea.engine.layout import INACTIVE_SCALE, blur_level, pos_y_policy
 from marea.engine.springs import Spr, Spring
@@ -25,6 +24,8 @@ LOOKAHEAD = TUNING.anticipation_s  # s: una línea cuenta como activa este tiemp
 SUSTAIN_FROM, SUSTAIN_FULL = 0.45, 1.4
 SUSTAIN_SCALE, SUSTAIN_LIFT, SUSTAIN_GLOW = TUNING.sustain_scale, TUNING.sustain_lift, TUNING.sustain_glow
 GLOW = glow_curve(TUNING.glow_peak_at, TUNING.glow_end_level)  # progress of the syllable 0..1 -> glow 0..1
+BOUNCE_SCALE, BOUNCE_LIFT = SCALE(0.7) - 1.0, YOFF(0.9)  # peak of the word bounce: extra scale and em (negative = up)
+BOUNCE_PEAK_AT = 0.7  # point of the word (0..1) where the bounce is highest
 MIN_PLAN_MS = 1910  # duración mínima con la que plan_interlude arma la animación completa (entrada + relleno + salida de 1 s)
 APPROX_OVERLAP = 0.35  # letra por línea: cada palabra empieza a llenarse este tanto de su duración antes de que acabe la anterior
 
@@ -34,15 +35,13 @@ class Params:
     align: float = 0.35  # ancla vertical de la línea activa (fracción del alto)
     stagger: float = TUNING.stagger_ms  # ms por línea visible
     blurm: float = 1.0
-    float: bool = True  # springs por sílaba
+    float: bool = True  # sung motion (word bounce, letter pop)
     emph: bool = True  # letras en palabras largas
     scale: bool = True  # escala 0.97 en líneas inactivas
     lead_scroll: bool = True  # the scroll stays on / returns to the line the main voice is singing
-    vib: bool = True  # micro-vibrato
-    wob: float = 0.4  # ratio de amortiguación del spring Y (rebote)
     motion: str = "auto"  # capa de movimiento por carácter (marea.engine.motion): auto | onda | rebote | respira | suave | clasico
     motion_amt: float = 1.0  # expresividad de esa capa (1.0 = normal)
-    reduce: bool = False  # movimiento reducido: sin capa por carácter, sin saltos por sílaba/letra ni vibrato (quedan wipe, brillo y scroll)
+    reduce: bool = False  # movimiento reducido: sin capa por carácter, sin saltos por palabra/letra (quedan wipe, brillo y scroll)
 
 
 class Tween:
@@ -70,10 +69,10 @@ class Tween:
 class Part:
     """Sílaba o letra con sus tres springs; los campos de salida los llena el motor en cada frame."""
 
-    def __init__(self, text, b, e, letter=False, phase=0.0):
-        self.text, self.b, self.e, self.phase = text, b, e, phase
-        self.S = Spr(L_SCALE(0) if letter else SCALE(0), 0.88, 0.64)
-        self.Y = Spr(0.01, 1.45, 0.4)
+    def __init__(self, text, b, e):
+        self.text, self.b, self.e = text, b, e
+        self.S = Spr(1.0, 0.88, 1.0)  # S and Y drive the letters of emphasised words: critically damped, so they never ring
+        self.Y = Spr(0.0, 1.45, 1.0)
         self.G = Spr(0, 1.18, 0.56)
         self.p = 0.0  # progreso del wipe de la sílaba, o de la letra en palabras con énfasis
         self.sb, self.se, self.j, self.k = b, e, 0, 1  # letra: inicio y fin de su sílaba, su posición en ella y cuántas letras tiene
@@ -90,6 +89,7 @@ class Word:
         self.word_index = word_index  # índice de palabra (solo lectura para hooks de wordfx)
         self.text = "".join(p.text for p in parts)
         self.p = 0.0  # progreso del wipe de toda la palabra (emph: promedio de sus letras)
+        self.amp = self.swell = self.sus = 0.0  # bounce: how much of it, share of the scale pop (wide words swell less), held 0..1
         self.fx = None  # marea.wordfx.matcher.Match si la palabra lleva efecto semántico (lo asigna la escena)
         self.fx_layer = None
         self.kin = None  # marea.wordfx.fxtypes.KineticWord when the word moves kinetically (assigned by the scene, like fx)
@@ -142,12 +142,35 @@ class Item:
         return self.kind == "credit"
 
 
-def _phase(*idx):
-    """Fase del vibrato: determinista (el prototipo usa Math.random)."""
-    return (idx[0] * 73856093 ^ idx[1] * 19349663 ^ idx[2] * 83492791) % 1000 / 1000 * 6.28
+def _spread(spans: list[tuple[float, float]], min_s: float) -> list[tuple[float, float]]:
+    """Syllable spans of one word with none shorter than `min_s` (or an equal share of the word): the time is borrowed from the
+    neighbours inside the word, whose first onset and last end do not move, so nothing drifts from the audio."""
+    wb, we = spans[0][0], spans[-1][1]
+    m = min(min_s, max(0.0, we - wb) / len(spans))
+    if all(e - b >= m - 1e-9 for b, e in spans):
+        return spans
+    out, prev = [], wb
+    for b, e in spans:  # push the short ones forward...
+        b = max(b, prev)
+        prev = max(e, b + m)
+        out.append((b, prev))
+    nxt = we
+    for i in range(len(out) - 1, -1, -1):  # ...and pull back whatever ran past the end of the word
+        e = min(out[i][1], nxt)
+        nxt = min(out[i][0], e - m)
+        out[i] = (nxt, e)
+    return out
 
 
-def _words(syllables: list[Syllable], bg: bool, line_idx: int, approx: bool = False) -> list[Word]:
+def _bounce(word: "Word", seconds: float, text: str) -> None:
+    chars = max(1, sum(c.isalnum() for c in text))
+    sung = seconds * min(1.0, TUNING.bounce_ref_chars / chars)
+    word.amp = smoothstep_range(TUNING.bounce_min_s, TUNING.bounce_full_s, sung)
+    word.swell = min(1.0, TUNING.bounce_ref_chars / chars)
+    word.sus = smoothstep((sung - SUSTAIN_FROM) / (SUSTAIN_FULL - SUSTAIN_FROM))
+
+
+def _words(syllables: list[Syllable], bg: bool, approx: bool = False) -> list[Word]:
     """approx: tiempos repartidos a partir de una línea (no hay sílabas reales): sin énfasis por letras y con barrido continuo."""
     groups, cur = [], []
     for s in syllables:
@@ -163,17 +186,19 @@ def _words(syllables: list[Syllable], bg: bool, line_idx: int, approx: bool = Fa
         wb, we = g[0].begin / 1000, g[-1].end / 1000
         last = wi == len(groups) - 1
         clean = [c for c in text if c.isalnum()]
+        spans = _spread([(s.begin / 1000, s.end / 1000) for s in g], TUNING.min_syllable_s)
         if not approx and we - wb >= 1.0 and 1 < len(clean) <= 7:  # énfasis por letras
             parts = []
-            for s in g:  # las letras se reparten dentro de SU sílaba: la pausa entre sílabas ("si… ento") queda sin letras activas
-                sb, se, k = s.begin / 1000, s.end / 1000, max(1, len(s.text))
+            for s, (sb, se) in zip(g, spans):  # las letras se reparten dentro de SU sílaba: la pausa entre sílabas ("si… ento") queda sin letras activas
+                k = max(1, len(s.text))
                 for j, ch in enumerate(s.text):
-                    c = Part(ch, sb + (se - sb) * j / k, sb + (se - sb) * (j + 1) / k, True, _phase(line_idx, wi + 97 * bg, len(parts)))
+                    c = Part(ch, sb + (se - sb) * j / k, sb + (se - sb) * (j + 1) / k)
                     c.sb, c.se, c.j, c.k = sb, se, j, k
                     parts.append(c)
             words.append(Word(parts, bg, wb, we, True, last, word_index=wi))
+            _bounce(words[-1], we - wb, text)
             continue
-        parts = [Part(s.text, s.begin / 1000, s.end / 1000) for s in g]
+        parts = [Part(s.text, b, e) for s, (b, e) in zip(g, spans)]
         for u in parts:
             u.sus = smoothstep((u.e - u.b - SUSTAIN_FROM) / (SUSTAIN_FULL - SUSTAIN_FROM))
         if approx:  # cada palabra se solapa con sus vecinas: el relleno se lee como un solo barrido por la línea
@@ -183,6 +208,8 @@ def _words(syllables: list[Syllable], bg: bool, line_idx: int, approx: bool = Fa
             if not last:
                 we, parts[-1].e = we + ov, parts[-1].e + ov
         words.append(Word(parts, bg, wb, we, False, last, approx, word_index=wi))
+        if not approx:  # estimated timing: no bounce, only the sweep
+            _bounce(words[-1], we - wb, text)
     return words
 
 
@@ -237,9 +264,9 @@ class Engine:
             L.lead = (src.syllables[0].begin / 1000 - L.start, src.syllables[-1].end / 1000 - L.start)
         L.approx = src.approx
         L.motion = motion.pick(src)
-        L.words = _words(src.syllables, False, idx, src.approx)
+        L.words = _words(src.syllables, False, src.approx)
         for b in src.bg:
-            L.words += _words(b.syllables, True, idx, src.approx)
+            L.words += _words(b.syllables, True, src.approx)
         return L
 
     # ---- control del tiempo ----
@@ -438,49 +465,47 @@ class Engine:
 
     def _render_line(self, L, on, dt):
         t, P, snap = self.t, self.p, not dt
-        fl, vib = P.float and not P.reduce, P.vib and not P.reduce
+        fl = P.float and not P.reduce
         ta = L.start - LOOKAHEAD
         # la capa por carácter vive desde que la línea se activa hasta que su cola termina (POST_MARGIN tras el fin): depende solo del
         # tiempo, así que una línea que sale del rango termina su movimiento en vez de cortarse
         pf = motion.resolve(P.motion, P.reduce, L.motion) if ta <= t <= L.end + motion.POST_MARGIN else None
         for wi, w in enumerate(L.words):
-            dip = motion.enter_dip(pf, P.motion_amt, t, ta, wi) if pf else 0.0
+            dip = motion.enter_dip(pf, P.motion_amt, t, ta, wi) * w.amp if pf else 0.0
             w.p = _prog(t, w.b, w.e)
             bgk = 2 if w.bg else 1
             if not w.emph:
                 self._render_syllable_word(w, L.approx, on, fl, pf, dip, bgk, t, dt, snap)
             else:
-                self._render_emph_word(w, on, fl, vib, dip, bgk, t, dt, snap)
+                self._render_emph_word(w, on, fl, dip, bgk, t, dt, snap)
 
     def _render_syllable_word(self, w, approx, on, fl, pf, dip, bgk, t, dt, snap):
         P = self.p
+        # one movement for the whole word (syllables never move apart), shaped by the word's own time: rises, settles, never overshoots
+        v = 0.0
+        if fl and w.amp and w.b < t < w.e:
+            p = (t - w.b) / (w.e - w.b)
+            v = w.amp * smoothstep(p / BOUNCE_PEAK_AT if p < BOUNCE_PEAK_AT else (1.0 - p) / (1.0 - BOUNCE_PEAK_AT))
+        scale = 1.0 + BOUNCE_SCALE * w.swell * (1.0 + SUSTAIN_SCALE * w.sus) * v
+        lift = BOUNCE_LIFT * TUNING.lift_gain * (1.0 + SUSTAIN_LIFT * w.sus) * v
         for u in w.parts:
             raw = _prog(t, u.b, u.e)
-            u.p = WIPE(raw)  # el relleno acelera y frena dentro de cada sílaba; las curvas de abajo siguen el avance lineal
-            gs, gy, gg = 1.0, 0.0, 0.0
-            if approx:  # sin sílabas reales no hay saltos por palabra: solo el barrido y un brillo suave sobre lo que se canta
-                if u.b <= t < u.e and on:
-                    gg = GLOW(raw)
-            elif fl:
-                if t < u.b:
-                    gs, gy = SCALE(0), YOFF(0)
-                elif t < u.e:
-                    s, y = SCALE(raw), _lift(YOFF(raw), TUNING.lift_gain)  # las notas largas suben y crecen más (solo por encima de 1.0 / de la posición base)
-                    gs = s + max(0.0, s - 1.0) * SUSTAIN_SCALE * u.sus
-                    gy = y + min(0.0, y) * SUSTAIN_LIFT * u.sus
-                    gg = GLOW(raw) * (1 + SUSTAIN_GLOW * u.sus) if on else 0.0
-            s, y, g = self._springs(u, gs, gy, gg, dt, snap)
-            u.scale, u.y, u.x = s, y * bgk, 0.0
-            u.wdy, u.wds = (motion.syllable(pf, P.motion_amt, t, u.b, u.e, len(u.text), u.sus, dip, u.y, s - 1.0)
+            u.p = raw  # linear: the fill crosses syllable boundaries without braking
+            gg = 0.0
+            if on and u.b <= t < u.e and (approx or fl):
+                gg = GLOW(raw) * (1.0 if approx else 1 + SUSTAIN_GLOW * u.sus)
+            g = self._springs(u, 1.0, 0.0, gg, dt, snap)[2]
+            u.scale, u.y, u.x = scale, lift * bgk, 0.0
+            u.wdy, u.wds = (motion.syllable(pf, P.motion_amt * w.amp, t, u.b, u.e, len(u.text), u.sus, dip, u.y, scale - 1.0)
                             if pf else None) or (None, None)
             u.glow_r, u.glow_a = ((TUNING.glow_radius + TUNING.glow_radius_gain * g, min(TUNING.glow_alpha * g, 1.0))
                                   if g > 0.01 else (0.0, 0.0))
 
-    def _render_emph_word(self, w, on, fl, vib, dip, bgk, t, dt, snap):
+    def _render_emph_word(self, w, on, fl, dip, bgk, t, dt, snap):
         P = self.p
         # palabra con énfasis: la letra activa crece y brilla; las vecinas caen con la distancia
-        for c in w.parts:  # cada sílaba se rellena con su propio easing y respeta las pausas; sus letras se reparten ese avance
-            c.p = clamp01(WIPE(_prog(t, c.sb, c.se)) * c.k - c.j)
+        for c in w.parts:  # cada sílaba se rellena a su ritmo y respeta las pausas; sus letras se reparten ese avance
+            c.p = clamp01(_prog(t, c.sb, c.se) * c.k - c.j)
         w.p = sum(c.p for c in w.parts) / len(w.parts)
         active_w = on and P.emph and w.b <= t < w.e
         ai, ap = -1, 0.0
@@ -490,24 +515,14 @@ class Engine:
                     ai, ap = i, (t - c.b) / (c.e - c.b)
         for i, c in enumerate(w.parts):
             gs, gy, gg = 1.0, 0.0, 0.0
-            if P.emph and fl:
-                if t < w.b:
-                    gs, gy = L_SCALE(0), L_YOFF(0)
-                elif active_w and ai >= 0:
-                    dist = abs(i - ai)
-                    fo, gfo = 1 / (1 + dist ** 2.8), 1 / (1 + dist * 0.9)
-                    gs = L_SCALE(0) + (L_SCALE(ap) - L_SCALE(0)) * fo
-                    gy = L_YOFF(0) + (_lift(L_YOFF(ap), TUNING.letter_lift_gain) - L_YOFF(0)) * fo
-                    gg = GLOW(ap) * gfo * (1.15 if w.last else 1.0)
-                elif t < w.e:
-                    gs, gy = L_SCALE(0), L_YOFF(0)
+            if P.emph and fl and active_w and ai >= 0:  # unsung and sung letters rest at full size: only the pop moves
+                dist = abs(i - ai)
+                fo, gfo = 1 / (1 + dist ** 2.8), 1 / (1 + dist * 0.9)
+                gs = 1.0 + max(0.0, L_SCALE(ap) - 1.0) * fo
+                gy = min(0.0, _lift(L_YOFF(ap), TUNING.letter_lift_gain)) * fo
+                gg = GLOW(ap) * gfo * (1.15 if w.last else 1.0)
             s, y, g = self._springs(c, gs, gy, gg, dt, snap)
-            vx = vy = 0.0
-            if vib and active_w and g > 0.05:  # micro-vibrato mientras se sostiene la nota
-                a = min(1.0, g)
-                vy = math.sin(t * 2 * math.pi * 6.3 + c.phase) * 0.011 * a
-                vx = math.sin(t * 2 * math.pi * 4.7 + c.phase * 1.7) * 0.006 * a
-            c.scale, c.y, c.x = s, y * 2 * bgk + vy, vx
+            c.scale, c.y, c.x = s, y * 2 * bgk, 0.0
             d = motion.limit(dip, c.y, motion.LIFT_CAP)  # las letras con énfasis ya tienen su propia animación: aquí solo la entrada
             c.wdy, c.wds = ([d], [0.0]) if d else (None, None)
             c.glow_r, c.glow_a = ((TUNING.emph_glow_radius + TUNING.emph_glow_radius_gain * g, min(TUNING.emph_glow_alpha * g, 1.0))
@@ -521,5 +536,4 @@ class Engine:
             u.Y.snap(gy)
             u.G.snap(gg)
             return gs, gy, gg
-        u.Y.d = self.p.wob
         return u.S.step(dt), u.Y.step(dt), u.G.step(dt)
