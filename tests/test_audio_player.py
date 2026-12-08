@@ -98,6 +98,24 @@ def test_player_shared_clock_seek_live_offset_and_loop(monkeypatch):
     assert pa.terminated and pa.streams[0].closed
 
 
+def test_the_clock_goes_back_with_the_audio_when_the_range_loops():
+    """Regression: the clock kept its old maximum after the wrap, so the picture froze at the end while the audio started over."""
+    now = [10.0]
+    pa = _FakePA()
+    player = PreviewAudioPlayer(clock=lambda: now[0], pa_factory=lambda: pa)
+    player.set_samples(np.zeros((RATE * 5, 2), np.float32), offset_ms=0.0)
+    assert player.play(1000.0, (1000.0, 2000.0), offset_ms=0.0)
+    seen = []
+    for _ in range(250):  # 2.5 s of 10 ms buffers with 40 ms of DAC latency: two wraps
+        pa.streams[0].cb(None, 480, {"current_time": 5.0, "output_buffer_dac_time": 5.04}, 0)
+        now[0] += 0.010
+        seen.append(player.current_song_ms())
+    wraps = [i for i in range(1, len(seen)) if seen[i] < seen[i - 1]]
+    assert len(wraps) == 2 and all(seen[i] < 1050.0 for i in wraps)
+    assert all(b >= a for i, (a, b) in enumerate(zip(seen, seen[1:]), 1) if i not in wraps)
+    player.close()
+
+
 def test_callback_stats_count_underflows_and_reset():
     import pyaudiowpatch as pyaudio
     pa = _FakePA()

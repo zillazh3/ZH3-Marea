@@ -786,3 +786,28 @@ def test_fill_debug_overlay_samples_the_sung_word_without_bad_steps(win, qapp):
     assert len(pv._fill_log) > 60 and not fill_anomalies(list(pv._fill_log))
     pv.toggle_fill_debug()
     assert pv._fill_log is None
+
+
+def test_the_picture_restarts_with_the_audio_when_the_clip_loops(win):
+    import numpy as np
+    from marea.audio.local import RATE
+    from marea.audio.player import PreviewAudioPlayer
+    from tests.test_audio_player import _FakePA
+
+    pv, now, pa = win.editor.preview, [10.0], _FakePA()
+    pv._audio = PreviewAudioPlayer(clock=lambda: now[0], pa_factory=lambda: pa)
+    pv.set_range((6000.0, 7000.0))
+    pv.set_audio_samples(np.zeros((RATE * 10, 2), np.float32), 0.0)
+    pv.set_playing(True)
+    pv._timer.stop()  # the test is the timer
+    times = []
+    for _ in range(180):
+        pa.streams[0].cb(None, 480, {"current_time": 5.0, "output_buffer_dac_time": 5.04}, 0)
+        now[0] += 0.010
+        pv._tick()
+        times.append(pv.scene.engine.t)
+    pv.set_playing(False)
+    wrap = next(i for i in range(1, len(times)) if times[i] < times[i - 1])
+    assert times[wrap - 1] > 6.9 and times[wrap] < 6.1 and times[-1] > times[wrap] + 0.3  # back to the start, and running
+    word = next(w for L in pv.scene.engine.items for w in L.words if w.b > pv.scene.engine.t)
+    assert word.p == 0.0 and all(u.p == 0.0 and u.scale == 1.0 for u in word.parts)  # nothing keeps its "already sung" state

@@ -282,6 +282,8 @@ class PreviewAudioPlayer:
                         dac_lat = lat
                 except (TypeError, ValueError):
                     dac_lat = 0.0
+            if cur < s.anchor_song_ms:  # the range wrapped: the clock must go back too, not hold its old maximum
+                s.last_good_ms = lo
             s.anchor_song_ms = cur
             s.anchor_perf = now + dac_lat
             if next_ms >= hi and s.loop:
