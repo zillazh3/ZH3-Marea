@@ -66,6 +66,11 @@ def test_life_words_grow_leaves(text):
     assert recipe(text) == "leaf"
 
 
+@pytest.mark.parametrize("text", "cambiar cambia cambio cambió cambiaré cambiando raíz ¡Raíces! cadena CADENAS, change changing roots chains".split())
+def test_change_root_and_chain_look_like_life(text):
+    assert recipe(text) == "leaf"
+
+
 @pytest.mark.parametrize("text", ["crecer", "voz", "paz", "no puedo respirar", "we live", "libertad"])
 def test_neighbouring_words_keep_their_own_look(text):
     assert recipe(text) != "leaf"

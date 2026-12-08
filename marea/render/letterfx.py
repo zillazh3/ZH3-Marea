@@ -60,7 +60,7 @@ STANDARD = {"fire": "ember", "anger": "ember", "scream": "ember", "love": "heart
 FAMILIES = {
     "leaf": (frozenset({"growth", "healing", "calm", "breath", "spring"}),
              frozenset("vivir vida vivo esencia esencial curar aliviar alivio sanar respirar respiro florecer renacer life alive essence "
-                       "essential heal relief breathe breathing bloom blooming".split())
+                       "essential heal relief breathe breathing bloom blooming cambiar cambio raiz cadena change root chain".split())
              | {"to live", "wanna live", "only live", "let me live", "live forever", "live again"}),
     "photo": (frozenset({"photo"}),
               frozenset("foto fotografia fotografiar enfocar enfoque desenfocar desenfoque desenfocado retrato camara photo photograph "
