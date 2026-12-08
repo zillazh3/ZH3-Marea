@@ -43,7 +43,10 @@ FW = 0.5  # borde del wipe (em)
 PROBE_HZ = 10
 FW_SOFT = 1.3  # borde del wipe en letra por línea (em): degradado ancho, como Spicy Lyrics sin sílabas
 ORIGIN_SYL, ORIGIN_CH = 0.81, 0.75  # transform-origin vertical (em desde el borde superior de la línea)
-BLOOM = ((0.28, 0.16), (0.06, 0.22))  # (radius em, alpha) of the two independent halos (outer soft, inner tight); x TUNING.bloom_gain
+# (radius em, alpha) of the independent halos around the sung text, x TUNING.bloom_gain: a soft one, a tight one, and two wide
+# ones that fog the picture, so every letter lights up already hazy
+BLOOM = ((0.28, 0.24), (0.06, 0.33), (0.45, 0.6), (1.1, 0.64))
+BLOOM_ROOM_EM = 1.6 * max(r for r, _ in BLOOM)  # margin a layer needs so the widest halo is not boxed in
 FLIGHT_PAD_EM = 2.0  # em of extra word-layer room for the letters of a flight word as they take off
 SKY_PAD_EM = 1.6  # em of extra bloom-layer room around a line with a sky word, whose sun would be boxed in
 FLY_SCALE = 2.2  # the letter effects are sized for Chroma's huge words: enlarge them for this style's lines
@@ -505,7 +508,7 @@ class Scene:
             inner_rgb = tuple(round(c + (255 - c) * 0.5) for c in outer_rgb)
             halos = [skia.ImageFilters.DropShadowOnly(0, 0, r * size / 2, r * size / 2,
                                                       _argb(min(1.0, a * bloom_gain * k), rgb), only_sung)
-                     for (r, a), rgb in zip(BLOOM, (outer_rgb, inner_rgb))]
+                     for (r, a), rgb in zip(BLOOM, (outer_rgb,) + (inner_rgb,) * (len(BLOOM) - 1))]
             f = self._bloom_cache[key] = skia.ImageFilters.Merge(halos + [None])
         return f
 
@@ -854,6 +857,8 @@ class Scene:
             scale *= 1.0 + mom.line_scale * L.act
         sigma = blur * k
         m = 0.6 * self.size + 3 * sigma
+        if self.style.bloom and L.act > 0.0:
+            m = max(m, BLOOM_ROOM_EM * self.size)
         if id(L) in self._kin_lines:
             m += KIN_PAD_EM * self.size
         if id(L) in self._fly_lines:
@@ -940,7 +945,7 @@ class Scene:
         dim, unsung = self.style.dim_alpha, TUNING.unsung_alpha_active
         ba, da = dim + (1.0 - dim) * L.act, dim + (unsung - dim) * L.act
         bloom = self._bloom(size, L.act) if self.style.bloom else None
-        m = BLOOM[0][0] * size * 2
+        m = BLOOM_ROOM_EM * size
         if id(L) in self._kin_lines:
             m += KIN_PAD_EM * size
         if id(L) in self._sky_lines:
