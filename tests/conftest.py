@@ -1,5 +1,6 @@
 import os
 import sys
+import uuid
 import traceback
 
 import tempfile
@@ -8,6 +9,24 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # los tests de UI no abre
 os.environ["LOCALAPPDATA"] = tempfile.mkdtemp(prefix="marea_test_")  # los tests no tocan el historial ni la caché reales
 
 import pytest
+
+
+@pytest.fixture(autouse=True, scope="session")
+def private_caches(tmp_path_factory):
+    """Tests never read or fill the user's caches."""
+    from marea import diskcache
+    folder = tmp_path_factory.mktemp("cache")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(diskcache, "root", lambda: folder)
+        yield folder
+
+
+@pytest.fixture(autouse=True)
+def cache_of_its_own(private_caches, monkeypatch):
+    """Each test starts with nothing stored, so what an earlier one computed never stands in for its own work."""
+    from marea import diskcache
+    folder = private_caches / uuid.uuid4().hex
+    monkeypatch.setattr(diskcache, "root", lambda: folder)
 
 
 @pytest.fixture(autouse=True)

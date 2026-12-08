@@ -919,8 +919,11 @@ def draw_word_fx(canvas: skia.Canvas, fonts, fx: FxWord, letters: Sequence[Lette
                  t: float, rms: float = 0.0, reduce: bool = False, strain: float = 0.0, onsets: Sequence[float] | None = None,
                  backdrop: tuple[int, int, int] | None = None, carrier: CarrierWord | None = None,
                  origin_y: float | None = None, wipe_alpha: float = 1.0, include_particles: bool = True,
-                 *, adapted_params: FxParams | None = None, dark_factor: float | None = None, track_px: float = 0.0, kin=None) -> None:
-    """`track_px`: px extra tras cada letra (tracking de los momentos, se suma al espaciado del efecto).
+                 *, adapted_params: FxParams | None = None, dark_factor: float | None = None, track_px: float = 0.0, kin=None,
+                 under=None, over=None, body=None) -> None:
+    """`under(i, x, base)`: drawn beneath every letter, each in that letter's own pose (the letters' fire); `over`: the same, on top.
+    `body(i, x, base, color, alpha)`: may draw a letter in its own shape instead of the glyph, returning True when it did.
+    `track_px`: px extra tras cada letra (tracking de los momentos, se suma al espaciado del efecto).
     `onsets`: segundo en que se canta cada letra (según las sílabas); las letras entran y destellan a ese ritmo.
     `backdrop`: color medio del fondo detrás de la palabra; el color se corrige para que contraste con él (sin cambiar el tono).
     `kin`: `kinetic_bridge.KinView` with the word's per-letter kinetic pose, or None (then nothing below changes)."""
@@ -942,10 +945,10 @@ def draw_word_fx(canvas: skia.Canvas, fonts, fx: FxWord, letters: Sequence[Lette
 
     grain = p.grain > 0.0
     sc = _scratch()
-    box = None
+    # a layer smaller than the halo (plus how far kinetic letters travel) cuts it into a visible box
+    pad = (3 * max(config.FX.glow_sigmas) + 0.15 + (max(map(abs, (*kin.dx, *kin.dy)), default=0.0) if kin is not None else 0.0)) * size
+    box = skia.Rect.MakeLTRB(x - pad, base - config.FX.glow_asc * size - pad, x + width + pad, base + config.FX.glow_desc * size + pad)
     if grain:  # capa propia para que el ruido solo caiga sobre píxeles de letra (kSrcATop)
-        pad = 0.6 * size
-        box = skia.Rect.MakeLTRB(x - pad, base - 1.6 * size, x + width + pad, base + 0.8 * size)
         canvas.saveLayer(box, None)
 
     c_letters = carrier.letters if (carrier is not None and len(carrier.letters) == n) else None
@@ -995,6 +998,13 @@ def draw_word_fx(canvas: skia.Canvas, fonts, fx: FxWord, letters: Sequence[Lette
     if kin is not None:
         _draw_kin_extras(canvas, kin, base_states, states, blobs, xs, letters, base, cy, size, wipe_alpha, sc)
 
+    if under is not None:  # all of them before any letter body, so nothing of one letter's covers its neighbour
+        for i, st in enumerate(states):
+            if st.alpha * wipe_alpha >= 0.004:
+                _enter(canvas, st, xs[i] + letters[i].w / 2, cy, size)
+                under(i, xs[i], base)
+                canvas.restore()
+
     df = _backdrop_dark_factor(backdrop) if dark_factor is None else dark_factor
     _draw_motif(canvas, p, x, base, width, size, t, b0, b1, df, carrier, wipe_alpha, reduce, sc=sc)
     if any(s.glow > 0.02 for s in states):
@@ -1029,9 +1039,6 @@ def draw_word_fx(canvas: skia.Canvas, fonts, fx: FxWord, letters: Sequence[Lette
     sigma = states[0].blur_em * size * 0.5
     wblur = sigma * 2 > BLUR_MIN_PX
     if wblur:
-        if box is None:
-            pad = 0.6 * size
-            box = skia.Rect.MakeLTRB(x - pad, base - 1.6 * size, x + width + pad, base + 0.8 * size)
         canvas.saveLayer(box, skia.Paint(ImageFilter=_word_blur_filter(round(sigma, 2))))
     for i, st in enumerate(states):
         eff_alpha = st.alpha * wipe_alpha
@@ -1042,7 +1049,9 @@ def draw_word_fx(canvas: skia.Canvas, fonts, fx: FxWord, letters: Sequence[Lette
         flip = 1.0 if p.seed >> i & 1 else -1.0
         slant = (((p.seed >> (i + 3)) & 7) - 3.5) * 0.04
         chroma_i = chroma * c_letters[i].fill_p if c_letters is not None else chroma
-        if kin is not None and kin.sep[i] > 0.01:
+        if body is not None and body(i, xs[i], base, st.color, eff_alpha):
+            pass
+        elif kin is not None and kin.sep[i] > 0.01:
             _body_split(canvas, blobs[i], xs[i], base, size, L.w, st.color, eff_alpha, kin.sep[i], kin.cut[i], sc)
         elif abs(chroma_i) >= CHROMA_MIN_PX:
             e = 0.4 * size + abs(chroma_i)
@@ -1062,6 +1071,12 @@ def draw_word_fx(canvas: skia.Canvas, fonts, fx: FxWord, letters: Sequence[Lette
         canvas.restore()
     if wblur:
         canvas.restore()
+    if over is not None:
+        for i, st in enumerate(states):
+            if st.alpha * wipe_alpha >= 0.004:
+                _enter(canvas, st, xs[i] + letters[i].w / 2, cy, size)
+                over(i, xs[i], base)
+                canvas.restore()
 
     if include_particles and (p.particles > 0 or p.sparkle > 0):
         halo = _blur_mask(round(HALO_SIGMA * size, 3))

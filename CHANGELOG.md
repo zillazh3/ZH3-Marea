@@ -7,6 +7,23 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-07
+
+### Added
+
+- **Sky, sun and night words (Standard and Chroma Kinetic):** as each letter is sung, *cielo* and *días* take a sunset gradient with a sun rising behind the word; *sol* is born as white light, turns sun yellow, burns with golden fire and sheds gold glitter; *noche* and *noches* flash white, settle from night blue to moon blue and gather faint blue-white twinkles.
+- **Clouds:** in a cloud word, the letters of each syllable deform into cloud shapes from their foot up as it is sung, stay readable, and fly with Oleaje. In a sad verse lightning flashes inside; in a happy one they turn a soft yellow and catch the sun.
+- **Word effects with more life (Standard and Chroma Kinetic):** fire, anger and screams throw a shower of flying sparks; love blooms in neon hearts, desire in outlines of hearts burning pink and tenderness in soft golden ones; celestial words get glints and shooting stars. They are born from each letter as it is sung.
+- **Fire that reaches the viewer:** the burning hearts are a heart-shaped ring of animated pink flames with bloom, some hearts and embers fly at the lens and lose focus, and each letter of a fire word catches the same fire when its syllable ends. Love words wear a short, gentle pink aura of that fire instead. Tender words burn gold and shed gold glitter, and their hearts are golden plasma wrapped in golden fire. The flames are prepared in the background, so the song opens without waiting for them. Each one is computed only the first time and kept on disk.
+- **Chroma Kinetic · purification:** a bloom word with dark ink on a dark background turns white as it is sung, and sheds its ink as ash, wash, light dust or wind, according to its feeling.
+- **Less waiting when you come back to a song:** the audio analysis of songs and album tracks, the flames and the cloud letter shapes are computed once and kept in `data/cache` (capped per kind; deleting the folder is safe).
+- **Atmosphere:** a new **Hearts** effect, a fire with thick embers and warm haze, a meteor shower and lasting four-point stars.
+
+### Fixed
+
+- **Chroma Kinetic:** the glow was cut into a visible box, and accented capitals such as **Í** lost their top, in the halo and off the frame.
+- **Chroma Kinetic:** on light backgrounds the glow turned into a muddy shadow; it is now a vivid aura.
+
 ## [0.2.5] - 2026-12-07
 
 ### Added

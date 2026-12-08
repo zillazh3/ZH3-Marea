@@ -5,13 +5,16 @@ value is a closed form of `t` (sines and counter hashes), so seeking, the previe
 color is never replaced: this layer only adds light on top of it.
 """
 import bisect
+import hashlib
 import math
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
 import skia
 
+from marea import diskcache
 from marea.model.chroma import FX_IDS, MOODS
 from marea.wordfx._math import lerp_rgb
 from marea.wordfx.anim import hash01
@@ -77,7 +80,7 @@ class Preset:
 
 PRESETS = {
     "stellar": Preset(1.0, 1.0, 1.0, 1.0, ("sparkles", "shooting", "dust"), (190, 215, 255)),
-    "love": Preset(0.8, 0.8, 0.7, 0.6, ("bokeh", "pulse", "sparkles"), (255, 140, 185)),
+    "love": Preset(0.8, 0.8, 0.7, 0.6, ("hearts", "bokeh", "pulse", "sparkles"), (255, 140, 185)),
     "fire": Preset(0.7, 0.5, 1.8, 1.0, ("embers", "sparkles"), (255, 150, 70)),
     "rain": Preset(0.6, 0.6, 0.6, 0.5, ("rain", "dust"), (150, 195, 255)),
     "void": Preset(0.35, 0.5, 0.4, 0.3, ("dust", "orbits"), (175, 170, 215)),
@@ -93,7 +96,7 @@ def resolve_colors(options, mood, background, ink):
     star = options.star_color or ink
     if contrast(star, background) < 1.5:
         star = ink
-    fx = options.fx_color or lerp_rgb(PRESETS[mood].tint, ink, 0.25)
+    fx = options.fx_color or lerp_rgb(PRESETS[mood].tint, ink, 0.0 if mood in ("fire", "love") else 0.25)  # those two stay saturated
     if options.fx_color is None and contrast(fx, background) < 2.0:
         fx = lerp_rgb(fx, ink, 0.6)
     if contrast(fx, background) < 1.5:
@@ -133,13 +136,36 @@ class Glint:
     def __init__(self):
         self._fill = skia.Paint(AntiAlias=True)
         self._glow = skia.Paint(AntiAlias=True)
+        self._bloom = skia.Paint(AntiAlias=True, BlendMode=skia.BlendMode.kPlus)  # light adds up, as it does in a lens
         self._path = skia.Path()
 
-    def glow(self, canvas, x, y, r, rgb, a):
+    def glow(self, canvas, x, y, r, rgb, a, bloom=False):
         if a < 0.01 or r <= 0:
             return
-        self._glow.setAlphaf(min(1.0, a))
-        canvas.drawImageRect(_tinted_sprite(tuple(rgb)), skia.Rect.MakeXYWH(x - r, y - r, 2 * r, 2 * r), _SAMPLING, self._glow)
+        paint = self._bloom if bloom else self._glow
+        paint.setAlphaf(min(1.0, a))
+        canvas.drawImageRect(_tinted_sprite(tuple(rgb)), skia.Rect.MakeXYWH(x - r, y - r, 2 * r, 2 * r), _SAMPLING, paint)
+
+    def bokeh(self, canvas, x, y, r, rgb, a):
+        """An ember close to the lens: a wide out-of-focus disc of light."""
+        self.glow(canvas, x, y, r * 1.9, rgb, a * 0.55, bloom=True)
+        self.glow(canvas, x, y, r, rgb, a * 0.7, bloom=True)
+
+    def blaze(self, canvas, loop, x, y, sx, sy, index, a, near=0.0):
+        """One frame of a fire loop at (x, y), `sx`/`sy` px per fire unit, with its bloom. `near` 0..1: how close to the
+        viewer, losing the sharp flames to the blurred ones."""
+        if a < 0.02:
+            return
+        x0, y0, x1, y1 = loop.box
+        i = index % len(loop.frames)
+        if near < 1.0:
+            self._glow.setAlphaf(min(1.0, a * (1.0 - 0.85 * near)))
+            canvas.drawImageRect(loop.frames[i], skia.Rect.MakeLTRB(x + x0 * sx, y + y0 * sy, x + x1 * sx, y + y1 * sy), _SAMPLING,
+                                 self._glow)
+        p = loop.pad
+        self._bloom.setAlphaf(min(1.0, a * (0.5 + 0.4 * near)))
+        canvas.drawImageRect(loop.bloom[i], skia.Rect.MakeLTRB(x + (x0 - p) * sx, y + (y0 - p) * sy, x + (x1 + p) * sx,
+                                                               y + (y1 + p) * sy), _SAMPLING, self._bloom)
 
     def spike(self, canvas, x, y, length, width, angle, rgb, a):
         """A kite-shaped needle: widest in the middle, a point at both ends."""
@@ -165,6 +191,375 @@ class Glint:
         self.spike(canvas, x, y, r * 0.5, width * 0.8, angle - math.pi / 4, rgb, a * 0.45)
         self.glow(canvas, x, y, r * 0.3, (255, 255, 255) if sum(rgb) < 600 else rgb, a * 0.9)
 
+    def spark(self, canvas, x, y, vx, vy, length, width, rgb, a):
+        """A flying ember: a glowing needle trailing along its velocity, white hot at the head."""
+        if a < 0.03:
+            return
+        speed = math.hypot(vx, vy) or 1.0
+        ux, uy = vx / speed, vy / speed
+        self.glow(canvas, x, y, width * 8, rgb, a * 0.55, bloom=True)
+        self.spike(canvas, x - ux * length / 2, y - uy * length / 2, length / 2, width, math.atan2(uy, ux), rgb, a)
+        self.glow(canvas, x, y, width * 1.8, (255, 244, 210), a)
+
+    def meteor(self, canvas, x, y, dx, dy, length, width, rgb, a):
+        """A shooting star: a tapered tail dissolving behind a flaring head. (dx, dy) is its unit direction."""
+        if a < 0.03 or length < 1.0:
+            return
+        tx, ty = x - dx * length, y - dy * length
+        path = self._path
+        path.rewind()
+        path.moveTo(x - dy * width, y + dx * width)
+        path.lineTo(tx, ty)
+        path.lineTo(x + dy * width, y - dx * width)
+        path.close()
+        shader = skia.GradientShader.MakeLinear([(x, y), (tx, ty)], [_argb(lerp_rgb(rgb, (255, 255, 255), 0.7), a), _argb(rgb, 0.7 * a),
+                                                                     _argb(rgb, 0.0)], [0.0, 0.3, 1.0])
+        self.glow(canvas, x, y, width * 9, rgb, a * 0.6)
+        canvas.drawPath(path, skia.Paint(AntiAlias=True, Shader=shader))
+        self.draw(canvas, x, y, width * 7, rgb, a)
+
+    def burning_heart(self, canvas, x, y, r, a, turn, t, seed, near=0.0, style="fire"):
+        """The ring of fire (or golden plasma), upright because flames always climb, each heart at its own point of the loop,
+        with sparks tearing loose."""
+        self.blaze(canvas, heart_loop(style), x, y, r * turn, r, int(t * FIRE_FPS) + seed * 7, a, near)
+        for k in range(5):
+            h = hash01(seed, 1400, k)
+            f = (t * (0.7 + 0.6 * h) + hash01(seed, 1401, k)) % 1.0
+            sx = x + (hash01(seed, 1402, k) - 0.5) * 1.9 * r * turn + math.sin(6.0 * f + 6.28 * h) * 0.2 * r
+            sy = y - r * (0.5 + 2.0 * f)
+            color = (_LOVE_SPARKS if style == "fire" else _GOLD_SPARKS)[int(f * 5)]
+            self.spark(canvas, sx, sy, math.cos(6.0 * f + 6.28 * h) * 0.4, -1.0, r * 0.24 * (1.0 - f), r * 0.04, color,
+                       a * math.sin(math.pi * f))
+
+    def heart(self, canvas, x, y, r, style, rgb, a, angle=0.0, turn=1.0, t=0.0, seed=0, near=0.0):
+        """A heart of light: "neon" tubes, a "fire" outline that burns, or the "soft" one of golden plasma and golden fire.
+        `turn` < 1 shows it spinning sideways."""
+        if a < 0.03 or r < 1.0:
+            return
+        if style != "neon":
+            self.burning_heart(canvas, x, y, r, a, turn, t, seed, near, style)
+            return
+        path = _heart_path()
+        stroke = skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeJoin=skia.Paint.kRound_Join)
+
+        def line(width, color, alpha):
+            stroke.setColor(_argb(color, alpha * a))
+            stroke.setStrokeWidth(width)
+            canvas.drawPath(path, stroke)
+
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.rotate(math.degrees(angle))
+        canvas.scale(r * turn, r)
+        # stacked strokes fake the tube's bloom without a per-frame blur
+        line(0.75, rgb, 0.13)
+        line(0.42, rgb, 0.3)
+        canvas.translate(0.07, 0.03)
+        line(0.07, (80, 130, 255), 0.7)  # the colored fringe of a lens
+        canvas.translate(-0.07, -0.03)
+        line(0.2, rgb, 1.0)
+        line(0.065, (255, 235, 245), 0.95)
+        canvas.restore()
+
+
+# love-family category -> how its hearts look: lust burns, tenderness glows softly, love is neon
+HEART_STYLES = {"love": "neon", "desire": "fire", "tenderness": "soft", "longing": "soft", "healing": "soft", "whisper": "soft"}
+NEON = ((255, 50, 95), (255, 70, 190), (170, 90, 255), (255, 60, 60), (255, 195, 60))
+SOFT_GOLD = (255, 214, 150)
+_HEAT = ((255, 232, 160), (255, 190, 80), (255, 140, 40), (255, 95, 20), (225, 55, 12), (165, 30, 8))
+
+
+def heat(u):
+    """A spark's color as it cools (u 0..1), in steps so the tinted sprite cache holds."""
+    return _HEAT[max(0, min(len(_HEAT) - 1, int(u * len(_HEAT))))]
+
+
+def style_of(categories):
+    """The heart style a word's categories ask for, or None for a word with no love in it. Desire or fire beside the love makes
+    the heart burn: "deseo" and a figurative "fuego" are filed under love first."""
+    heads = [category.split(".")[0] for category in categories]
+    style = next((HEART_STYLES[head] for head in heads if head in HEART_STYLES), None)
+    return "fire" if style and ("desire" in heads or "fire" in heads) else style
+
+
+def heart_style(plan):
+    """The heart look of the whole song: the one most of its love words ask for."""
+    weight = {"neon": 0.0, "fire": 0.0, "soft": 0.0}
+    for fx in (plan.words.values() if plan is not None else ()):
+        style = style_of(fx.match.categories)
+        if style:
+            weight[style] += max(0.05, float(fx.match.score))
+    return max(weight, key=weight.get)
+
+
+@lru_cache(maxsize=1)
+def _heart_path():
+    path = skia.Path()
+    path.moveTo(0, 0.9)
+    path.cubicTo(-0.35, 0.6, -1.05, 0.2, -1.05, -0.3)
+    path.cubicTo(-1.05, -0.95, -0.2, -1.05, 0, -0.45)
+    path.cubicTo(0.2, -1.05, 1.05, -0.95, 1.05, -0.3)
+    path.cubicTo(1.05, 0.2, 0.35, 0.6, 0, 0.9)
+    path.close()
+    return path
+
+
+_FIRE_BOX = (-1.75, -2.2, 1.75, 1.59)  # heart units covered by a flame frame: most of the room is above, where fire goes
+FIRE_FPS = 26
+LETTER_UNIT = 0.43  # em per fire unit: a letter is then about as big, in fire units, as the heart
+_BLOOM_SIGMA = 0.17  # fire units: how far the glow spills toward the viewer
+
+
+@dataclass(frozen=True)
+class Flame:
+    """How a loop burns: (colors by heat, alpha by heat, halo color, tongue height, strength of the line on the outline)."""
+    colors: tuple
+    alphas: tuple
+    halo: tuple
+    reach: float
+    core: float
+
+
+FIRE = Flame(((90, 0, 0), (170, 22, 0), (240, 70, 0), (255, 140, 15), (255, 215, 80), (255, 250, 215)),
+             (0.0, 0.28, 0.72, 0.95, 1.0, 1.0), (255, 80, 10), 1.0, 1.0)
+# love's aura: a short, gentle pink fire that hugs the letters
+AURA = Flame(((90, 0, 60), (175, 20, 110), (240, 50, 150), (255, 105, 185), (255, 170, 220), (255, 225, 242)),
+             (0.0, 0.16, 0.45, 0.62, 0.7, 0.72), (255, 70, 165), 0.34, 0.75)
+
+
+# the burning heart is love's: the aura's pink, as tall and fierce as real fire
+_LOVE_FIRE = Flame(AURA.colors, FIRE.alphas, AURA.halo, FIRE.reach, FIRE.core)
+_LOVE_SPARKS = ((255, 235, 246), (255, 180, 224), (255, 120, 194), (248, 70, 164), (200, 35, 130))
+
+
+@dataclass(frozen=True)
+class FireLoop:
+    box: tuple  # (left, top, right, bottom) in fire units around the shape's origin
+    frames: tuple  # sharp flames
+    bloom: tuple  # the same frames out of focus, `pad` fire units wider on every side
+    pad: float
+
+
+# tenderness: a golden fire, yellow gold all the way, never orange
+GOLD = Flame(((90, 55, 0), (145, 94, 3), (200, 139, 15), (236, 174, 34), (255, 207, 84), (255, 242, 198)),
+             (0.0, 0.22, 0.6, 0.86, 0.95, 1.0), (232, 170, 32), 0.75, 0.85)
+# behind the plasma the fire is thinner and draws no line of its own, so the filaments stand out
+_GOLD_RING = Flame(GOLD.colors, (0.0, 0.16, 0.45, 0.62, 0.7, 0.75), GOLD.halo, 0.9, 0.0)
+_GOLD_SPARKS = ((255, 250, 215), (255, 232, 135), (255, 210, 70), (232, 178, 35), (190, 138, 15))
+
+
+def _noise(lattice, x, y):
+    """Smooth value noise that repeats with the lattice, so scrolling a whole number of heights loops."""
+    h, w = lattice.shape
+    xi, yi = np.floor(x).astype(int), np.floor(y).astype(int)
+    fx, fy = x - xi, y - yi
+    fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+    top = lattice[yi % h, xi % w] + (lattice[yi % h, (xi + 1) % w] - lattice[yi % h, xi % w]) * fx
+    low = lattice[(yi + 1) % h, xi % w] + (lattice[(yi + 1) % h, (xi + 1) % w] - lattice[(yi + 1) % h, xi % w]) * fx
+    return top + (low - top) * fy
+
+
+def _burn(path, box, per_unit, count, flame_style=FIRE, over=None):
+    """A seamless loop of the outline of `path` on fire. A pixel burns when the outline lies below it within a reach that
+    scrolling noise stretches into tongues; inside the shape the fire stays close to the line."""
+    x0, y0, x1, y1 = box
+    width, height = round((x1 - x0) * per_unit), round((y1 - y0) * per_unit)
+    xs, ys = np.meshgrid(np.linspace(x0, x1, width), np.linspace(y0, y1, height))
+    mask = skia.Surface(width, height)
+    canvas = mask.getCanvas()
+    canvas.scale(width / (x1 - x0), height / (y1 - y0))
+    canvas.translate(-x0, -y0)
+    canvas.drawPath(path, skia.Paint(AntiAlias=True, Color=skia.ColorWHITE))
+    inside = mask.makeImageSnapshot().toarray(colorType=skia.kRGBA_8888_ColorType)[..., 3] > 127
+    dist = np.full(xs.shape, np.inf)
+    measure = skia.PathMeasure(path, False)
+    while True:
+        length = measure.getLength()
+        for k in range(max(1, int(length / 0.035))):
+            point = measure.getPosTan(k * 0.035)[0]
+            dist = np.minimum(dist, (xs - point.x()) ** 2 + (ys - point.y()) ** 2)
+        if not measure.nextContour():
+            break
+    dist = np.sqrt(dist)
+    hollow = np.where(inside, np.exp(-(dist / 0.13) ** 2), 1.0)
+    core = np.exp(-(dist / 0.055) ** 2) * flame_style.core
+    # reaches zero 0.55 units out, inside every frame's margin, so the frame never shows an edge
+    halo = np.clip(np.exp(-(dist / 0.42) ** 2) - 0.18, 0, 1) / 0.82 * 0.22 * hollow
+    stops = (0.0, 0.18, 0.38, 0.6, 0.82, 1.0)
+    colors, alphas = flame_style.colors, flame_style.alphas
+    rng = np.random.default_rng(7)
+    coarse, fine, grain = rng.random((8, 16)), rng.random((16, 32)), rng.random((16, 32))
+    sigma = _BLOOM_SIGMA * per_unit
+    pad = math.ceil(2.5 * sigma)
+    blur = skia.Paint(ImageFilter=skia.ImageFilters.Blur(sigma, sigma))
+    frames, bloom = [], []
+    for f in range(count):
+        u = f / count
+        mid = _noise(fine, xs * 7.5, ys * 3.8 + u * 16)
+        flick = _noise(grain, xs * 5.0 + 7.3, ys * 5.0 + u * 32)
+        turb = 0.55 * _noise(coarse, xs * 3.6, ys * 2.0 + u * 8) + 0.3 * mid + 0.15 * flick
+        sway = (_noise(fine, xs * 3.0 + 3.1, ys * 3.0 + u * 16) - 0.5) * 0.34
+        reach = (0.1 + 3.0 * np.clip(turb - 0.3, 0, 1) ** 1.35) * flame_style.reach
+        flame = np.zeros_like(xs)
+        for k in range(18):
+            s = k / 17
+            i = np.clip(((xs + sway * s * 1.4 - x0) / (x1 - x0) * (width - 1)).round().astype(int), 0, width - 1)
+            j = np.clip(((ys + reach * s - y0) / (y1 - y0) * (height - 1)).round().astype(int), 0, height - 1)
+            flame = np.maximum(flame, np.exp(-(dist[j, i] / (0.14 * (1 - 0.6 * s))) ** 2) * (1 - s) ** 0.4)
+        heat_map = np.clip(np.maximum(flame * (0.2 + 1.15 * (0.5 * turb + 0.5 * mid)) * hollow, core * (0.82 + 0.3 * flick)), 0, 1)
+        a = np.interp(heat_map, stops, alphas)
+        glow = (halo * (1 - a))[..., None]
+        rgb = np.stack([np.interp(heat_map, stops, [color[c] for color in colors]) for c in range(3)], axis=-1)
+        pre = rgb * a[..., None] + np.array(flame_style.halo) * glow  # premultiplied
+        bgra = np.dstack([pre[..., ::-1], (a + glow[..., 0]) * 255]).clip(0, 255).astype(np.uint8)
+        image = skia.Image.fromarray(bgra, colorType=skia.ColorType.kBGRA_8888_ColorType,
+                                     alphaType=skia.AlphaType.kPremul_AlphaType, copy=True)
+        if over is not None:  # more light drawn on the flames, in fire units, before the bloom is taken from both
+            lit = skia.Surface(width, height)
+            canvas = lit.getCanvas()
+            canvas.drawImage(image, 0, 0)
+            canvas.scale(width / (x1 - x0), height / (y1 - y0))
+            canvas.translate(-x0, -y0)
+            over(canvas, f, count)
+            image = lit.makeImageSnapshot()
+        wide, tall = width + 2 * pad, height + 2 * pad
+        soft = skia.Surface(wide // 2, tall // 2)  # it is out of focus: half the pixels look the same
+        soft.getCanvas().scale((wide // 2) / wide, (tall // 2) / tall)
+        soft.getCanvas().drawImage(image, pad, pad, _SAMPLING, blur)
+        frames.append(image)
+        bloom.append(soft.makeImageSnapshot())
+    return FireLoop(box, tuple(frames), tuple(bloom), pad / per_unit)
+
+
+def _plasma():
+    """The painter of a golden plasma along the heart's line, for `_burn`'s `over`: three filaments that writhe against each
+    other and short discharges that leap outward. Whole wave counts and speeds close both the outline and the loop."""
+    measure = skia.PathMeasure(_heart_path(), False)
+    length = measure.getLength()
+    hits = [measure.getPosTan(length * k / 120) for k in range(120)]
+    ring = [(p.x(), p.y(), t.y(), -t.x()) for p, t in hits]  # point and its normal
+    outward = 1.0 if ring[0][2] * ring[0][0] + ring[0][3] * (ring[0][1] + 0.1) >= 0 else -1.0
+    stroke = skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeCap=skia.Paint.kRound_Cap,
+                        StrokeJoin=skia.Paint.kRound_Join, BlendMode=skia.BlendMode.kPlus)
+    halo = skia.Paint(stroke)
+    halo.setMaskFilter(skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, 0.06))
+
+    def filament(canvas, path, scale, alpha):
+        for paint, width, color, strength in ((halo, 0.11, (210, 122, 0), 0.45), (stroke, 0.036, (255, 168, 30), 0.85),
+                                              (stroke, 0.013, (255, 244, 205), 0.9)):
+            paint.setStrokeWidth(width * scale)
+            paint.setColor(_argb(color, strength * alpha))
+            canvas.drawPath(path, paint)
+
+    def draw(canvas, f, count):
+        u = f / count
+        for waves, amp, speed, phase in ((5, 0.19, 1, 0.0), (7, 0.15, -2, 2.1), (13, 0.08, 3, 4.2)):
+            path = skia.Path()
+            for k, (px, py, nx, ny) in enumerate(ring):
+                s = k / len(ring)
+                off = amp * math.sin(TAU * (waves * s + speed * u) + phase) * (0.55 + 0.45 * math.sin(TAU * (3 * s - u) + phase))
+                (path.lineTo if k else path.moveTo)(px + nx * off, py + ny * off)
+            path.close()
+            filament(canvas, path, 1.0 if waves == 5 else 0.7, 0.9)
+        step = f // 2  # a discharge holds for two frames, then jumps somewhere else
+        for i in range(7):
+            if hash01(910, i, step) < 0.3:
+                continue
+            px, py, nx, ny = ring[int(hash01(911, i, step) * len(ring))]
+            reach = 0.24 + 0.34 * hash01(912, i, step)  # inside the frame's box
+            path = skia.Path()
+            path.moveTo(px, py)
+            for j in range(1, 6):
+                side = (hash01(913 + j, i, step) - 0.5) * 0.17
+                path.lineTo(px + outward * nx * reach * j / 5 - ny * side, py + outward * ny * reach * j / 5 + nx * side)
+            filament(canvas, path, 0.6, 0.85)
+
+    return draw
+
+
+_DISK_REV = 1  # bump when a change to _burn or _plasma alters the pixels, so the files of the old look are left unused
+_DISK_MAX_BYTES = 200 * 2 ** 20
+
+
+def _images(stack):
+    return tuple(skia.Image.fromarray(pixels, colorType=skia.ColorType.kBGRA_8888_ColorType,
+                                      alphaType=skia.AlphaType.kPremul_AlphaType, copy=True) for pixels in stack)
+
+
+def _pixels(images):
+    return np.stack([image.toarray(colorType=skia.ColorType.kBGRA_8888_ColorType, alphaType=skia.AlphaType.kPremul_AlphaType)
+                     for image in images])
+
+
+def _read_loop(file, box):
+    with np.load(file) as stored:
+        return FireLoop(box, _images(stored["frames"]), _images(stored["bloom"]), float(stored["pad"]))
+
+
+def _write_loop(handle, loop):
+    np.savez_compressed(handle, frames=_pixels(loop.frames), bloom=_pixels(loop.bloom), pad=loop.pad)
+
+
+def _stored_burn(path, box, per_unit, count, flame_style, over=None):
+    """`_burn`, kept on disk: a flame is computed the first time it is ever needed. The file name covers every input."""
+    digest = hashlib.sha1(repr((box, per_unit, count, flame_style, over is not None)).encode() + bytes(path.serialize()))
+    return diskcache.remembered("fire", f"{_DISK_REV}-{digest.hexdigest()}.npz",
+                                lambda: _burn(path, box, per_unit, count, flame_style, over),
+                                lambda file: _read_loop(file, box), _write_loop, _DISK_MAX_BYTES)
+
+
+_BUILDER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fire")  # loops are computed while the song is already open
+_LOOPS = {}  # key -> (Future of a FireLoop, how to build it); a song uses a few dozen at most
+
+
+def _loop(key, build, wait):
+    """The loop under `key`. Without `wait` it is only queued; with it, a loop the builder has not reached is built right here,
+    so a frame never depends on how far the builder got."""
+    entry = _LOOPS.get(key)
+    if entry is None:
+        if len(_LOOPS) >= 160:
+            _LOOPS.clear()
+        entry = _LOOPS[key] = _BUILDER.submit(build), build
+    if not wait:
+        return None
+    future, build = entry
+    if future.cancel():  # still queued: do not wait behind the others
+        future = Future()
+        future.set_result(build())
+        _LOOPS[key] = future, build
+    return future.result()
+
+
+def heart_loop(style, wait=True):
+    """The heart rings on fire, computed once each: drawing one is then two image blits. "fire" burns pink; "soft" is golden
+    plasma wrapped in golden fire."""
+    def build():
+        if style == "fire":
+            return _stored_burn(_heart_path(), _FIRE_BOX, 46, 32, _LOVE_FIRE)
+        return _stored_burn(_heart_path(), _FIRE_BOX, 60, 32, _GOLD_RING, _plasma())
+
+    return _loop(style, build, wait)
+
+
+def letter_fire(font, ch, flame_style=FIRE, wait=True):
+    """The burning outline of one letter of `font`'s face, in fire units from its origin on the baseline; None for a blank."""
+    face = font.getTypeface()  # keyed by name: every renderer loads its own copy of the face
+    key = face.getFamilyName(), face.fontStyle().weight(), flame_style, ch
+
+    def build():
+        path = font.getPath(font.textToGlyphs(ch)[0]) if ch.strip() else None
+        if path is None or path.isEmpty():
+            return None
+        matrix = skia.Matrix()
+        matrix.setScale(1 / (font.getSize() * LETTER_UNIT), 1 / (font.getSize() * LETTER_UNIT))
+        path.transform(matrix)
+        ink = path.getBounds()
+        above = 0.6 + 0.85 * flame_style.reach  # room for the tongues: a short aura needs a much smaller frame
+        box = ink.left() - 0.7, ink.top() - above, ink.right() + 0.7, ink.bottom() + 0.55
+        return _stored_burn(path, box, 24, 18, flame_style)
+
+    return _loop(key, build, wait)
+
 
 def _line_key(text):
     return "".join(ch for ch in text.lower() if ch.isalnum())
@@ -173,7 +568,7 @@ def _line_key(text):
 class Atmosphere:
     """The constellation and its mood effects. `draw` only reads `t`; nothing is kept between frames."""
 
-    def __init__(self, options, size, seed, mood, reduced=False, lyrics=None, intensity=None):
+    def __init__(self, options, size, seed, mood, reduced=False, lyrics=None, intensity=None, hearts="neon"):
         self.w, self.h = map(int, size)
         self.s = min(self.w, self.h) / 1080.0
         self.options, self.seed, self.mood, self.reduced = options, seed, mood, reduced
@@ -188,6 +583,9 @@ class Atmosphere:
         self._aurora = None
         self._glint = Glint()
         self.intensity = intensity
+        self.hearts = hearts
+        if hearts != "neon" and "hearts" in self.fx:
+            heart_loop(hearts, wait=False)  # start on it now, not on the first frame that needs it
         rng = np.random.default_rng(seed)
         self._build_stars(rng)
         self._build_sky(rng, lyrics)
@@ -269,12 +667,19 @@ class Atmosphere:
         self.p = {}
         for name in self.fx:
             if name == "sparkles":
-                self.p[name] = (r(14) * w, r(14) * h, 4 + 8 * r(14), r(14), (7 + 12 * r(14)) * s)
+                n = 44 if self.mood == "stellar" else 26
+                self.p[name] = (r(n) * w, r(n) * h, 4 + 8 * r(n), r(n), (8 + 18 * r(n) ** 2) * s * (1.5 if self.mood == "stellar" else 1.0))
             elif name == "shooting":
-                self.p[name] = (7 + 6 * r(3), r(3) * 13)
+                self.p[name] = (2.6 + 4.0 * r(7), r(7) * 13)
             elif name == "embers":
-                self.p[name] = (r(36), r(36), 0.04 + 0.08 * r(36), (0.01 + 0.03 * r(36)) * w, r(36) * TAU, 0.6 + 1.6 * r(36),
-                                (2.0 + 3.2 * r(36)) * s, 2 + 5 * r(36))
+                n = 220
+                side = np.where(r(n) < 0.5, -1.0, 1.0)  # thicker toward the sides, where the lyrics are not
+                self.p[name] = (0.5 + 0.52 * side * r(n) ** 0.6, r(n), 0.18 + 0.4 * r(n), 0.18 + 0.95 * r(n) ** 2.2, r(n) * TAU,
+                                1.2 + 3.0 * r(n), (2.4 + 4.6 * r(n) ** 2) * s, r(n))
+            elif name == "hearts":
+                n = 18
+                self.p[name] = ((np.arange(n) + r(n)) / n, r(n), 0.035 + 0.055 * r(n), (22 + 70 * r(n) ** 2) * s, r(n) * TAU,
+                                0.4 + 0.9 * r(n))
             elif name == "rain":
                 self.p[name] = (r(70), r(70), 0.55 + 0.5 * r(70), 0.03 + 0.05 * r(70), 0.22 + 0.3 * r(70))
             elif name == "bokeh":
@@ -410,47 +815,94 @@ class Atmosphere:
     # ---- mood effects (each: closed form of t over seeded arrays) ------------------------------------------------------------
     def _fx_sparkles(self, canvas, t, rgb, en):
         x, y, per, ph, size = self.p["sparkles"]
+        steady = 0.45 if self.mood == "stellar" else 0.0  # a starry sky keeps its stars lit between flares
         for i in range(len(x)):
-            f = max(0.0, math.sin(TAU * (t / per[i] + ph[i]))) ** 12 * (0.6 + 0.8 * en)
+            wave = math.sin(TAU * (t / per[i] + ph[i]))
+            f = max(0.0, wave) ** 12 * (0.6 + 0.8 * en) + steady * (0.7 + 0.3 * wave)
             if f > 0.04:
                 self._flare(canvas, float(x[i]), float(y[i]), float(size[i]) * (0.4 + 0.6 * f), rgb, min(1.0, f) * self.amp)
 
     def _fx_shooting(self, canvas, t, rgb, en):
+        """A meteor shower: they all fall the same way, as seen from one place, and come more often as the song rises."""
         w, h, s = self.w, self.h, self.s
         per, ph = self.p["shooting"]
-        for slot in range(3):
+        sign = 1.0 if hash01(self.seed, 131) > 0.5 else -1.0
+        for slot in range(len(per)):
             tt = t + ph[slot]
             idx = int(tt // per[slot])
-            q = (tt - idx * per[slot]) / per[slot] / 0.10
+            q = (tt - idx * per[slot]) / (0.9 + 0.5 * hash01(self.seed, 151 + slot, idx))
             if q >= 1.0:
                 continue
             birth = idx * per[slot] - ph[slot]
             energy = self.intensity.at(birth) if self.intensity is not None and not self.reduced else en
             if hash01(self.seed, 141 + slot, idx) > 0.25 + 0.9 * energy:
                 continue
-            sx, sy = (0.05 + 0.8 * hash01(self.seed, 101 + slot, idx)) * w, 0.45 * h * hash01(self.seed, 111 + slot, idx)
-            ang = math.radians(18 + 30 * hash01(self.seed, 121 + slot, idx))
-            sign = 1.0 if hash01(self.seed, 131 + slot, idx) > 0.5 else -1.0
+            near = hash01(self.seed, 161 + slot, idx)  # nearer ones are longer, thicker and brighter
+            ang = math.radians(27 + 9 * hash01(self.seed, 121 + slot, idx))
             dx, dy = math.cos(ang) * sign, math.sin(ang)
-            run = 0.5 * max(w, h) * q
-            hx, hy = sx + dx * run, sy + dy * run
-            a = math.sin(math.pi * q) * self.amp
-            self._tail(canvas, hx, hy, dx, dy, 0.16 * max(w, h), rgb, a, 2.2 * s)
-            self._glow(canvas, hx, hy, 9 * s, rgb, a)
+            run = (0.35 + 0.4 * near) * max(w, h) * q
+            sx = (hash01(self.seed, 101 + slot, idx) * 0.9 + (0.0 if sign > 0 else 0.1)) * w
+            hx, hy = sx + dx * run, (-0.05 + 0.55 * hash01(self.seed, 111 + slot, idx)) * h + dy * run
+            a = math.sin(math.pi * q) ** 0.7 * self.amp * (0.6 + 0.4 * near)
+            length = min(run, (0.12 + 0.2 * near) * max(w, h))
+            self._glint.meteor(canvas, hx, hy, dx, dy, length, (3.0 + 3.5 * near) * s, rgb, a)
+            for k in range(4):  # crumbs left along the tail
+                f = (k + hash01(self.seed, 171 + k, idx)) / 4
+                off = (hash01(self.seed, 181 + k, idx) - 0.5) * 22 * s
+                self._glow(canvas, hx - dx * length * f - dy * off, hy - dy * length * f + dx * off, 5 * s, rgb, a * (1 - f))
 
     def _fx_embers(self, canvas, t, rgb, en):
-        w, h = self.w, self.h
-        x0, y0, v, amp, ph, om, size, fl = self.p["embers"]
-        count = len(x0) * (0.35 + 0.65 * en)
+        """Sparks blown up from a fire below the frame, cooling as they climb, over its warm haze."""
+        w, h, s = self.w, self.h, self.s
+        x0, y0, v, reach, ph, om, size, kind = self.p["embers"]
+        own = self.options.fx_color is not None  # a chosen color replaces the fire palette
+        haze = rgb if own else (225, 85, 15)
+        strength = self.amp * (0.55 + 0.65 * en)
+        for k in range(5):
+            x = (k + 0.5) / 5 * w + math.sin(t * 0.35 + 2.1 * k) * 0.08 * w
+            self._glow(canvas, x, h * (1.04 + 0.03 * math.sin(t * 0.8 + k)), 0.3 * max(w, h) * (0.8 + 0.3 * hash01(self.seed, 190, k)), haze,
+                       strength * (0.75 if k in (0, 4) else 0.45))
+        wind = 0.16 * (1.0 if hash01(self.seed, 191) > 0.5 else -1.0)
+        count = len(x0) * (0.4 + 0.6 * en)
         for i in range(math.ceil(count)):
             life = (y0[i] + t * v[i]) % 1.0
-            a = math.sin(math.pi * life) ** 0.6 * (0.55 + 0.45 * math.sin(t * fl[i] + ph[i])) * self.amp * _smooth(count - i)
+            flicker = 0.7 + 0.3 * math.sin(t * om[i] * 5 + ph[i])
+            a = math.sin(math.pi * life) ** 0.5 * flicker * self.amp * _smooth(count - i)
             if a < 0.03:
                 continue
-            x, y = x0[i] * w + math.sin(t * om[i] + ph[i]) * amp[i], h * (1.08 - life * 1.16)
-            self._fill.setColor(_argb(rgb, a))
-            canvas.drawCircle(float(x), float(y), float(size[i]), self._fill)
-            self._glow(canvas, float(x), float(y), float(size[i]) * 7, rgb, a * 0.8)
+            sway = 0.02 * w
+            x = float(x0[i] * w + wind * w * life ** 1.4 + math.sin(t * om[i] + ph[i]) * sway)
+            y = float(h * (1.04 - life * reach[i]))
+            color = rgb if own else heat(life * 0.9)
+            if i % 11 == 0:  # a few drift past the lens: they swell and lose focus as they rise
+                self._glint.bokeh(canvas, x + (x - w / 2) * 0.35 * life, y, float(size[i]) * (3 + 11 * life), color, float(a) * 0.7)
+                continue
+            if kind[i] < 0.3:  # round cinders among the streaks
+                self._glow(canvas, x, y, float(size[i]) * 5, color, a)
+                continue
+            vx = wind * w * 1.4 * life ** 0.4 * v[i] + math.cos(t * om[i] + ph[i]) * sway * om[i]
+            vy = -h * reach[i] * v[i]
+            self._glint.spark(canvas, x, y, vx, vy, float(size[i]) * (3 + 9 * kind[i]), float(size[i]) * 0.65, color, float(a))
+
+    def _fx_hearts(self, canvas, t, rgb, en):
+        """Hearts drifting up, slowly spinning, in the song's heart style."""
+        w, h = self.w, self.h
+        x0, y0, v, size, ph, om = self.p["hearts"]
+        count = len(x0) * (0.55 + 0.45 * en)
+        for i in range(math.ceil(count)):
+            life = (y0[i] + t * v[i]) % 1.0
+            a = math.sin(math.pi * life) ** 0.5 * self.amp * _smooth(count - i) * (0.55 + 0.45 * size[i] / (92 * self.s))
+            x = float(x0[i] * w + math.sin(t * om[i] + ph[i]) * 0.03 * w)
+            y = float(h * (1.1 - 1.2 * life))
+            if self.options.fx_color is not None:
+                color = rgb
+            else:
+                color = SOFT_GOLD if self.hearts == "soft" else NEON[i % len(NEON)]
+            beat = 1.0 + 0.09 * max(0.0, math.sin(t * 5.2 + ph[i])) ** 4
+            near = _smooth((life - 0.35) / 0.65) if self.hearts != "neon" and i % 4 == 0 else 0.0  # some fly at the viewer
+            self._glint.heart(canvas, x + (x - w / 2) * 0.3 * near, y, float(size[i]) * beat * (1.0 + 1.3 * near), self.hearts, color,
+                              float(a), 0.22 * math.sin(t * om[i] * 0.7 + ph[i]),
+                              0.55 + 0.45 * abs(math.cos(t * om[i] * 0.6 + ph[i])), t, self.seed + 37 * i, near)
 
     def _fx_rain(self, canvas, t, rgb, en):
         w, h, s = self.w, self.h, self.s

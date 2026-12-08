@@ -64,7 +64,7 @@ class FxConfig:
         "sadness": 0.85, "loneliness": 0.8, "shadow": 0.7, "fear": 0.75, "death": 0.7, "numbness": 0.6, "loss": 0.85})  # unlisted = 1.0
     glow_build_start: float = 0.55  # glow level at the word's onset; it builds to 1.0 at the word's end, then the release settles it
     glow_bright_floor: float = 0.6  # on a fully bright background the glow drops to this share so the text stays legible
-    glow_asc: float = 1.0  # em above / below the baseline covered by a glow sprite
+    glow_asc: float = 1.2  # em above / below the baseline covered by a glow sprite (accented caps like Anton's reach 1.11)
     glow_desc: float = 0.4
 
     # ---------------- micro light streak: a thin anamorphic line through the middle of the word, anchored to the fill head ----------------

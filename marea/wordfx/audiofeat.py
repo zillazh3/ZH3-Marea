@@ -8,10 +8,13 @@ from pathlib import Path
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
+from marea import diskcache
+from marea.audio.analysis import DISK_MAX_BYTES
 from marea.wordfx.fxtypes import AudioStats
 
 CURVE_RATE = 50.0  # 20 ms por muestra de la curva de tensión
 _MAX_RATE = 16000
+DISK_REV = 1  # bump when a change here alters the numbers of AudioStats
 
 # Calibración de la tensión: (lo, hi) por rasgo; el rasgo vale 0 en `lo` y 1 en `hi`.
 # Con stem la señal ya es casi solo voz: los umbrales son bajos. En la mezcla los platillos, las guitarras y los golpes de batería
@@ -166,9 +169,20 @@ def analyze(samples: np.ndarray, rate: int, *, stem: np.ndarray | None = None, s
     if analysis is None:
         from marea.model.cinematic import analyze_audio
         analysis = analyze_audio(samples, rate)
-    mono = _to_mono(samples)
     rms = np.asarray(analysis.rms, dtype=np.float32)
     energy = float(np.clip(rms, 0.0, 1.0).mean()) if len(rms) else 0.5
+    tempo = float(analysis.tempo_bpm or 0.0)
+    name = diskcache.digest(samples, int(rate), stem, int(stem_rate), tempo, energy)
+    return diskcache.remembered("audio", f"s{DISK_REV}-{name}.npz", lambda: _measure(samples, rate, stem, stem_rate, tempo, energy),
+                                read_stats, diskcache.write_fields, DISK_MAX_BYTES)
+
+
+def read_stats(file) -> AudioStats:
+    return AudioStats(**diskcache.read_fields(file))
+
+
+def _measure(samples, rate, stem, stem_rate, tempo, energy) -> AudioStats:
+    mono = _to_mono(samples)
     key, mode = key_and_mode(mono, rate)
     from_stem = stem is not None and len(stem) > 0
     if from_stem:
@@ -177,7 +191,7 @@ def analyze(samples: np.ndarray, rate: int, *, stem: np.ndarray | None = None, s
         curve, crate = strain_curve(*_decimate(mono, rate), from_stem=False)
     return AudioStats(
         duration_ms=len(mono) / max(1, rate) * 1000.0,
-        tempo_bpm=float(analysis.tempo_bpm or 0.0),
+        tempo_bpm=tempo,
         energy=energy,
         brightness=spectral_brightness(mono, rate),
         mode=mode,

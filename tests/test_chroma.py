@@ -642,7 +642,7 @@ def test_particles_finish_behind_the_next_phrase(monkeypatch):
         actual, clean = draw_frame(moving, t), draw_frame(plain, t)
         assert not np.array_equal(actual, clean)
         if t >= 2.25:
-            glyphs = clean[..., 3] > 0
+            glyphs = clean[..., 3] > 64  # the letters themselves; a faint halo lets what flies behind show through
             assert np.array_equal(actual[glyphs], clean[glyphs])
     assert np.array_equal(draw_frame(moving, 3.05), draw_frame(plain, 3.05))
     next_frame = draw_frame(moving, 2.36)
@@ -727,3 +727,40 @@ def test_export_matches_a_preview_seek_into_a_falling_word_and_its_particles(tmp
         assert np.array_equal(exported, preview)
     finally:
         scene.close()
+
+
+def _bloom(text, colors, **kw):
+    ly = Lyrics([Line(1000, 3600, syllables=[Syllable(text, 1000, 3300)])])
+    r = ChromaRenderer(ly, (640, 360), ChromaOptions(colors=colors, **kw), build_plan(ly, track_id="bloom"))
+    return r, r.cards[0].words[0]
+
+
+def test_a_dark_inked_bloom_word_turns_white_as_it_is_sung():
+    colors = ChromaColors(background=(0, 0, 0), lyrics=(225, 45, 45), accent=(225, 45, 45), invert=False)
+    r, word = _bloom("fuego", colors, transparent=True)
+    assert not draw_frame(r, 0.9, (640, 360))[..., 3].any()
+    frame = draw_frame(r, 3.28, (640, 360))
+    assert word.whiten and word.purge.recipe == "ash"
+    solid = frame[frame[..., 3] == 255]
+    assert (solid[:, :3].min(axis=1) > 235).mean() > 0.5
+
+
+def test_a_light_background_keeps_the_ink_dark_and_the_aura_vivid():
+    ink = (22, 72, 216)
+    r, word = _bloom("fuego", ChromaColors(background=(255, 255, 255), lyrics=ink, invert=False))
+    draw_frame(r, 2.0, (640, 360))
+    assert word.purge is not None and not word.whiten
+    glow = r._word_fx_params(word, ink, (255, 255, 255)).glow_color
+    assert max(glow) >= 170 and max(glow) - min(glow) >= 0.8 * max(glow)
+
+
+def test_the_halo_of_a_huge_word_is_not_cut_at_the_stage_edge():
+    r, word = _bloom("amor", ChromaColors(background=(0, 0, 0), invert=False), transparent=True)
+    alpha = draw_frame(r, 3.0, (640, 360))[..., 3]
+    assert alpha[:int(r._clip.top())].any()
+
+
+def test_a_huge_accented_word_keeps_its_accent_inside_the_frame():
+    r, word = _bloom("mío", ChromaColors(background=(0, 0, 0), invert=False), animation=0)
+    draw_frame(r, 3.0, (640, 360))
+    assert word.y + r.cards[0].sy * word.bounds.top() >= r._clip.top()

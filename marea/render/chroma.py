@@ -7,6 +7,7 @@ Motion combines Oleaje's per-letter engine with a short elastic rebound at each 
 get a travelling accent wave. Every pose is a pure function of the timestamp, so seeking and exporting stay bit-identical.
 """
 from bisect import bisect_right
+import colorsys
 import math
 from dataclasses import dataclass, field, replace
 
@@ -15,19 +16,22 @@ import skia
 
 from marea.engine import motion
 from marea.engine.curves import EASE_OUT, smoothstep
+from marea.engine.tuning import TUNING
 from marea.kinetic.params import KineticParams
 from marea.kinetic.sim import Glyph, LineSim
 from marea.model.chroma import ALBUM_FALLBACK, WHITE
 from marea.render import glitch
 from marea.render.intensity import Intensity
-from marea.render.atmosphere import Atmosphere, Vhs, auto_seed, detect_mood, resolve_colors
+from marea.render import cloudform
+from marea.render.atmosphere import (Atmosphere, Vhs, auto_seed, detect_mood, heart_loop, heart_style, letter_fire,
+                                     resolve_colors)
 from marea.render.echo import FADE_OUT_S, Echo
-from marea.render.letterfx import BLOOD_WORDS, TAIL_S, LetterFx, Spot, TINTS, recipe_for
+from marea.render.letterfx import BLOOD_WORDS, LETTER_FLAMES, OVER, PAINTED, PURGE, TAIL_S, LetterFx, Spot, TINTS, recipe_for, word_recipe
 from marea.render.text import FONTS, Fonts
 from marea.wordfx._math import lerp_rgb
 from marea.wordfx.anim import LetterState, hash01
 from marea.wordfx.composer import seed_for
-from marea.wordfx.contrast import contrast
+from marea.wordfx.contrast import contrast, luminance
 from marea.wordfx.kinetic_bridge import KinView, host_group, pick_hero, sample
 from marea.wordfx.matcher import word_groups
 from marea.wordfx.render import (CENTER_Y, _backdrop_dark_factor, _body_split, _draw_kin_extras, _scratch, _split_paths, _word_blobs,
@@ -42,7 +46,7 @@ _ALIASES = {
     "loneliness": "loneliness", "numbness": "loneliness",
     "time": "time", "memory": "time",
     "anger": "anger", "scream": "anger",
-    "freedom": "freedom", "hope": "freedom", "air": "freedom",
+    "freedom": "freedom", "hope": "freedom", "air": "freedom", "cloud": "freedom",
     "water": "water",
 }
 _BEHAVIORS = {
@@ -60,6 +64,9 @@ REACH_EM = 0.30  # no letter ever travels farther than this from its anchor (kee
 EXIT_RIPPLE_S = 0.45  # a finished word may keep moving this long (its exit ripple), then settles back to rest
 EXIT_SETTLE_S = 0.35
 FALL_S = 0.65
+PURIFY_LUMA = 0.4  # on a dark background, a bloom word inked darker than this turns white as it is sung
+PURIFY_MIN_S = 0.2
+BURN_READ_S = 0.6  # a fire or love word lingers this long after its last syllable, when the next phrase leaves room, to be seen burning
 DEFAULT_ANIMATION = 0.65  # the slider value that plays the engine at its authored strength
 REBOUND = motion.PROFILES["rebote"]
 REBOUND_ATTACK_S, REBOUND_STAGGER_S, REBOUND_RATE = 0.03, 0.045, 2.0
@@ -132,6 +139,9 @@ class _Word:
     fit_y: tuple = ()
     recipe: str | None = None
     spot: object = None  # where this featured word's letter effect lives (see marea.render.letterfx)
+    purge_recipe: str | None = None  # how this bloom word sheds its dark ink
+    purge: object = None  # the `Spot` of that effect, built at layout
+    whiten: bool = False  # the letters themselves turn white (dark background, dark ink)
     glyphs: tuple = ()  # per-letter geometry and blobs; the `letter_*` tuples below are aligned with it
     glyph_blobs: tuple = ()
     letter_syl: tuple[int, ...] = ()  # syllable (index into `syllables`) each letter belongs to; empty = no per-letter motion
@@ -222,7 +232,7 @@ class ChromaRenderer:
         self._echo = Echo(self.fonts, (self.w, self.h), mood, atm.echo_amount, seed, options.reduced) if atm.echo else None
         if not options.transparent:  # a background layer: an alpha export has no background to decorate
             if atm.enabled:
-                self._atmosphere = Atmosphere(atm, (self.w, self.h), seed, mood, options.reduced, lyrics, self._intensity)
+                self._atmosphere = Atmosphere(atm, (self.w, self.h), seed, mood, options.reduced, lyrics, self._intensity, heart_style(wordfx))
                 self._atm_colors = tuple(resolve_colors(atm, mood, bg, fg) for bg, fg in self._palettes)
             if atm.vhs:
                 self._vhs = Vhs(atm.vhs_amount, (self.w, self.h), seed, options.reduced)
@@ -247,19 +257,24 @@ class ChromaRenderer:
                 inversion = not inversion
                 next_flip = card.begin + 3.5
             card.inverted = inversion
+        if self._animation and options.semantic > 0:
+            self._prepare_purification()
         # A fast last word must stay readable: its card lingers, but never into the next card of its own lane.
         for background in (False, True):
             lane = [card for card in self.cards if card.background == background]
             for card, following in zip(lane, lane[1:] + [None]):
                 if not card.approx:
-                    card.end = max(card.end, min(card.words[-1].begin + MIN_READ_S, following.begin if following else math.inf))
+                    until = card.words[-1].begin + MIN_READ_S
+                    if card.hero >= 0 and card.words[card.hero].recipe in LETTER_FLAMES:
+                        until = max(until, card.words[card.hero].end + BURN_READ_S)
+                    card.end = max(card.end, min(until, following.begin if following else math.inf))
         self._starts = [card.begin for card in self.cards]
         self._leads = [card for card in self.cards if not card.background]
         self._lead_starts = [card.begin for card in self._leads]
         if self._animation:
             self._prepare_departures()
         self._exits = sorted(((word.end, card, i) for card in self._leads for i, word in enumerate(card.words)
-                              if word.recipe or word.fragments), key=lambda exit_: exit_[0])
+                              if word.recipe or word.fragments or word.purge_recipe), key=lambda exit_: exit_[0])
         self._exit_times = [end for end, _, _ in self._exits]
         self._backing = [card for card in self.cards if card.background]
         self._backing_starts = [card.begin for card in self._backing]
@@ -270,6 +285,20 @@ class ChromaRenderer:
             self._prefix_end.append(end)
         self._grain = self._make_grain() if options.texture and not options.transparent else None
         self._glitch_spans = self._resolve_glitch()
+
+    def _prepare_purification(self):
+        """Which bloom words purify: dark ink on a dark background turns white; on a light one the ink stays and only sheds."""
+        for card in self.cards:
+            if card.background or card.approx:
+                continue
+            bg, fg = self._palettes[card.inverted]
+            light = _backdrop_dark_factor(bg) == 0.0
+            for i, word in enumerate(card.words):
+                if word.fx is None or word.fx.params.glow <= 0 or word.recipe in PAINTED:  # painted letters have their own colors
+                    continue
+                if light or luminance(self._inks[card.inverted] if i == card.hero else fg) < PURIFY_LUMA:
+                    word.purge_recipe = PURGE.get(word.category, "dust")
+                    word.whiten = not light and word.crack <= 0  # a cracked word has no bloom to light it up
 
     def _prepare_departures(self):
         previous_end = -math.inf
@@ -333,6 +362,8 @@ class ChromaRenderer:
                     category = _ALIASES.get(raw.split(".")[0], "")
                     if category:
                         break
+            if fx and not category and word_recipe(text):  # night is filed under shadow, which Chroma does not feature
+                category = "celestial"
             if fx and not category and text.lower() in BLOOD_WORDS:  # blood is violent: it moves like anger even when the rules miss it
                 category = "anger"
             words.append(_Word(text, min(s.begin for s in group) / 1000,
@@ -357,7 +388,16 @@ class ChromaRenderer:
             if self._animation and not approx and not background:
                 if card.hero >= 0:
                     hero = batch[card.hero]
-                    hero.recipe = recipe_for(hero.text, hero.category)
+                    hero.recipe = recipe_for(hero.text, hero.category, hero.fx.match.categories)
+                    if hero.recipe in PAINTED:
+                        hero.crack = 0.0  # a cracked word would lose its paint
+                    if hero.recipe == "cloud":
+                        cloudform.warm(self.fonts.font(100.0), hero.text)
+                    if hero.recipe in ("fire_heart", "soft_heart"):
+                        heart_loop(hero.recipe.split("_")[0], wait=False)  # queued now, so it is ready before the word is sung
+                    if hero.recipe in LETTER_FLAMES:
+                        for ch in set(hero.text):
+                            letter_fire(self.fonts.font(100.0), ch, LETTER_FLAMES[hero.recipe], wait=False)
                 for word in batch:
                     assigned = self.wordfx.kinetic.get((li, word.index)) if self.wordfx is not None else None
                     word.oleaje = assigned is not None
@@ -417,16 +457,19 @@ class ChromaRenderer:
                 x = widths[-1] + (space if rows[-1] else 0.0)
                 rows[-1].append((word, x, width))
                 widths[-1] = x + width
-            height = len(rows) * size * line_height * card.sy
+            # accented capitals rise above the cap height the first row is placed by: leave them room or they leave the frame
+            accent = max([0.0] + [-self._ink_bounds(word.text, size).top() / size - 0.9 for word, _, _ in rows[0]])
+            extra = max(0.0, accent - 0.14)  # the rest fits in the room caps leave under their baseline
+            height = (len(rows) * line_height + extra) * size * card.sy
             if max(widths) <= avail * 0.97 and height <= max_height:
                 break
             size *= min(0.90, avail * 0.95 / max(max(widths), 1), max_height / height)
-        card.height = len(rows) * size * line_height * card.sy
+        card.height = (len(rows) * line_height + extra) * size * card.sy
         card.top = (lane_top + lane_bottom - card.height) / 2
         for ri, (row, width) in enumerate(zip(rows, widths)):
             bias = (0.13 if ri % 2 == 0 else 0.87) if self.landscape and not single else 0.5
             x0 = self.left + (avail - width) * bias * card.sx
-            baseline = card.top + (ri * line_height + 0.86) * size * card.sy
+            baseline = card.top + (ri * line_height + accent + 0.86) * size * card.sy
             for i, (word, x, width) in enumerate(row):
                 word.x, word.y, word.width, word.size = x0 + x * card.sx, baseline, width, size
                 word.blob = self.fonts.text(word.text, size)[0]
@@ -437,7 +480,7 @@ class ChromaRenderer:
                 if self._animation and not card.approx:
                     left = word.x - space * card.sx / 2 if i else self.left
                     right = word.x + (width + space / 2) * card.sx if i + 1 < len(row) else self.right
-                    row_top = card.top + ri * line_height * size * card.sy
+                    row_top = card.top + (ri * line_height + accent) * size * card.sy
                     row_bottom = row_top + line_height * size * card.sy
                     if single:
                         row_top, row_bottom = lane_top, lane_bottom
@@ -456,7 +499,12 @@ class ChromaRenderer:
             letters = tuple((lt.x, lt.w) for lt in hero.glyphs) if len(hero.glyphs) == len(hero.text) else \
                 tuple((step * k, step) for k in range(len(hero.text)))
             hero.spot = Spot(hero.text, hero.size, self.fonts.font(hero.size), ink.left(), ink.right(), ink.top(), ink.bottom(), letters,
-                             hero.begin, hero.end, card.seed + 131 * hero.index, hero.recipe)
+                             hero.begin, hero.end, card.seed + 131 * hero.index, hero.recipe, windows=self._letter_windows(hero),
+                             ends=tuple(hero.syl_spans[s][2] for s in hero.letter_syl) if not hero.fragments else (),
+                             valence=self.wordfx.feeling(hero.fx.match.line, hero.begin))
+        for i, word in enumerate(card.words):
+            if word.purge_recipe and word.letter_syl:
+                self._prepare_purge(card, word, i == card.hero)
         if card.out_end:
             card.out_center = (
                 (min(w.x + card.sx * w.bounds.left() for w in card.words)
@@ -465,6 +513,20 @@ class ChromaRenderer:
                  + max(w.y + card.sy * w.bounds.bottom() for w in card.words)) / 2,
             )
         self._prepare_kinetics(card)
+
+    def _prepare_purge(self, card, word, hero):
+        bg, fg = self._palettes[card.inverted]
+        ink = self._inks[card.inverted] if hero else fg
+        light = self._word_fx_params(word, ink, bg).glow_color if not word.whiten else WHITE
+        bounds = word.bounds
+        word.purge = Spot(word.text, word.size, self.fonts.font(word.size), bounds.left(), bounds.right(), bounds.top(), bounds.bottom(),
+                          tuple((lt.x, lt.w) for lt in word.glyphs), word.begin, word.end, card.seed + 977 * word.index, word.purge_recipe,
+                          windows=self._letter_windows(word), colors=(ink, light))
+
+    @staticmethod
+    def _letter_windows(word):
+        """Per letter (onset_s, seconds of its syllable): empty for a word without per-letter timing."""
+        return tuple((begin, max(PURIFY_MIN_S, end - begin)) for begin, end in (word.syl_spans[s][1:] for s in word.letter_syl))
 
     def _ink_bounds(self, text, size):
         bounds = skia.Rect.MakeEmpty()
@@ -635,12 +697,14 @@ class ChromaRenderer:
         amount = self._glitch_amount(t_s)
         frame = glitch.burst_frame(self._seed, t_s, amount, self._intensity.at(t_s)) if amount is not None else None
         if frame is None:
-            self._draw_effects(canvas, leads, focus, t_s, inverted)
+            front = self._draw_effects(canvas, leads, focus, t_s, inverted)
             self._draw_lyrics(canvas, leads, focus, t_s, fg, accent)
+            for item in front:
+                self._draw_spot(canvas, t_s, *item)
             return
         bands, offset, dim = glitch.layout((self.w, self.h), (self._clip.top(), self._clip.bottom()), self._seed, frame, amount)
         padding = max(abs(offset), *(abs(shift) for _, _, shift in bands))
-        self._draw_effects(canvas, leads, focus, t_s, inverted, padding)
+        front = self._draw_effects(canvas, leads, focus, t_s, inverted, padding)
         self._alpha_scale = 0.55
         for dx, rgb in zip((-offset, offset), glitch.GHOSTS):
             canvas.save()
@@ -652,6 +716,8 @@ class ChromaRenderer:
         self._draw_lyrics(recorder.beginRecording(skia.Rect.MakeWH(self.w, self.h)), leads, focus, t_s, fg, accent)
         self._alpha_scale = 1.0
         glitch.compose(canvas, recorder.finishRecordingAsPicture(), self.w, bands)
+        for item in front:
+            self._draw_spot(canvas, t_s, *item)
 
     def _fx_tint(self, recipe, inverted):
         """The effect's color, pulled toward the ink until it reads on this phrase's background."""
@@ -672,12 +738,13 @@ class ChromaRenderer:
         return card.approx or (t >= word.begin and (t < word.end or not (word.fragments and word.glyphs)))
 
     def _draw_effects(self, canvas, leads, focus, t, inverted, glitch_padding=0.0):
+        """Draw the effects that live behind the lyrics; return the ones that go over them (purges and flying matter)."""
         start = bisect_right(self._exit_times, t - TAIL_S)
         end = bisect_right(self._exit_times, t)
-        if start == end and not any(card.hero >= 0 and card.words[card.hero].recipe for card in leads):
-            return
+        if start == end and not any(word.spot is not None or word.purge is not None for card in leads for word in card.words):
+            return []
 
-        visible, emitters = [], []
+        visible, emitters, front = [], [], []
         for lane, card in enumerate(leads):
             voice = self._voice_pose(card, lane, len(leads))
             out_voice, _ = self._out_pose(card, voice, t)
@@ -687,7 +754,7 @@ class ChromaRenderer:
                 pose, _, _ = self._word_pose(word, card, word is focus, t)
                 placed = voice if word.fragments and word.glyphs else out_voice
                 visible.append((word, self._protected_ink(word, card, placed, pose, glitch_padding)))
-                if word.spot is not None and t < word.end:
+                if (word.spot is not None or word.purge is not None) and t < word.end:
                     emitters.append((word, card, placed, pose))
 
         falling = []
@@ -696,11 +763,8 @@ class ChromaRenderer:
             departure = self._departure(word, card)
             if departure is None:
                 continue
-            if word.spot is not None:
-                canvas.save()
-                self._protect_ink(canvas, visible, owner=word)
-                self._draw_spot(canvas, word, card, departure.voice, departure.pose, t, departure.inverted)
-                canvas.restore()
+            self._queue_effects(canvas, front if t < card.end else None, visible, word, card, departure.voice, departure.pose, t,
+                                departure.inverted)
             progress = (t - word.end) / FALL_S
             if departure.view is not None and progress < 1.0:
                 falling.append((word, card, index == card.hero, departure, progress))
@@ -709,10 +773,34 @@ class ChromaRenderer:
             self._draw_falling_words(canvas, falling, visible)
 
         for word, card, voice, pose in emitters:
-            canvas.save()
-            self._protect_ink(canvas, visible, owner=word)
-            self._draw_spot(canvas, word, card, voice, pose, t, inverted)
-            canvas.restore()
+            self._queue_effects(canvas, front, visible, word, card, voice, pose, t, inverted)
+        return front
+
+    def _queue_effects(self, canvas, front, visible, word, card, voice, pose, t, inverted):
+        """Draw the word's effects that belong behind the lyrics now, and queue in `front` those that fly over them. A phrase that
+        already left (`front` None) finishes entirely behind, so it never covers the next one."""
+        for spot in (word.purge, word.spot):
+            if spot is None:
+                continue
+            rgb = spot.colors[0] if spot.colors else self._fx_tint(spot.recipe, inverted)
+            item = (word, card, voice, pose, spot, rgb, visible)
+            if front is not None and (spot is word.purge or spot.recipe in OVER):
+                front.append(item)
+            else:
+                self._draw_spot(canvas, t, *item)
+
+    def _effect_strength(self):
+        return min(1.0, self.options.semantic * 1.5) * min(1.0, self._animation / DEFAULT_ANIMATION)
+
+    def _draw_spot(self, canvas, t, word, card, voice, pose, spot, rgb, visible):
+        """One letter effect in its word's own frame, never over another word."""
+        canvas.save()
+        self._protect_ink(canvas, visible, owner=word)
+        canvas.clipRect(self._stage(card, voice))
+        self._place_voice(canvas, voice)
+        self._place_word(canvas, word, card, pose)
+        self._letterfx.draw(canvas, spot, t, rgb, self._effect_strength())
+        canvas.restore()
 
     def _departure(self, word, card):
         if word.departure is None:
@@ -752,15 +840,6 @@ class ChromaRenderer:
             if word is not owner:
                 canvas.clipRect(rect, skia.ClipOp.kDifference)
 
-    def _draw_spot(self, canvas, word, card, voice, pose, t, inverted):
-        canvas.save()
-        canvas.clipRect(self._clip)
-        self._place_voice(canvas, voice)
-        self._place_word(canvas, word, card, pose)
-        strength = min(1.0, self.options.semantic * 1.5) * min(1.0, self._animation / DEFAULT_ANIMATION)
-        self._letterfx.draw(canvas, word.spot, t, self._fx_tint(word.spot.recipe, inverted), strength)
-        canvas.restore()
-
     def _draw_falling_words(self, canvas, falling, visible):
         if visible:
             canvas.saveLayer(None, None)
@@ -778,6 +857,8 @@ class ChromaRenderer:
         inverted, time = departure.inverted, departure.time
         fg, accent = self._palettes[inverted][1], self._inks[inverted]
         color, tint = (accent, fg) if hero else (fg, accent)
+        if word.whiten:
+            color = tint = WHITE
         canvas.save()
         self._place_voice(canvas, departure.voice)
         self._place_word(canvas, word, card, departure.pose)
@@ -789,22 +870,27 @@ class ChromaRenderer:
                            accent, self._letter_amp(word, time), fall=(progress, drop, card.seed))
         canvas.restore()
 
+    def _stage(self, card, voice):
+        """The lyric stage plus room for halos: clipping at the stage itself cuts bloom and sparks along a straight edge."""
+        pad = TUNING.glow_pad_em * voice[0] * max(word.size for word in card.words)
+        return self._clip.makeOutset(pad, pad)
+
     def _draw_lyrics(self, canvas, leads, focus, t_s, fg, accent):
-        canvas.save()
-        canvas.clipRect(self._clip)
         for lane, card in enumerate(leads):
             voice = self._voice_pose(card, lane, len(leads))
             out_voice, opacity = self._out_pose(card, voice, t_s)
             fading = opacity < 1.0
+            clip = self._stage(card, voice)
+            canvas.save()
+            canvas.clipRect(clip)
             if fading:
-                canvas.saveLayerAlpha(self._clip, round(255 * opacity))
-            else:
-                canvas.save()
+                canvas.saveLayerAlpha(clip, round(255 * opacity))
             self._place_voice(canvas, out_voice)
             for i, word in enumerate(card.words):
                 if not fading or not (word.fragments and word.glyphs):
                     self._draw_word(canvas, word, card, i == card.hero, word is focus, t_s, fg, accent)
-            canvas.restore()
+            if fading:
+                canvas.restore()
             if fading and any(word.fragments and word.glyphs and t_s < word.end for word in card.words):
                 canvas.save()
                 self._place_voice(canvas, voice)
@@ -812,7 +898,7 @@ class ChromaRenderer:
                     if word.fragments and word.glyphs:
                         self._draw_word(canvas, word, card, i == card.hero, word is focus, t_s, fg, accent)
                 canvas.restore()
-        canvas.restore()
+            canvas.restore()
 
     def _out_pose(self, card, voice, t):
         if not card.out_end or t <= card.out_start:
@@ -1180,13 +1266,23 @@ class ChromaRenderer:
         key = id(word), color, bg
         if key not in self._fx_params:
             p = word.fx.params
-            hue = p.glow_color or p.color_from
+            own = word.recipe == "soft_heart" or word.recipe in PAINTED  # tenderness glows gold, a sky word the color of its light
+            hue = TINTS[word.recipe] if own else p.glow_color or p.color_from
             glow = next((tuple(int(c) for c in cand) for cand in (lerp_rgb(hue, color, m) for m in (0.0, 0.3, 0.6, 1.0))
                          if contrast(cand, bg) >= 1.4), color)
+            if _backdrop_dark_factor(bg) == 0.0:  # on a light background pulling toward the dark ink smudges: a vivid aura instead
+                h, s, _ = colorsys.rgb_to_hsv(*(c / 255 for c in hue))
+                if s < 0.15:
+                    h, s, _ = colorsys.rgb_to_hsv(*(c / 255 for c in color))
+                if s >= 0.15:
+                    vivid = [tuple(round(255 * c) for c in colorsys.hsv_to_rgb(h, max(s, 0.85), v)) for v in (1.0, 0.85, 0.7)]
+                    glow = next((c for c in vivid if contrast(c, bg) >= 1.4), vivid[-1])
+            if word.recipe in OVER or word.recipe in PAINTED or word.recipe == "cloud":  # its own effect replaces WordFX's own particles, which blot a huge word with white discs
+                p = replace(p, particles=0, sparkle=0)
             self._fx_params[key] = replace(p, color_from=color, color_to=color, osc_hz=0.0, tint_spread="", spacing_em=0.0, blur_em=0.0, trail=0.0, glow_color=glow)
         return self._fx_params[key]
 
-    def _fx_kin(self, word, room, view, hold, rebound, t, amp):
+    def _fx_kin(self, word, room, view, hold, rebound, t, amp, whiten=False):
         """The word's per-letter pose as the `KinView` WordFX draws with: Chroma's own bounded poses, plus each letter's reveal in `alpha`
         (nothing before its syllable's onset, then it fades in over the syllable's reveal window)."""
         n = len(word.glyphs)
@@ -1195,15 +1291,17 @@ class ChromaRenderer:
             syllable = word.syllables[s]
             elapsed = t - syllable.begin
             reveal.append(0.0 if elapsed < 0 else 1.0 if elapsed >= syllable.duration else 0.42 + 0.58 * EASE_OUT(elapsed / syllable.duration))
+        # WordFX lerps a letter toward white by 0.7 * flash, so purity / 0.7 reaches pure white
+        flash = [smoothstep((t - b) / d) / 0.7 for b, d in word.purge.windows] if whiten else [0.0] * n
         if view is None:
             zero = [0.0] * n
-            return KinView(zero, zero, zero, [1.0] * n, [1.0] * n, reveal, zero, zero, zero, zero, zero, [], [], False, False)
+            return KinView(zero, zero, zero, [1.0] * n, [1.0] * n, reveal, flash, zero, zero, zero, zero, [], [], False, False)
         reach = min(1.0, min(room[0], room[1], room[4], room[5]) / REACH_EM) if room else 1.0
         inked = [t >= word.syllables[s].begin + word.syllables[s].duration for s in word.letter_syl]
         base = self._reach_view(view, reach, inked) if view.trail or view.ghosts else view
         poses = [self._letter_pose(word, i, lt, room, view, hold, rebound, amp) for i, lt in enumerate(word.glyphs)]
-        # flash=0: the kick's white flash reads as a scan-like shine sweeping over dark letters
-        return replace(base, flash=[0.0] * n, dx=[p[0] for p in poses], dy=[p[1] for p in poses], rot=[p[2] for p in poses],
+        # the kick's own flash is dropped: it reads as a scan-like shine sweeping over dark letters
+        return replace(base, flash=flash, dx=[p[0] for p in poses], dy=[p[1] for p in poses], rot=[p[2] for p in poses],
                        sx=[p[3] for p in poses], sy=[p[4] for p in poses],
                        alpha=[r * max(0.0, min(1.0, a)) for r, a in zip(reveal, view.alpha)],
                        sep=[d * reach * min(1.0, amp) for d in view.sep])
@@ -1214,11 +1312,37 @@ class ChromaRenderer:
         bg = self._palettes[self._inverted_at(t)][0]
         params = self._word_fx_params(word, color, bg)
         onsets = [word.syllables[s].begin for s in word.letter_syl]
+        under, over, body, spot = None, None, None, word.spot
+        if spot is not None and spot.recipe in PAINTED and color not in glitch.GHOSTS:  # the letters take the colors of their sky
+            strength = self._effect_strength()
+            light = _backdrop_dark_factor(bg) == 0.0
+
+            def under(i, x, y):
+                self._letterfx.aura(canvas, spot, i, x, y, t, strength)
+
+            def body(i, x, y, rgb, a):
+                return self._letterfx.paint(canvas, spot, i, x, y, rgb, a, t, strength, light=light, bg=bg)
+        elif spot is not None and spot.recipe in LETTER_FLAMES and color not in glitch.GHOSTS:
+            strength = self._effect_strength()
+
+            def under(i, x, y):
+                self._letterfx.ignite(canvas, spot, i, x, y, t, strength)
+        elif spot is not None and spot.recipe == "cloud" and color not in glitch.GHOSTS:  # the letters deform into cloud
+            strength = self._effect_strength()
+            tint = _backdrop_dark_factor(bg) > 0.0
+
+            def body(i, x, y, rgb, a):
+                return self._letterfx.morph(canvas, spot, i, x, y, rgb, a, t, strength, tint=tint)
+
+            def over(i, x, y):
+                self._letterfx.weather(canvas, spot, i, x, y, t, strength)
         draw_word_fx(canvas, self.fonts, replace(word.fx, params=params), word.glyphs, 0.0, 0.0, word.size, t,
                      rms=self.wordfx.rms_at(t), reduce=self.options.reduced or not self._animation, strain=self.wordfx.strain_at(t),
                      onsets=onsets, wipe_alpha=_clamp(alpha * self._alpha_scale), adapted_params=params,
-                     dark_factor=_backdrop_dark_factor(None if self.options.transparent else bg),
-                     kin=self._fx_kin(word, room, view, hold, rebound, t, amp))
+                     dark_factor=_backdrop_dark_factor(None if self.options.transparent else bg), under=under, over=over, body=body,
+                     kin=self._fx_kin(word, room, view, hold, rebound, t, amp,
+                                      word.purge is not None and word.whiten and color not in glitch.GHOSTS
+                                      and _backdrop_dark_factor(bg) > 0.0))
 
     def _draw_word(self, canvas, word, card, hero, focused, t, fg, accent):
         if not self._word_visible(word, card, t):

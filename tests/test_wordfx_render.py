@@ -4,7 +4,8 @@ from dataclasses import replace
 import pytest
 import skia
 
-from marea.render.text import Fonts
+from marea.render.text import FONTS, Fonts
+from marea.wordfx import config
 from marea.wordfx.anim import echoes, hash01, letter_state, noise1, particles
 from marea.wordfx.fxtypes import FxParams, FxWord
 from marea.wordfx.matcher import Match
@@ -360,3 +361,11 @@ def test_split_text_and_particle_passes_match_combined(fonts):
     draw_word_fx(s_split.getCanvas(), fonts, fx, letters, 40, 110, 48, 1.5, backdrop=(16, 16, 24), include_particles=False)
     draw_word_particles(s_split.getCanvas(), fx, letters, 40, 110, 48, 1.5, backdrop=(16, 16, 24))
     assert s_comb.makeImageSnapshot().tobytes() == s_split.makeImageSnapshot().tobytes()
+
+
+def test_the_glow_sprite_has_room_for_accented_capitals():
+    fonts = Fonts()
+    fonts.bold = fonts.regular = skia.Typeface.MakeFromFile(str(FONTS / "Anton-Regular.ttf"))
+    bounds = skia.Rect.MakeEmpty()
+    fonts.font(100.0).measureText("Í", bounds=bounds)
+    assert -bounds.top() < config.FX.glow_asc * 100.0

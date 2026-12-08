@@ -2,15 +2,21 @@
 
 Every effect is a closed form of the timestamp over geometry seeded by the word (so seeking and exporting match), drawn in the word's local
 frame (baseline at y=0) with soft sprites and tapered shapes: glints travel along the letters' outlines, water beads slide and ripple,
-blood drips grow and let go, motes and embers rise, wisps stream.
+blood drips grow and let go, hearts and embers rise, wisps stream, a cloud word's letters deform into cloud, and sky, sun and night
+words are painted with theirs.
 """
 import math
+import string
 from dataclasses import dataclass
 
 import skia
 
-from marea.render.atmosphere import Glint, _argb, _smooth, _tinted_sprite
+from marea.render import cloudform
+from marea.render.atmosphere import (AURA, FIRE, FIRE_FPS, GOLD, LETTER_UNIT, NEON, SOFT_GOLD, Glint, _argb, _smooth, _tinted_sprite, heat,
+                                     letter_fire, style_of)
+from marea.wordfx._math import lerp_rgb
 from marea.wordfx.anim import hash01
+from marea.wordfx.contrast import contrast
 
 TAIL_S = 0.8  # an effect finishes this long after its word
 CRIMSON = (176, 22, 38)
@@ -18,12 +24,44 @@ _SAMPLING = skia.SamplingOptions(skia.FilterMode.kLinear)
 
 # word -> recipe for the words whose meaning is matter rather than a category
 BLOOD_WORDS = frozenset({"sangre", "sangrar", "sangrando", "herida", "heridas", "blood", "bleed", "bleeding", "wound", "wounds", "bleeds"})
+# words that name a sky: their letters are painted with it (see `paint` and `aura`)
+WORD_RECIPES = {**dict.fromkeys(("cielo", "cielos", "día", "días", "dia", "dias", "sky", "skies", "day", "days"), "sky"),
+                **dict.fromkeys(("sol", "soles", "sun"), "sun"), **dict.fromkeys(("noche", "noches", "night", "nights"), "night")}
+PAINTED = frozenset(WORD_RECIPES.values())
+_PUNCT = string.punctuation + "¿¡…“”‘’«»—"
+# painted recipe -> (stop colors top to foot, the same hues deep enough for a light background, stop positions, seconds to take them)
+PAINTS = {
+    "sky": (((138, 112, 232), (255, 108, 152), (255, 142, 66), (255, 218, 112)),
+            ((92, 66, 190), (214, 50, 116), (226, 96, 20), (206, 132, 0)), (0.0, 0.38, 0.70, 1.0), 0.9),
+    "sun": (((255, 246, 184), (255, 224, 84), (255, 190, 24)), ((206, 134, 0), (226, 122, 0), (204, 88, 0)), (0.0, 0.5, 1.0), 1.4),
+    "night": (((72, 98, 214), (118, 156, 240), (212, 228, 255)), ((24, 40, 122), (44, 74, 178), (74, 108, 196)), (0.0, 0.52, 1.0), 0.9),
+}
+WHITE = (255, 255, 255)
+TWINKLES = (WHITE, (196, 218, 255), (150, 186, 255))
 # Chroma category -> recipe
-RECIPES = {"love": "mote", "fire": "ember", "anger": "ember", "sadness": "bead", "water": "bead", "celestial": "glint",
+RECIPES = {"love": "neon_heart", "fire": "ember", "anger": "ember", "sadness": "bead", "water": "bead", "celestial": "glint",
            "loneliness": "wisp", "freedom": "wisp", "time": "wisp"}
 # recipe -> (default color, mood tint source)
-TINTS = {"mote": (255, 140, 185), "ember": (255, 115, 35), "bead": (150, 195, 255), "glint": (200, 220, 255),
-         "wisp": (175, 215, 230), "drip": CRIMSON}
+TINTS = {"neon_heart": (255, 60, 140), "fire_heart": (255, 70, 165), "soft_heart": SOFT_GOLD, "ember": (255, 115, 35), "bead": (150, 195, 255), "glint": (200, 220, 255),
+         "wisp": (175, 215, 230), "drip": CRIMSON, "cloud": (232, 238, 250), "sky": (255, 140, 100), "sun": (255, 200, 50),
+         "night": (120, 155, 255)}
+# these fly in front of the letters; behind them a huge word would hide them
+OVER = frozenset({"ember", "glint", "neon_heart", "fire_heart", "soft_heart", "sun", "night"})
+# library category -> the flying effect the Standard style borrows (hearts take their look from `style_of`)
+STANDARD = {"fire": "ember", "anger": "ember", "scream": "ember", "love": "heart", "desire": "heart", "tenderness": "heart",
+            "celestial": "glint", "light": "glint", "cloud": "cloud"}
+# a cloud's mood, by the feeling around its word: below the first it storms, above the second the sun catches it
+STORM_BELOW, SUN_ABOVE = -0.2, 0.2
+BOLT = (176, 204, 255)
+# mood -> (top, foot) colors the letters take as they turn into cloud
+PUFFS = {"pearl": ((246, 249, 255), (196, 208, 244)), "storm": ((170, 182, 218), (86, 96, 140)),
+         "sun": ((255, 244, 184), (248, 200, 98))}
+# recipe -> the fire its letters wear once their syllable ends
+LETTER_FLAMES = {"ember": FIRE, "neon_heart": AURA, "fire_heart": AURA, "soft_heart": GOLD, "sun": GOLD}
+GLITTER = ((255, 214, 80), (255, 238, 160), (240, 184, 40), (255, 252, 228))
+# Chroma category -> how a blooming word sheds its dark ink ("dust" for the rest)
+PURGE = {"fire": "ash", "anger": "ash", "sadness": "wash", "water": "wash", "love": "dust", "celestial": "dust", "freedom": "dust",
+         "loneliness": "wind", "time": "wind"}
 
 
 @dataclass(slots=True)
@@ -42,12 +80,56 @@ class Spot:
     seed: int
     recipe: str
     points: tuple | None = None  # points on the letters' outlines, built on first use
+    windows: tuple = ()  # purge recipes: per letter (onset_s, seconds it takes to purify)
+    colors: tuple | None = None  # purge recipes: (ink it sheds, light it turns into)
+    ends: tuple = ()  # per letter, when its syllable ends: a fire word's letter catches fire then
+    valence: float = 0.0  # the feeling around the word (FxPlan.feeling), -1 sad .. 1 happy
 
 
-def recipe_for(text, category):
+def word_recipe(text):
+    """The painted recipe a word asks for by itself, or None."""
+    return WORD_RECIPES.get(text.lower().strip(_PUNCT))
+
+
+def recipe_for(text, category, categories=()):
+    """`categories` are the library ones behind `category`: they tell lust from love from tenderness."""
     if text.lower() in BLOOD_WORDS:
         return "drip"
+    if word_recipe(text):
+        return word_recipe(text)
+    if any(c.split(".")[0] == "cloud" for c in categories):  # Chroma files clouds under freedom
+        return "cloud"
+    if category == "love":
+        return (style_of(categories) or "neon") + "_heart"
     return RECIPES.get(category)
+
+
+def standard_recipe(categories, text=""):
+    """The effect a Standard-style word gets for itself or its library categories, or None (it keeps WordFX's own particles)."""
+    if word_recipe(text):
+        return word_recipe(text)
+    recipe = next((STANDARD[head] for head in (category.split(".")[0] for category in categories) if head in STANDARD), None)
+    return (style_of(categories) or "neon") + "_heart" if recipe == "heart" else recipe
+
+
+def _sung_at(spot, i):
+    return spot.windows[i][0] if spot.windows else spot.begin
+
+
+def _onset(spot, k):
+    """Seconds after the word's begin at which letter `k` is sung (0 without syllable timing)."""
+    return max(0.0, spot.windows[k][0] - spot.begin) if spot.windows else 0.0
+
+
+def _source(spot, i, slots, jitter):
+    """Where and when slot `i` of `slots` is born, as WordFX's own particles are: from a letter, never before it is sung.
+    Returns (x, delay after the word's begin); `jitter` (s) spreads the births while the word still lasts."""
+    u = (i + hash01(spot.seed, 1300, i)) / slots * len(spot.letters)
+    k = min(len(spot.letters) - 1, int(u))
+    x, w = spot.letters[k]
+    onset = _onset(spot, k)
+    room = max(0.0, spot.end - spot.begin - onset) * 0.5
+    return x + w * (u - k), onset + hash01(spot.seed, 1301, i) * min(jitter, room)
 
 
 def _emission(spot, age, delay, period):
@@ -57,6 +139,21 @@ def _emission(spot, age, delay, period):
     cycle = int((age - delay) // period)
     birth = delay + cycle * period
     return (age - birth, cycle) if spot.begin + birth < spot.end else None
+
+
+def cloud_mood(valence):
+    return "storm" if valence <= STORM_BELOW else "sun" if valence >= SUN_ABOVE else "pearl"
+
+
+def strike(spot, age):
+    """Lightning of a sad cloud: (flash level 0..1, strike number). A double flicker at most every 1.2 s, never a strobe; the first
+    waits for the cloud to form and none starts once the word is over."""
+    period, length = 1.2 + 0.8 * hash01(spot.seed, 1750), spot.end - spot.begin
+    first = max(0.2, min(0.75, 0.7 * length))
+    number, u = divmod(age - first, period)
+    if number < 0 or first + number * period >= length:
+        return 0.0, 0
+    return max(math.exp(-((u - 0.06) / 0.04) ** 2), 0.75 * math.exp(-((u - 0.19) / 0.05) ** 2)), int(number)
 
 
 def outline_points(spot, count=14):
@@ -90,14 +187,38 @@ class LetterFx:
         self._stroke = skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style)
         self._sprite = skia.Paint(AntiAlias=True)
         self._path = skia.Path()
+        self._flakes = tuple(skia.Path() for _ in GLITTER)
 
     def draw(self, canvas, spot, t, rgb, strength):
         """`strength` 0..1 (the Semantic slider); `rgb` is the effect color already readable on the background."""
         age = t - spot.begin
         fade = (1.0 - _smooth((t - spot.end) / TAIL_S)) * strength
-        if age < 0.0 or fade <= 0.0:
+        if age < 0.0 or fade <= 0.0 or spot.recipe == "cloud":  # a cloud is its letters themselves: see `morph`
             return
         getattr(self, "_" + spot.recipe)(canvas, spot, t, age, rgb, fade)
+
+    def ignite(self, canvas, spot, i, x, y, t, strength):
+        """Wrap letter `i`, whose origin is at (x, y), in flames from the moment its syllable ends: fire for a fire word, golden
+        fire for a tender one, a short pink aura for the other love words."""
+        if i >= len(spot.ends):
+            return
+        end = spot.ends[i]
+        if spot.recipe == "sun":  # a held «sol» is one syllable: its fire cannot wait for the whole word
+            end = min(end, _sung_at(spot, i) + 0.35)
+        if t < end:
+            return
+        fade = (1.0 - _smooth((t - spot.end) / TAIL_S)) * strength
+        style = LETTER_FLAMES[spot.recipe]
+        loop = letter_fire(spot.font, spot.text[i], style) if fade > 0.0 else None
+        if loop is None:
+            return
+        unit = spot.font.getSize() * LETTER_UNIT
+        if style is AURA:  # it swells in softly and breathes more slowly than fire
+            self.glint.blaze(canvas, loop, x, y, unit, unit, int(t * FIRE_FPS * 0.6) + 7 * i, 0.85 * fade * _smooth((t - end) / 0.35))
+        else:
+            flare = 1.0 - _smooth((t - end) / 0.5)  # it catches with a burst of light
+            self.glint.blaze(canvas, loop, x, y, unit, unit * (1.0 + 0.18 * flare), int(t * FIRE_FPS) + 7 * i,
+                             fade * _smooth((t - end) / 0.14), near=0.35 * flare)
 
     def _glow(self, canvas, x, y, r, rgb, a):
         if a < 0.01 or r <= 0:
@@ -113,7 +234,8 @@ class LetterFx:
         span = max(spot.right - spot.left, 1.0)
         for x, y, h in spot.points:
             delay = ((x - spot.left) / span + 0.12 * h) * run
-            emission = _emission(spot, age, max(0.0, delay), 0.70 + 0.42 * h)
+            letter = max((k for k, (x0, _) in enumerate(spot.letters) if x0 <= x), default=0)
+            emission = _emission(spot, age, max(0.0, delay, _onset(spot, letter)), 0.70 + 0.42 * h)
             if emission is None:
                 continue
             u, cycle = emission
@@ -122,6 +244,22 @@ class LetterFx:
                 level *= 0.45
             if level > 0.04:
                 self.glint.draw(canvas, x, y, spot.size * (0.10 + 0.20 * level), rgb, min(1.0, level), math.radians(14 * (h - 0.5)))
+        size = spot.size
+        for i in range(3):  # shooting stars crossing the letters already sung
+            emission = _emission(spot, age, _onset(spot, 0) + 0.1 + 0.33 * i, 1.0)
+            if emission is None:
+                continue
+            u, cycle = emission
+            q = u / 0.75
+            if q >= 1.0:
+                continue
+            ang = math.radians(22 + 14 * hash01(spot.seed, 540 + i, cycle))
+            dx, dy = math.cos(ang), math.sin(ang)
+            run = (1.0 + 0.7 * hash01(spot.seed, 550 + i, cycle)) * size * q
+            front = max((x0 + w for k, (x0, w) in enumerate(spot.letters) if _onset(spot, k) <= age - u), default=spot.left)
+            x = spot.left - 0.3 * size + max(0.0, front - spot.left) * hash01(spot.seed, 560 + i, cycle) + dx * run
+            y = spot.top - 0.35 * size + 0.5 * size * hash01(spot.seed, 570 + i, cycle) + dy * run
+            self.glint.meteor(canvas, x, y, dx, dy, min(run, 0.8 * size), 0.024 * size, rgb, math.sin(math.pi * q) ** 0.7 * fade)
 
     # ---- bead: water that slides down a letter, leaves a wet trail and ripples at the baseline -----------------------------------
     def _bead(self, canvas, spot, t, age, rgb, fade):
@@ -227,52 +365,110 @@ class LetterFx:
         self._stroke.setStrokeWidth(max(0.8, w1 * 0.22))
         canvas.drawLine(x - w1 * 0.18, y0 + (y1 - y0) * 0.1, x - w1 * 0.18, y1 - bulb * 1.1, self._stroke)
 
-    # ---- mote: warm light rising from the letters ------------------------------------------------------------------------------
-    def _mote(self, canvas, spot, t, age, rgb, fade):
-        size, span = spot.size, max(spot.right - spot.left, 1.0)
-        for i in range(10):
-            life = 0.95 + 0.5 * hash01(spot.seed, 800 + i, 0)
-            delay = 0.035 * i + 0.24 * hash01(spot.seed, 801 + i, 0)
-            emission = _emission(spot, age, delay, life + 0.08)
-            if emission is None:
-                continue
-            elapsed, cycle = emission
-            u = elapsed / life
-            if u >= 1.0:
-                continue
-            bend = (hash01(spot.seed, 802 + i, cycle) - 0.5) * size * 0.48
-            x = spot.left + span * hash01(spot.seed, 803 + i, cycle) + bend * u ** 1.5 + math.sin(u * 5) * size * 0.06
-            y = spot.bottom - u ** 0.8 * (spot.bottom - spot.top + 0.52 * size)
-            a = _smooth(u / 0.16) * (1.0 - _smooth((u - 0.38) / 0.62)) * fade * 0.9
-            r = size * (0.018 + 0.025 * hash01(spot.seed, 804 + i, cycle)) * (1.0 - 0.24 * u)
-            self._glow(canvas, x, y, r * 4, rgb, a * 0.5)
-            self._fill.setColor(_argb((255, 255, 255), a * 0.9))
-            canvas.drawCircle(x, y, r * 0.45, self._fill)
+    # ---- hearts: they bloom off the letters and float up, beating: neon for love, burning for lust, soft gold for tenderness ----------
+    def _neon_heart(self, canvas, spot, t, age, rgb, fade):
+        self._hearts(canvas, spot, age, "neon", rgb, fade)
 
-    # ---- ember: hot sparks that streak upward and cool -----------------------------------------------------------------------
-    def _ember(self, canvas, spot, t, age, rgb, fade):
-        size, span = spot.size, max(spot.right - spot.left, 1.0)
-        for i in range(12):
-            life = 0.55 + 0.45 * hash01(spot.seed, 900 + i, 0)
-            delay = 0.022 * i + 0.19 * hash01(spot.seed, 901 + i, 0)
-            emission = _emission(spot, age, delay, life + 0.08)
+    def _fire_heart(self, canvas, spot, t, age, rgb, fade):
+        self._hearts(canvas, spot, age, "fire", rgb, fade)
+
+    def _soft_heart(self, canvas, spot, t, age, rgb, fade):
+        self._hearts(canvas, spot, age, "soft", rgb, fade)
+        self._glitter(canvas, spot, t, fade)
+
+    def _glitter(self, canvas, spot, t, fade):
+        """Gold glitter shaken off each letter once it is sung: tiny flakes that sink and wink, a few flashing as stars."""
+        em = spot.font.getSize()  # the letters' real size: `spot.size` may be enlarged for the flying matter
+        for path in self._flakes:
+            path.rewind()
+        flashes = []
+        for i, ((x, w), ch) in enumerate(zip(spot.letters, spot.text)):
+            if not ch.strip():
+                continue
+            onset = spot.windows[i][0] if spot.windows else spot.begin
+            for k in range(28):
+                born = onset + 0.55 * hash01(spot.seed, 1500 + k, i)
+                life = 0.8 + 0.7 * hash01(spot.seed, 1530 + k, i)
+                if t < born:
+                    continue
+                cycle = int((t - born) // life)
+                if born + cycle * life >= spot.end:
+                    continue
+                f = (t - born) / life - cycle
+                h = lambda salt: hash01(spot.seed, salt + 7 * k + 131 * cycle, i)  # noqa: E731
+                gx = x + w * (-0.15 + 1.3 * h(1600)) + em * 0.07 * math.sin(5 * f + 6.28 * h(1700))
+                gy = -em * (1.05 - 1.25 * h(1800)) + em * 0.3 * f * f
+                wink = abs(math.sin(8.0 * t + 6.28 * h(1900)))
+                grow = _smooth(f / 0.12) * (1.0 - _smooth((f - 0.6) / 0.4))
+                r = em * (0.008 + 0.022 * h(2000) ** 2) * grow * (0.25 + 0.75 * wink)
+                if r < 0.4:
+                    continue
+                path = self._flakes[k % len(GLITTER)]
+                path.moveTo(gx, gy - r)
+                path.lineTo(gx + r * 0.55, gy)
+                path.lineTo(gx, gy + r)
+                path.lineTo(gx - r * 0.55, gy)
+                path.close()
+                if k % 7 == 0 and wink > 0.85:
+                    flashes.append((gx, gy, r * 7.0, (wink - 0.85) / 0.15 * grow))
+        for path, color in zip(self._flakes, GLITTER):
+            self._fill.setColor(_argb(color, fade))
+            canvas.drawPath(path, self._fill)
+        for gx, gy, r, a in flashes:
+            self.glint.draw(canvas, gx, gy, r, GLITTER[3], min(1.0, a * fade))
+
+    def _hearts(self, canvas, spot, age, style, rgb, fade):
+        size = spot.size
+        count = 11 if style == "neon" else 7  # a burning ring is busy: fewer of them, each one readable
+        for i in range(count):
+            life = 1.1 + 0.6 * hash01(spot.seed, 800 + i, 0)
+            x0, delay = _source(spot, i, count, 0.3)
+            emission = _emission(spot, age, delay, life + 0.05)
             if emission is None:
                 continue
             elapsed, cycle = emission
             u = elapsed / life
             if u >= 1.0:
                 continue
-            drift = (hash01(spot.seed, 902 + i, cycle) - 0.5) * 0.68
-            rise = 1.0 - (1.0 - u) ** 1.7
-            x = spot.left + span * hash01(spot.seed, 903 + i, cycle) + (drift * u + 0.09 * math.sin(4 * u)) * size
-            y = spot.bottom - size * 0.05 - rise * (spot.bottom - spot.top + 0.72 * size)
-            a = _smooth(u / 0.11) * (1.0 - _smooth((u - 0.22) / 0.78)) * fade
-            if a < 0.03:
+            h = lambda salt: hash01(spot.seed, salt + i, cycle)  # noqa: E731
+            x = x0 + (h(810) - 0.5) * 0.2 * size + math.sin(u * 4 + 6 * h(820)) * 0.08 * size
+            y = spot.top + (spot.bottom - spot.top) * (0.1 + 0.9 * h(830)) - 0.65 * size * u
+            a = _smooth(u / 0.15) * (1.0 - _smooth((u - 0.55) / 0.45)) * fade
+            r = size * (0.07 + 0.1 * h(840) ** 2) * (0.5 + 0.5 * _smooth(u / 0.25))
+            r *= 1.0 + 0.12 * max(0.0, math.sin(elapsed * 9)) ** 4
+            if style != "neon":  # an open ring reads smaller than a neon tube
+                r *= 1.35
+            color = NEON[int(h(850) * len(NEON))] if style == "neon" else rgb
+            near = _smooth((u - 0.3) / 0.7) if style != "neon" and i % 3 == 0 else 0.0  # some fly at the viewer
+            self.glint.heart(canvas, x, y, r * (1.0 + 1.2 * near), style, color, a, (h(860) - 0.5) * 0.7,
+                             0.6 + 0.4 * abs(math.cos(u * 3 + 6 * h(870))), age, spot.seed + 41 * i, near)
+
+    # ---- ember: a shower of sparks torn off the word by the heat, streaking up and cooling ----------------------------------------
+    def _ember(self, canvas, spot, t, age, rgb, fade):
+        size = spot.size
+        for i in range(46):
+            life = 0.6 + 0.6 * hash01(spot.seed, 900 + i, 0)
+            x0, delay = _source(spot, i, 46, 0.35)
+            emission = _emission(spot, age, delay, life + 0.05)
+            if emission is None:
                 continue
-            angle = math.atan2(-1.0, drift * 1.2) + math.pi
-            heat = (255, 215 - int(110 * u), 110 - int(90 * u))
-            self.glint.spike(canvas, x, y + size * 0.08, size * (0.06 + 0.15 * (1 - u)), size * 0.021, angle, heat, a)
-            self._glow(canvas, x, y, size * (0.09 + 0.04 * hash01(spot.seed, 904 + i, cycle)), heat, a)
+            elapsed, cycle = emission
+            u = elapsed / life
+            if u >= 1.0:
+                continue
+            h = lambda salt: hash01(spot.seed, salt + i, cycle)  # noqa: E731
+            drift = (h(980) - 0.35) * 1.1  # a draft pushes most of them one way
+            climb = 0.7 + 0.9 * h(1020)
+            x = x0 + (h(1060) - 0.5) * 0.1 * size + size * (drift * u + 0.07 * math.sin(8 * u + 6 * h(1100)))
+            y = spot.bottom - size * (0.05 + 0.5 * h(1140)) - climb * size * (1.0 - (1.0 - u) ** 1.6)
+            a = _smooth(u / 0.08) * (1.0 - _smooth((u - 0.45) / 0.55)) * fade
+            if i % 8 == 0:  # an ember thrown at the lens: it swells and blurs
+                self.glint.bokeh(canvas, x + drift * size * u, y, size * (0.025 + 0.13 * u), heat(0.2 + 0.5 * u), a * 0.65)
+                continue
+            vx = drift + 0.56 * math.cos(8 * u + 6 * h(1100))
+            vy = -climb * 1.6 * (1.0 - u) ** 0.6 - 0.15
+            fine = h(1180)
+            self.glint.spark(canvas, x, y, vx, vy, size * (0.06 + 0.2 * fine * (1 - 0.5 * u)), size * (0.006 + 0.009 * fine), heat(u), a)
 
     # ---- wisp: faint threads of air streaming through the word ---------------------------------------------------------------------
     def _wisp(self, canvas, spot, t, age, rgb, fade):
@@ -299,3 +495,224 @@ class LetterFx:
                 self._stroke.setColor(_argb(rgb, a))
                 self._stroke.setStrokeWidth(max(1.0, size * 0.016 * (1 - 0.5 * j / 9)))
                 canvas.drawLine(pts[j][0], pts[j][1], pts[j + 1][0], pts[j + 1][1], self._stroke)
+
+    # ---- sky, sun, night: each sung letter takes the colors of its sky, over the light that sky gives -------------------------
+    def paint(self, canvas, spot, i, x, y, color, alpha, t, strength, light=False, bg=None):
+        """Draw letter `i` painted, in place of its glyph (`color` and `alpha` are the glyph's). False before it is sung.
+        `light`: the background is light. `bg`: its color, so a stop that would vanish into it leans toward the ink (night: darker
+        first, so it stays night on a blue background)."""
+        age = t - _sung_at(spot, i)
+        if age < 0.0 or not spot.text[i].strip() or strength <= 0.0:
+            return False
+        stops, deep, positions, blend = PAINTS[spot.recipe]
+        take = _smooth((age - 0.12) / blend) * strength
+        # sun and night are born as white light; the sky blooms from the ink
+        first = color if spot.recipe == "sky" or light else lerp_rgb(color, WHITE, _smooth(age / 0.06))
+        stops = deep if light else stops
+        if bg is not None:
+            for k, c in enumerate(stops := list(stops)):
+                if contrast(c, bg) < 1.8:
+                    dim = lerp_rgb(c, (8, 12, 80), 0.7)
+                    stops[k] = dim if spot.recipe == "night" and contrast(dim, bg) >= 1.8 else lerp_rgb(c, color, 0.6)
+        colors = [_argb(tuple(int(v) for v in lerp_rgb(first, c, take)), alpha) for c in stops]
+        em = spot.font.getSize()
+        shader = skia.GradientShader.MakeLinear([(0, y - 0.76 * em), (0, y + 0.02 * em)], colors, list(positions))
+        canvas.drawString(spot.text[i], x, y, spot.font, skia.Paint(AntiAlias=True, Shader=shader))
+        return True
+
+    def aura(self, canvas, spot, i, x, y, t, strength):
+        """Behind letter `i` of a sun or night word: its burst of light as it is sung (the sun's also burns)."""
+        age = t - _sung_at(spot, i)
+        fade = (1.0 - _smooth((t - spot.end) / TAIL_S)) * strength
+        if spot.recipe == "sky" or age < 0.0 or fade <= 0.01 or not spot.text[i].strip():  # the sky's sun is one per word: `_sky`
+            return
+        em = spot.font.getSize()
+        cx, cy = x + spot.letters[i][1] / 2, y - 0.36 * em
+        born = _smooth(age / 0.08)
+        flash = born * math.exp(-max(0.0, age - 0.08) / 0.32)  # one burst per letter, never a strobe
+        if spot.recipe == "sun":
+            warm = _smooth((age - 0.15) / 1.2)
+            tone = lambda rgb: tuple(int(v) for v in lerp_rgb(WHITE, rgb, round(warm * 12) / 12))  # noqa: E731  (steps keep the sprite cache small)
+            self.glint.glow(canvas, cx, cy, em * 0.92, tone((255, 186, 30)), (0.42 + 0.45 * flash) * fade * born)
+            self.glint.glow(canvas, cx, cy, em * 0.46, tone((255, 226, 110)), (0.45 + 0.5 * flash) * fade * born)
+            self.glint.draw(canvas, cx, cy, em * 0.62, tone((255, 232, 150)), 0.7 * flash * fade)
+            self.ignite(canvas, spot, i, x, y, t, 0.9 * strength)  # thinner than a fire word's, so the letter stays clear
+        else:
+            self.glint.glow(canvas, cx, cy, em * 0.72, (96, 134, 240), 0.34 * fade * born)
+            self.glint.glow(canvas, cx, cy, em * 0.62, WHITE, 0.75 * flash * fade)
+            self.glint.draw(canvas, cx, cy, em * 0.58, WHITE, 0.85 * flash * fade)
+
+    def _sky(self, canvas, spot, t, age, rgb, fade):
+        """One sun behind the word, rising as its letters are sung."""
+        since = t - _sung_at(spot, 0)
+        fade *= _smooth(since / 0.5)
+        if fade <= 0.01:
+            return
+        em = spot.font.getSize()
+        rise = _smooth(since / max(0.8, spot.end - spot.begin))
+        cx, cy = (spot.left + spot.right) / 2, -em * (0.08 + 0.62 * rise)
+        breathe = 1.0 + 0.04 * math.sin(2.2 * since)
+        self.glint.glow(canvas, cx, cy, em * 1.55 * breathe, (255, 96, 120), 0.42 * fade)
+        self.glint.glow(canvas, cx, cy, em * 0.95 * breathe, (255, 160, 60), 0.80 * fade)
+        self.glint.glow(canvas, cx, cy, em * 0.50, (255, 222, 140), 0.95 * fade)
+        self.glint.glow(canvas, cx, cy, em * 0.26, (255, 248, 224), fade)
+        self.glint.spike(canvas, cx, cy, em * 1.6, em * 0.014, 0.0, (255, 214, 160), 0.26 * fade)
+
+    def _sun(self, canvas, spot, t, age, rgb, fade):
+        self._glitter(canvas, spot, t, fade)
+
+    def _night(self, canvas, spot, t, age, rgb, fade):
+        """Faint blue-white specks around each sung letter, each blinking in and out slowly."""
+        em = spot.font.getSize()
+        for i, ((x, w), ch) in enumerate(zip(spot.letters, spot.text)):
+            if not ch.strip():
+                continue
+            for k in range(6):
+                born = _sung_at(spot, i) + 0.7 * hash01(spot.seed, 2100 + k, i)
+                life = 0.9 + 0.9 * hash01(spot.seed, 2130 + k, i)
+                if t < born:
+                    continue
+                cycle = int((t - born) // life)
+                if born + cycle * life >= spot.end:
+                    continue
+                f = (t - born) / life - cycle
+                h = lambda salt: hash01(spot.seed, salt + 7 * k + 131 * cycle, i)  # noqa: E731
+                gx = x + w * (-0.25 + 1.5 * h(2200))
+                gy = -em * (1.15 - 1.4 * h(2300)) - 0.06 * em * f
+                a = math.sin(math.pi * f) ** 2 * 0.40 * fade
+                color = TWINKLES[k % len(TWINKLES)]
+                r = em * (0.007 + 0.009 * h(2400))
+                self.glint.glow(canvas, gx, gy, r * 3.2, color, a)
+                if k == 0:
+                    self.glint.draw(canvas, gx, gy, r * 5.0, color, a * 0.8)
+
+    # ---- cloud: each sung syllable's letters deform into cloud; sad ones flash inside, happy ones turn yellow and catch the sun ----
+    def morph(self, canvas, spot, i, x, y, color, alpha, t, strength, tint=True):
+        """Draw letter `i` deformed, in place of its glyph (`color` and `alpha` are the glyph's). False before its syllable is sung.
+        `tint` off keeps the letter's color (a light background would swallow a pale cloud)."""
+        if i >= len(spot.text) or not spot.text[i].strip() or strength <= 0.0:
+            return False
+        timed = len(spot.ends) >= len(spot.letters)
+        group = [k for k in range(min(len(spot.text), len(spot.letters)))
+                 if spot.text[k].strip() and (not timed or spot.ends[k] == spot.ends[i])]
+        onset = spot.windows[group[0]][0] if spot.windows else spot.begin
+        if t <= onset:
+            return False
+        fields = [(spot.letters[k][0] - spot.letters[i][0], cloudform.glyph_field(spot.font, spot.text[k])) for k in group]
+        fields = [(dx, entry[1]) for dx, entry in fields if entry is not None]
+        if not fields:
+            return False
+        em = spot.font.getSize()
+        box = (min(dx + b.left() * em for dx, b in fields), min(b.top() for _, b in fields) * em,
+               max(dx + b.right() * em for dx, b in fields), max(b.bottom() for _, b in fields) * em)
+        crown, foot = PUFFS[cloud_mood(spot.valence)]
+        canvas.save()
+        canvas.translate(x, y)
+        drawn = cloudform.draw_letter(
+            canvas, spot.font, spot.text[i], box=box, ink=color, crown=crown, foot=foot, bolt=BOLT, alpha=alpha, t=t, age=t - onset,
+            sung=min(1.6, max(0.4, (spot.ends[i] if timed else spot.end) - onset)), most=cloudform.MOST * strength,
+            tint=1.0 if tint else 0.0, flash=0.8 * self._flash(spot, i, t)[0], phase=float(group[0]))
+        canvas.restore()
+        return drawn
+
+    def _flash(self, spot, i, t):
+        """(light on letter `i`, strike level, struck letter) of a sad cloud; only what is already fluffed can flash."""
+        if cloud_mood(spot.valence) != "storm" or t - (spot.windows[i][0] if spot.windows else spot.begin) < 0.35:
+            return 0.0, 0.0, -1
+        level, number = strike(spot, t - spot.begin)
+        struck = int(hash01(spot.seed, 1760, number) * len(spot.text))
+        return level * max(0.0, 1.0 - abs(i - struck) / 2.0), level, struck
+
+    def weather(self, canvas, spot, i, x, y, t, strength):
+        """On top of letter `i`: the lightning of a sad cloud, the sun catching a happy one."""
+        if spot.recipe != "cloud" or i >= len(spot.text) or not spot.text[i].strip():
+            return
+        entry = cloudform.glyph_field(spot.font, spot.text[i])
+        if entry is None:
+            return
+        em, bounds = spot.font.getSize(), entry[1]
+        middle, top, foot = x + (bounds.left() + bounds.right()) * em / 2, y + bounds.top() * em, y + bounds.bottom() * em
+        age = t - (spot.windows[i][0] if spot.windows else spot.begin)
+        if cloud_mood(spot.valence) == "sun" and age > 0.0 and (i == 0 or hash01(spot.seed, 1780, i) < 0.35):
+            twinkle = 0.55 + 0.45 * math.sin(2.6 * age + 2.0 * i)
+            self.glint.draw(canvas, middle, top - 0.06 * em, em * (0.1 + 0.12 * twinkle), (255, 236, 170),
+                            strength * twinkle * _smooth(age / 0.8))
+        _, level, struck = self._flash(spot, i, t)
+        level *= strength
+        if i != struck or level <= 0.03:
+            return
+        zig = [(middle + em * (0.09 * (-1) ** k + 0.1 * (hash01(spot.seed, 1770 + k) - 0.5)),
+                top - 0.12 * em + (foot - top + 0.16 * em) * k / 5) for k in range(6)]
+        for width, color, a in ((0.1, BOLT, 0.55), (0.035, (255, 255, 255), 1.0)):
+            self._stroke.setStrokeWidth(max(1.0, width * em))
+            self._stroke.setColor(_argb(color, a * level))
+            for p0, p1 in zip(zig, zig[1:]):
+                canvas.drawLine(*p0, *p1, self._stroke)
+
+    # ---- purge: each letter sheds its dark ink while it purifies. `rgb` is the shed ink, spot.colors[1] the light ------------------
+    def _shed(self, spot, t, per_letter, life):
+        """Seeded particles born across each letter's purify window: (x0, letter width, age 0..1, hash) per live one."""
+        for i, ((x, w), (onset, span)) in enumerate(zip(spot.letters, spot.windows)):
+            if not spot.text[i].strip():
+                continue
+            for k in range(per_letter):
+                h = lambda salt: hash01(spot.seed, salt, i, k)  # noqa: E731
+                u = (t - onset - span * (k + h(1100)) / per_letter) / (life * (0.7 + 0.6 * h(1101)))
+                if 0.0 < u < 1.0:
+                    yield x, w, u, h
+
+    def _flake(self, canvas, x, y, r, turn, rgb, a, h):
+        path = self._path
+        path.rewind()
+        for j in range(4):
+            angle = turn + j * math.pi / 2
+            radius = r * (0.45 + 0.75 * h(1110 + j))
+            (path.lineTo if j else path.moveTo)(x + radius * math.cos(angle), y + radius * math.sin(angle))
+        path.close()
+        self._fill.setColor(_argb(rgb, a))
+        canvas.drawPath(path, self._fill)
+
+    def _ash(self, canvas, spot, t, age, rgb, fade):
+        size, height = spot.size, spot.bottom - spot.top
+        for x0, w, u, h in self._shed(spot, t, 7, 0.9):
+            x = x0 + w * h(1102) + (h(1103) - 0.5) * 0.5 * size * u + 0.05 * size * math.sin(7 * u + 6 * h(1104))
+            y = spot.top + height * 0.7 * h(1105) - 0.55 * size * u ** 0.8
+            a = _smooth(u / 0.1) * (1.0 - _smooth((u - 0.4) / 0.6)) * fade
+            r = size * (0.022 + 0.025 * h(1106)) * (1.0 - 0.4 * u)
+            turn = 6 * h(1107) + 5 * u
+            self._glow(canvas, x, y, r * 3.5, (255, 140, 50), a * (1.0 - _smooth(u / 0.5)))  # hot rim that cools
+            self._flake(canvas, x, y, r, turn, rgb, a, h)
+
+    def _wash(self, canvas, spot, t, age, rgb, fade):
+        size = spot.size
+        for x0, w, u, h in self._shed(spot, t, 3, 0.85):
+            x = x0 + w * (0.15 + 0.7 * h(1102))
+            head = spot.bottom - 0.15 * size + size * (0.35 + 0.35 * h(1103)) * u ** 1.3
+            tail = head - size * (0.12 + 0.2 * h(1104)) * _smooth(u / 0.4)
+            a = _smooth(u / 0.12) * (1.0 - _smooth((u - 0.45) / 0.55)) * fade
+            r = size * (0.012 + 0.012 * h(1105))
+            if head - tail > 1.0:
+                shader = skia.GradientShader.MakeLinear([(x, tail), (x, head)], [_argb(rgb, 0.0), _argb(rgb, 0.8 * a)])
+                canvas.drawRoundRect(skia.Rect.MakeLTRB(x - r, tail, x + r, head), r, r, skia.Paint(AntiAlias=True, Shader=shader))
+            self._fill.setColor(_argb(rgb, 0.8 * a))
+            canvas.drawCircle(x, head, r * 1.4, self._fill)
+
+    def _dust(self, canvas, spot, t, age, rgb, fade):
+        size, height, light = spot.size, spot.bottom - spot.top, spot.colors[1]
+        for x0, w, u, h in self._shed(spot, t, 6, 1.0):
+            x = x0 + w * h(1102) + (h(1103) - 0.5) * 0.3 * size * u
+            y = spot.top + height * h(1104) - 0.5 * size * u
+            a = _smooth(u / 0.12) * (1.0 - _smooth((u - 0.55) / 0.45)) * fade
+            lit = _smooth((u - 0.15) / 0.4)  # the speck ignites on its way up
+            r = size * (0.012 + 0.014 * h(1105))
+            self._glow(canvas, x, y, r * 5, light, a * lit * 0.7)
+            self._fill.setColor(_argb(tuple(round(c + (d - c) * lit) for c, d in zip(rgb, light)), a))
+            canvas.drawCircle(x, y, r, self._fill)
+
+    def _wind(self, canvas, spot, t, age, rgb, fade):
+        size, height = spot.size, spot.bottom - spot.top
+        for x0, w, u, h in self._shed(spot, t, 6, 1.0):
+            x = x0 + w * h(1102) + (0.35 + 0.6 * h(1103)) * size * u ** 1.4
+            y = spot.top + height * h(1104) + 0.07 * size * math.sin(6 * u + 6 * h(1105)) - 0.15 * size * u
+            a = _smooth(u / 0.12) * (1.0 - _smooth((u - 0.4) / 0.6)) * fade
+            self._flake(canvas, x, y, size * (0.018 + 0.02 * h(1106)) * (1.0 - 0.5 * u), 6 * h(1107) + 7 * u, rgb, a, h)

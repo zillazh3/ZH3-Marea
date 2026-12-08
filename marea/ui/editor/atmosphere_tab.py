@@ -18,7 +18,7 @@ from marea.ui.widgets import CoalescedAction, SliderRow, ToggleSwitch, blocked_s
 MOOD_KEYS = {"auto": "atmosphere.mood.auto", "stellar": "atmosphere.mood.stellar", "love": "atmosphere.mood.love",
              "fire": "atmosphere.mood.fire", "rain": "atmosphere.mood.rain", "void": "atmosphere.mood.void",
              "memory": "atmosphere.mood.memory", "freedom": "atmosphere.mood.freedom", "euphoria": "atmosphere.mood.euphoria"}
-FX_KEYS = {"sparkles": "atmosphere.fx.sparkles", "shooting": "atmosphere.fx.shooting", "embers": "atmosphere.fx.embers",
+FX_KEYS = {"sparkles": "atmosphere.fx.sparkles", "shooting": "atmosphere.fx.shooting", "embers": "atmosphere.fx.embers", "hearts": "atmosphere.fx.hearts",
            "rain": "atmosphere.fx.rain", "bokeh": "atmosphere.fx.bokeh", "aurora": "atmosphere.fx.aurora", "orbits": "atmosphere.fx.orbits",
            "wind": "atmosphere.fx.wind", "dust": "atmosphere.fx.dust", "pulse": "atmosphere.fx.pulse"}
 GLITCH_KEYS = {"off": "atmosphere.glitch.off", "auto": "atmosphere.glitch.auto", "custom": "atmosphere.glitch.custom"}

@@ -7,7 +7,7 @@ WHITE = (255, 255, 255)
 ALBUM_FALLBACK = (255, 185, 143)
 
 MOODS = ("stellar", "love", "fire", "rain", "void", "memory", "freedom", "euphoria")
-FX_IDS = ("sparkles", "shooting", "embers", "rain", "bokeh", "aurora", "orbits", "wind", "dust", "pulse")
+FX_IDS = ("sparkles", "shooting", "embers", "hearts", "rain", "bokeh", "aurora", "orbits", "wind", "dust", "pulse")
 GLITCH_MODES = ("off", "auto", "custom")
 MAX_SPANS = 200
 SONG_END_S = 36_000.0

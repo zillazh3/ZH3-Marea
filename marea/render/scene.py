@@ -7,7 +7,7 @@ el estado, aquí solo se dibuja. Todo se mide en px del lienzo; blur y glow vien
 import math
 import weakref
 from typing import TYPE_CHECKING
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 import numpy as np
@@ -22,10 +22,15 @@ from marea.model.pliegue import PliegueOptions
 from marea.model.cinematic import CinematicConfig
 from marea.model.moments import TUNING as MOMENT_TUNING, MomentPlan, MomentState
 from marea.render.background import Background
+from marea.render import cloudform
+from marea.render.atmosphere import heart_loop, letter_fire
 from marea.render.cinematic import CinematicBackground, VideoBackground
+from marea.render.letterfx import LETTER_FLAMES, PAINTED, TINTS, LetterFx, Spot, standard_recipe
 from marea.render.moments import MomentLayer
 from marea.render.profile import profile_for
 from marea.render.text import (BG_PAD_TOP, CREDIT_GAP_TOP, LINE_H, PAD_L, PAD_R, PAD_V, Fonts, ItemLayout, layout_credit, track_row)
+from marea.wordfx.contrast import adapt
+from marea.wordfx.matcher import word_groups
 
 if TYPE_CHECKING:
     from marea.model.loop import LoopSpec
@@ -36,6 +41,9 @@ PROBE_HZ = 10
 FW_SOFT = 1.3  # borde del wipe en letra por línea (em): degradado ancho, como Spicy Lyrics sin sílabas
 ORIGIN_SYL, ORIGIN_CH = 0.81, 0.75  # transform-origin vertical (em desde el borde superior de la línea)
 BLOOM = ((0.28, 0.16), (0.06, 0.22))  # (radius em, alpha) of the two independent halos (outer soft, inner tight); x TUNING.bloom_gain
+SKY_PAD_EM = 1.6  # em of extra bloom-layer room around a line with a sky word, whose sun would be boxed in
+FLY_SCALE = 2.2  # the letter effects are sized for Chroma's huge words: enlarge them for this style's lines
+FLY_PAD_EM = 3.0  # em of layer room for sparks, hearts and shooting stars leaving their line
 KIN_PAD_EM = 3.0  # em of extra layer room around a line with kinetic words (same value as wordfx.kinetic_bridge.KIN_PAD_EM)
 BLOOM_STEPS = 16  # the bloom fades with L.act in this many cached levels (1/16 of its alpha is invisible)
 WHITE = skia.ColorSetARGB(255, 255, 255, 255)
@@ -182,6 +190,9 @@ class Scene:
         self._wfx_lyrics_ref = weakref.ref(lyrics)
         self._wfx_mods: tuple | None = None
         self._kin_lines: set[int] = set()  # id() of the items that carry kinetic words (their layers get extra room)
+        self._letterfx = LetterFx()  # sparks, hearts and shooting stars borrowed from Chroma
+        self._fly_lines, self._spots, self._flying = set(), {}, []  # lines that carry them, their geometry, this line's queue
+        self._sky_lines = set()
         self._kin = None  # marea.wordfx.kinetic_bridge.KineticLines, created the first time a kinetic word is drawn
         self.kin_studio = None  # marea.wordfx.kinetic_bridge.KinStudio: only the Oleaje studio's preview sets it
         credit = lyrics.credit_lines() if self.style.credit and loop is None else []
@@ -356,6 +367,8 @@ class Scene:
         has_word_fx = plan is not None and hasattr(plan, "word_fx")
         kinetic = (getattr(plan, "kinetic", None) or {}) if self.loop is None else {}  # kinetic motion is not part of the loop mode
         self._kin_lines = set()
+        self._fly_lines, self._spots, self._flying = set(), {}, []
+        self._sky_lines = set()
         items = self._by_line.values() if self.loop is None else (item for item in self.engine.items if not item.is_gap)
         for L in items:
             li = by_src.get(id(L.src))
@@ -376,6 +389,19 @@ class Scene:
                     w.kin = None if w.bg else kinetic.get((li, wi))
                     if w.kin is not None:
                         self._kin_lines.add(id(L))
+                    recipe = standard_recipe(w.fx.match.categories, w.text) if w.fx is not None and self.loop is None else None
+                    if recipe:
+                        self._fly_lines.add(id(L))
+                    if recipe == "sky":
+                        self._sky_lines.add(id(L))
+                    if recipe == "cloud":  # the engine splits a held syllable into letters; a cloud deforms by sung syllable
+                        w.syllable_ends = tuple(s.end / 1000 for s in word_groups(lyrics.lines[li].syllables)[wi] for _ in s.text)
+                        cloudform.warm(self.fonts.font(100.0), w.text)
+                    if recipe in ("fire_heart", "soft_heart"):
+                        heart_loop(recipe.split("_")[0], wait=False)  # queued now, so it is ready before the word is sung
+                    if recipe in LETTER_FLAMES:
+                        for ch in set(w.text):
+                            letter_fire(self.fonts.font(100.0), ch, LETTER_FLAMES[recipe], wait=False)
 
     def _get_wfx_mods(self):
         if self._wfx_mods is None:
@@ -761,6 +787,8 @@ class Scene:
         m = 0.6 * self.size + 3 * sigma
         if id(L) in self._kin_lines:
             m += KIN_PAD_EM * self.size
+        if id(L) in self._fly_lines:
+            m += FLY_PAD_EM * self.size
         if L.y.p + L.h < -m or L.y.p > self.stage.height() + m:
             return
         canvas.save()
@@ -846,6 +874,8 @@ class Scene:
         m = BLOOM[0][0] * size * 2
         if id(L) in self._kin_lines:
             m += KIN_PAD_EM * size
+        if id(L) in self._sky_lines:
+            m += SKY_PAD_EM * size
         top = PAD_V * size
         lp = self._p_layer
         if bloom:
@@ -856,6 +886,12 @@ class Scene:
         self._block(canvas, L, lay, lay.main, lay.main_w, size, top, ba, da)
         if bloom:
             canvas.restore()
+        for spot, x, base, rgb, strength in self._flying:  # after the bloom layer, whose bounds would box them in
+            canvas.save()
+            canvas.translate(x, base)
+            self._letterfx.draw(canvas, spot, self.engine.t, rgb, strength)
+            canvas.restore()
+        self._flying.clear()
         if lay.bg and L.bg_op > 0.003:
             box_top = top + lay.main_h
             ox = lay.width - lay.pad_r if L.duet else lay.pad_l
@@ -981,6 +1017,44 @@ class Scene:
         onsets = [cl.onset_s for cl in carrier.letters]
         rms_now = self.wordfx.rms_at(t_now)
         base = line_top + self.fonts.baseline(size)
+        recipe = spot = None
+        short = p_fx.duration_mode == "accent" or fx_use.match.end_ms - fx_use.match.begin_ms < 250  # WordFX's own rule: no particles
+        if id(L) in self._fly_lines and word.fx is not None and not self.engine.p.reduce and not short:
+            recipe = standard_recipe(word.fx.match.categories, word.text)
+        if recipe is not None:
+            spot = self._spot(word, letters, size, fx_use, recipe, onsets)
+        if recipe == "soft_heart":  # tenderness turns the letters and their glow to gold
+            p_adapted = replace(p_adapted, color_from=(255, 238, 188), color_to=(255, 226, 140), osc_color=(255, 238, 188),
+                                glow_color=(255, 202, 70))
+        under = over = body = None
+        if recipe in PAINTED:  # the letters take the colors of their sky, over the light it gives
+            strength = min(1.0, self.wordfx.intensity * 1.5)
+            p_adapted = replace(p_adapted, glow_color=TINTS[recipe], blur_em=0.0, trail=0.0)
+            if recipe == "sky":
+                # shortcut: the sun is drawn with its word, so it tints the words already drawn on the line; needs its own pass if that shows
+                canvas.save()
+                canvas.translate(x, base)
+                self._letterfx.draw(canvas, spot, t_now, TINTS[recipe], strength)
+                canvas.restore()
+
+            def under(i, lx, ly):  # dimmed: at this style's size the full light and fire swallow the letters
+                self._letterfx.aura(canvas, spot, i, lx, ly, t_now, 0.55 * strength)
+
+            def body(i, lx, ly, color, alpha):
+                return self._letterfx.paint(canvas, spot, i, lx, ly, color, alpha, t_now, strength, light=dark_factor == 0.0, bg=backdrop)
+        elif recipe in LETTER_FLAMES:  # each letter's fire (or love aura) goes under it, from the moment its syllable ends
+            strength = min(1.0, self.wordfx.intensity * 1.5)
+
+            def under(i, lx, ly):
+                self._letterfx.ignite(canvas, spot, i, lx, ly, t_now, strength)
+        elif recipe == "cloud":  # the letters themselves deform into cloud
+            strength = min(1.0, self.wordfx.intensity * 1.5)
+
+            def body(i, lx, ly, color, alpha):
+                return self._letterfx.morph(canvas, spot, i, lx, ly, color, alpha, t_now, strength, tint=dark_factor > 0.0)
+
+            def over(i, lx, ly):
+                self._letterfx.weather(canvas, spot, i, lx, ly, t_now, strength)
         simple_wipe = (
             (front_u <= 0.0 or front_u >= 1.0)
             and p_fx.grain <= 0.0
@@ -995,13 +1069,15 @@ class Scene:
             render.draw_word_fx(canvas, self.fonts, fx_use, letters, x, base, size, t_now, rms_now,
                                 self.engine.p.reduce, strain=strain_val, onsets=onsets,
                                 backdrop=backdrop, carrier=carrier, origin_y=oy, wipe_alpha=wipe_a,
-                                include_particles=False, adapted_params=p_adapted, dark_factor=dark_factor, track_px=gap, kin=kin)
+                                include_particles=False, adapted_params=p_adapted, dark_factor=dark_factor, track_px=gap, kin=kin,
+                                under=under, over=over, body=body)
         else:
             canvas.saveLayer(bounds, None)
             render.draw_word_fx(canvas, self.fonts, fx_use, letters, x, base, size, t_now, rms_now,
                                 self.engine.p.reduce, strain=strain_val, onsets=onsets,
                                 backdrop=backdrop, carrier=carrier, origin_y=oy,
-                                include_particles=False, adapted_params=p_adapted, dark_factor=dark_factor, track_px=gap, kin=kin)
+                                include_particles=False, adapted_params=p_adapted, dark_factor=dark_factor, track_px=gap, kin=kin,
+                                under=under, over=over, body=body)
             fw = FW * max(0.35, min(1.8, p_fx.fill_edge_softness))
             self._p_dstin.setShader(self._wipe(x, ww, front_u, ba, da, size, fw=fw))
             canvas.drawRect(bounds, self._p_dstin)
@@ -1010,10 +1086,35 @@ class Scene:
         if p_fx.streak > 0.0 and not self.engine.p.reduce:  # overlay light, outside the wipe mask; thickness follows the output size
             render.draw_word_streak(canvas, fx_use, x, base, ww, size, t_now, front_u, res_scale=self.ref / 1080.0,
                                     wipe_alpha=p_wipe_a, adapted_params=p_adapted, dark_factor=dark_factor)
-        if p_fx.particles > 0 or p_fx.sparkle > 0:
+        if recipe == "sky":  # already drawn behind its word
+            return
+        if recipe is not None:  # replaces WordFX's own particles
+            rgb = TINTS[recipe] if backdrop is None else adapt(TINTS[recipe], backdrop)
+            strength = min(1.0, self.wordfx.intensity * 1.5) * min(1.0, p_wipe_a)
+            self._flying.append((spot, x, base, rgb, strength))
+        elif p_fx.particles > 0 or p_fx.sparkle > 0:
             render.draw_word_particles(canvas, fx_use, letters, x, base, size, t_now, self.engine.p.reduce,
                                        onsets=onsets, backdrop=backdrop, carrier=carrier, wipe_alpha=p_wipe_a,
                                        adapted_params=p_adapted, dark_factor=dark_factor, track_px=gap)
+
+    def _spot(self, word, letters, size, fx_item, recipe, onsets):
+        """Where the word's flying effect lives, in the word's own px; kept because the glint's outline points are costly."""
+        begin, end = fx_item.match.begin_ms / 1000.0, fx_item.match.end_ms / 1000.0
+        key = word.text, size, begin
+        spot = self._spots.get(key)
+        if spot is None:
+            font = self.fonts.font(size)
+            ink = skia.Rect.MakeEmpty()
+            font.measureText(word.text, bounds=ink)
+            top, bottom = ink.top(), ink.bottom()
+            if recipe.endswith("_heart"):  # hearts rise from the top of small text instead of covering it
+                top, bottom = ink.top() - 0.35 * size, ink.top() + 0.2 * size
+            spot = self._spots[key] = Spot(word.text, size * FLY_SCALE, font, ink.left(), ink.right(), top, bottom,
+                                           tuple((lt.x, lt.w) for lt in letters), begin, end, fx_item.params.seed, recipe,
+                                           windows=tuple((onset, 0.0) for onset in onsets) if len(onsets) == len(letters) else (),
+                                           ends=getattr(word, "syllable_ends", None) or tuple(part.e for part in word.parts for _ in part.text),
+                                           valence=self.wordfx.feeling(fx_item.match.line, begin))
+        return spot
 
     def _wipe(self, x, w, p, ba, da, size, a=1.0, fw=FW, rgb=(255, 255, 255)):
         """Máscara del prototipo: gradiente horizontal de alpha ba→da con borde de `fw` em que avanza con p."""

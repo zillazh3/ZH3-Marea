@@ -43,6 +43,13 @@ class FxPlan:
             return self.bg_words.get((line, word)) or self.ambient.get((line, word))
         return self.words.get((line, word)) or self.ambient.get((line, word))
 
+    def feeling(self, line: int, t_s: float) -> float:
+        """-1 sad .. 1 happy around a word: the song's running mood, averaged with the other feeling words of its verse (which may
+        come after it). A cloud's own valence barely moves, so it cannot say this."""
+        mood = self.momentum.vector_at(t_s)[0] if self.momentum is not None else 0.0
+        verse = [w.params.vector[0] for (li, _), w in self.words.items() if li == line and "cloud" not in w.match.categories]
+        return (mood + sum(verse) / len(verse)) / 2 if verse else mood
+
     def interlude_color(self, t_s: float) -> RGB:
         """Return <= 20% momentum-tinted color for instrumental interlude dots."""
         if self.momentum is None or self.intensity <= 0.0:

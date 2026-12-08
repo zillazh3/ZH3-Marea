@@ -13,9 +13,11 @@ from __future__ import annotations
 import logging
 import threading
 from collections import OrderedDict
+from functools import cache, partial
 from pathlib import Path
 from typing import Callable
 
+from marea import diskcache
 from marea.model.moments import MomentPlan, build_moments
 
 log = logging.getLogger("marea.album")
@@ -56,15 +58,20 @@ def track_audio(info, stats: bool = False) -> tuple:
             _ANALYSES.move_to_end(key)
             return _ANALYSES[key]
     try:
-        from marea.audio import local
-        from marea.audio.analysis import analyze_audio
-        samples = local.decode(info.path)
-        analysis = analyze_audio(samples, local.RATE)
+        from marea.audio import analysis as audio_analysis, local
+        decoded = cache(partial(local.decode, info.path))  # only if something is not on disk yet; ~90 MB, dropped on return
+        analysis = diskcache.remembered(
+            "audio", f"ta{audio_analysis.DISK_REV}-{diskcache.digest(key)}.npz",
+            lambda: audio_analysis.analyze_audio(decoded(), local.RATE), audio_analysis.read_analysis, diskcache.write_fields,
+            audio_analysis.DISK_MAX_BYTES)
         measured = None
         if stats:
             from marea.wordfx import audiofeat
-            measured = audiofeat.analyze(samples, local.RATE, stem=audiofeat.find_cached_stem(info.path), analysis=analysis)
-        del samples  # ~90 MB for a 4-minute song: only the results are kept
+            stem = audiofeat.find_cached_stem(info.path)
+            measured = diskcache.remembered(
+                "audio", f"ts{audio_analysis.DISK_REV}.{audiofeat.DISK_REV}-{diskcache.digest(key, stem)}.npz",
+                lambda: audiofeat.analyze(decoded(), local.RATE, stem=stem, analysis=analysis), audiofeat.read_stats,
+                diskcache.write_fields, audio_analysis.DISK_MAX_BYTES)
     except Exception as e:  # noqa: BLE001 - a track that cannot be analysed must never fail the album: its plan falls back to lyrics only
         log.warning("moments: no audio analysis for %s (%s); using lyrics and emotion only", info.path, e)
         return None, None

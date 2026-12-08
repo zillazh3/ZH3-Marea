@@ -10,7 +10,7 @@ from marea.model.chroma import AtmosphereOptions, ChromaOptions
 from marea.model.lyrics import Line, Lyrics, Syllable
 from marea.project import load_project_file, save_project
 from marea.render import glitch
-from marea.render.atmosphere import PRESETS, Atmosphere, detect_mood
+from marea.render.atmosphere import PRESETS, Atmosphere, detect_mood, heart_style
 from marea.render.chroma import ChromaRenderer
 from marea.render.intensity import Intensity
 from marea.wordfx.anim import hash01
@@ -384,3 +384,10 @@ def test_reset_remembers_factory_atmosphere_even_if_the_open_project_already_use
     editor._atmosphere.btn_reset.click()
     editor.set_project(editor.project)
     assert editor.atmosphere == AtmosphereOptions()
+
+
+@pytest.mark.parametrize("words,style", [(("amor",), "neon"), (("deseo", "lujuria"), "fire"), (("ternura", "caricia"), "soft")])
+def test_the_hearts_follow_the_kind_of_love(words, style):
+    ly = lyrics_of(*words)
+    assert heart_style(build_plan(ly, track_id="hearts")) == style
+    frame(renderer(ly, build_plan(ly, track_id="hearts"), enabled=True, mood="love"), 2.0)

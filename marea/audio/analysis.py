@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from marea import diskcache
 from marea.audio import align
 
 
@@ -35,6 +36,8 @@ _ANALYSIS_LOCK = threading.Lock()
 _ANALYSIS_RUNNING: dict[tuple[int, tuple, int], Future] = {}  # one computation per key in flight
 _ANALYSIS_CACHE_MAX = 4
 _analysis_computations = 0  # observable in tests to verify cache hits
+DISK_REV = 1  # bump when a change to the analysis alters its numbers, so the files of the old one are left unused
+DISK_MAX_BYTES = 50 * 2 ** 20  # shared by everything in cache/audio
 
 
 def _evict_key(key: tuple[int, tuple, int]) -> None:
@@ -151,7 +154,7 @@ def analyze_audio(samples: np.ndarray, sample_rate: int = 48000) -> AudioAnalysi
         return running.result()
 
     try:
-        res = _compute_analysis(samples, sample_rate)
+        res = _stored_analysis(samples, sample_rate)
         with _ANALYSIS_LOCK:
             _analysis_computations += 1
             _cache_store_locked(key, samples, res)
@@ -163,6 +166,21 @@ def analyze_audio(samples: np.ndarray, sample_rate: int = 48000) -> AudioAnalysi
         raise
     mine.set_result(res)
     return res
+
+
+def read_analysis(file) -> AudioAnalysis:
+    d = diskcache.read_fields(file)
+    for name in ("pauses_ms", "accents_ms"):
+        d[name] = [tuple(pair) for pair in d[name].tolist()]
+    d["beats_ms"] = d["beats_ms"].tolist()
+    return AudioAnalysis(**d)
+
+
+def _stored_analysis(samples: np.ndarray, sample_rate: int) -> AudioAnalysis:
+    """`_compute_analysis`, kept on disk by the content of the audio, so the same song is analysed once ever."""
+    return diskcache.remembered("audio", f"a{DISK_REV}-{diskcache.digest(samples, int(sample_rate))}.npz",
+                                lambda: _compute_analysis(samples, sample_rate), read_analysis, diskcache.write_fields,
+                                DISK_MAX_BYTES)
 
 
 def _compute_analysis(samples: np.ndarray, sample_rate: int) -> AudioAnalysis:
