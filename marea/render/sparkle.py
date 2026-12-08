@@ -1,5 +1,8 @@
 """The small light that rides the leading edge of the karaoke fill. A pure function of the song time, so preview, seeks, loops
 and export all draw the same thing."""
+import colorsys
+import math
+
 import skia
 
 from marea.engine.curves import clamp01, smoothstep
@@ -7,10 +10,11 @@ from marea.wordfx.anim import noise1
 
 FADE_IN_S, FADE_OUT_S = 0.10, 0.18
 CORE_EM = 0.055  # radius of the white core (about 4 px on 1080p lyrics)
-HALO = 4.5  # halo radius, in cores
 DIE_BLOOM = 0.5  # how much it swells while it fades out
 FLICKER, FLICKER_HZ = 0.12, 4.0
-TAIL = ((0.02, 0.45, 0.85), (0.04, 0.28, 0.70), (0.06, 0.15, 0.55))  # afterimages: (seconds behind, alpha, radius)
+TRAIL_S = 0.5  # seconds of fill the double trail covers, so its length follows the fill speed
+STRAND_APART_EM, STRAND_WAVE_EM, WAVE_LEN_EM, WAVE_HZ = 0.14, 0.06, 1.1, 0.8  # how the two strands drift from a straight line
+STRAND_STEPS = 16
 
 
 def life(t: float, begin: float, end: float) -> tuple[float, float]:
@@ -37,11 +41,46 @@ def edge_x(x: float, width: float, front: float, band: float) -> float:
     return x + front * (width + band) - band / 2
 
 
-def _dot(canvas, x: float, y: float, radius: float, rgb, alpha: float, stops) -> None:
+def soft_color(tint) -> tuple[int, int, int]:
+    """The glow tint with its hue brought out, so the light still reads over white letters. A gray tint stays gray."""
+    h, s, _ = colorsys.rgb_to_hsv(*(c / 255 for c in tint))
+    return tuple(round(c * 255) for c in colorsys.hsv_to_rgb(h, min(0.7, s * 3.0), 1.0))
+
+
+def strand_y(y: float, x: float, along: float, side: int, size: float, t: float) -> float:
+    """Height of one of the two strands at `x`, `along` 0 (the head, where both meet) .. 1 (the tip). The wave is fixed to the
+    text, so the strands read as the path the light left, and sways slowly."""
+    wave = math.sin(2 * math.pi * (x / (WAVE_LEN_EM * size) + WAVE_HZ * t) + side * 1.9)
+    return y + smoothstep(along * 2.5) * size * (side * STRAND_APART_EM + STRAND_WAVE_EM * wave)
+
+
+def _strand(canvas, back: float, head: float, y: float, side: int, size: float, t: float, half: float, blur: float, rgb,
+            alpha: float) -> None:
+    """A soft tapered ribbon from `head` (full) to `back` (nothing)."""
+    if alpha <= 0.004:
+        return
+    points = []
+    for i in range(STRAND_STEPS + 1):
+        along = i / STRAND_STEPS
+        x = head + (back - head) * along
+        points.append((x, strand_y(y, x, along, side, size, t), half * (1.0 - along) ** 0.7))
+    path = skia.Path()
+    path.moveTo(points[0][0], points[0][1] - points[0][2])
+    for x, py, w in points[1:]:
+        path.lineTo(x, py - w)
+    for x, py, w in reversed(points):
+        path.lineTo(x, py + w)
+    path.close()
+    colors = [skia.ColorSetARGB(round(255 * min(1.0, alpha * a)), *rgb) for a in (0.0, 0.5, 1.0)]
+    canvas.drawPath(path, skia.Paint(AntiAlias=True, MaskFilter=skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, blur),
+                                     Shader=skia.GradientShader.MakeLinear([(back, y), (head, y)], colors, [0.0, 0.45, 1.0])))
+
+
+def _dot(canvas, x: float, y: float, radius: float, rgb, alpha: float, stops, blend=skia.BlendMode.kPlus) -> None:
     if alpha <= 0.004 or radius <= 0.0:
         return
     colors = [skia.ColorSetARGB(round(255 * min(1.0, alpha * a)), *rgb) for _, a in stops]
-    paint = skia.Paint(AntiAlias=True, BlendMode=skia.BlendMode.kPlus,
+    paint = skia.Paint(AntiAlias=True, BlendMode=blend,
                        Shader=skia.GradientShader.MakeRadial((x, y), radius, colors, [p for p, _ in stops]))
     canvas.drawCircle(x, y, radius, paint)
 
@@ -59,10 +98,12 @@ def draw(canvas, parts, widths, x: float, y: float, size: float, band: float, be
     total = sum(widths)
     head = edge_x(x, total, front_at(parts, widths, t), band)
     radius = CORE_EM * size * scale * swell
-    if tail and not calm:  # the faster the fill, the further behind the afterimages are; standing still they vanish into the head
-        for back, ta, tr in TAIL:
-            px = edge_x(x, total, front_at(parts, widths, t - back), band)
-            apart = smoothstep((head - px) / (2.0 * radius))
-            _dot(canvas, px, y, radius * tr * 2.0, tint, a * ta * apart, ((0.0, 1.0), (1.0, 0.0)))
-    _dot(canvas, head, y, radius * HALO, tint, a * 0.8, ((0.0, 1.0), (0.25, 0.55), (0.55, 0.18), (1.0, 0.0)))
-    _dot(canvas, head, y, radius * 2.0, (255, 255, 255), a, ((0.0, 1.0), (0.3, 0.75), (0.6, 0.2), (1.0, 0.0)))
+    colour = soft_color(tint)
+    if tail and not calm:  # standing still the strands fold into the head
+        back = edge_x(x, total, front_at(parts, widths, max(begin, t - TRAIL_S)), band)
+        if head - back > 1.0:
+            for side in (-1, 1):
+                _strand(canvas, back, head, y, side, size, t, radius * 1.1, radius * 0.7, colour, a * 1.1)
+                _strand(canvas, back, head, y, side, size, t, radius * 0.45, radius * 0.4, (255, 255, 255), a * 0.75)
+    _dot(canvas, head, y, radius * 6.0, colour, a * 0.4, ((0.0, 1.0), (0.3, 0.5), (1.0, 0.0)), skia.BlendMode.kSrcOver)
+    _dot(canvas, head, y, radius * 3.0, (255, 255, 255), a * 0.6, ((0.0, 1.0), (0.3, 0.55), (1.0, 0.0)))

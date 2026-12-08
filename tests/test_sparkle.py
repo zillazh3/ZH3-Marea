@@ -57,6 +57,17 @@ def test_it_draws_only_while_a_word_is_being_sung():
     assert np.array_equal(frame(12300, sparkle_amt=0.0), frame(12300, sparkle=False))
 
 
+def test_the_double_trail_can_be_switched_off():
+    assert np.abs(frame(12300) - frame(12300, sparkle_tail=False)).max() > 8
+
+
+def test_the_two_strands_meet_at_the_light_and_wander_apart_behind_it():
+    ys = {side: [sparkle.strand_y(100.0, 500.0 - 10.0 * i, i / 16, side, 70.0, 2.0) for i in range(17)] for side in (-1, 1)}
+    assert ys[-1][0] == ys[1][0] == 100.0
+    assert all(a < b for a, b in zip(ys[-1][6:], ys[1][6:])) and len({round(v, 1) for v in ys[1][6:]}) > 4  # not straight lines
+    assert sparkle.soft_color((210, 210, 210)) == (255, 255, 255)  # a gray cover never turns the light into a colour
+
+
 def test_semantic_words_keep_their_own_effect(monkeypatch):
     drawn = []
     monkeypatch.setattr(Scene, "_sparkle", lambda self, canvas, word, *a: drawn.append(word))

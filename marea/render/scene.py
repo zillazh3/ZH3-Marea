@@ -85,7 +85,7 @@ class Style:
     sparkle: bool = True  # a small light on the leading edge of the fill (regular words)
     sparkle_amt: float = 0.7  # its brightness 0..1
     sparkle_size: float = 1.0  # × its radius
-    sparkle_tail: bool = True  # short trail that stretches with the fill speed
+    sparkle_tail: bool = True  # double wavy trail that stretches with the fill speed
     # --- look (lo que una Corriente puede cambiar); los valores por omisión son el look de siempre ---
     text_rgb: tuple = (255, 255, 255)  # color de la letra
     glow_rgb: tuple | None = None  # None = el color dominante de la portada, acercado al blanco
