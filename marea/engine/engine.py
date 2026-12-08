@@ -25,7 +25,8 @@ SUSTAIN_FROM, SUSTAIN_FULL = 0.45, 1.4
 SUSTAIN_SCALE, SUSTAIN_LIFT, SUSTAIN_GLOW = TUNING.sustain_scale, TUNING.sustain_lift, TUNING.sustain_glow
 GLOW = glow_curve(TUNING.glow_peak_at, TUNING.glow_end_level)  # progress of the syllable 0..1 -> glow 0..1
 BOUNCE_SCALE, BOUNCE_LIFT = SCALE(0.7) - 1.0, YOFF(0.9)  # peak of the word bounce: extra scale and em (negative = up)
-BOUNCE_PEAK_AT = 0.7  # point of the word (0..1) where the bounce is highest
+BOUNCE_PEAK_AT = 0.5  # point of the bounce (0..1) where it is highest
+BOUNCE_RELEASE_S = 0.3  # it keeps settling this long after the word ends, instead of landing with it
 MIN_PLAN_MS = 1910  # duración mínima con la que plan_interlude arma la animación completa (entrada + relleno + salida de 1 s)
 APPROX_OVERLAP = 0.35  # letra por línea: cada palabra empieza a llenarse este tanto de su duración antes de que acabe la anterior
 
@@ -487,8 +488,8 @@ class Engine:
         P = self.p
         # one movement for the whole word (syllables never move apart), shaped by the word's own time: rises, settles, never overshoots
         v = 0.0
-        if fl and w.amp and w.b < t < w.e:
-            p = (t - w.b) / (w.e - w.b)
+        if fl and w.amp and w.b < t < w.e + BOUNCE_RELEASE_S:
+            p = (t - w.b) / (w.e + BOUNCE_RELEASE_S - w.b)
             v = w.amp * smoothstep(p / BOUNCE_PEAK_AT if p < BOUNCE_PEAK_AT else (1.0 - p) / (1.0 - BOUNCE_PEAK_AT))
         scale = 1.0 + BOUNCE_SCALE * w.swell * (1.0 + SUSTAIN_SCALE * w.sus) * v
         lift = BOUNCE_LIFT * TUNING.lift_gain * (1.0 + SUSTAIN_LIFT * w.sus) * v
@@ -500,7 +501,7 @@ class Engine:
                 gg = GLOW(raw) * (1.0 if approx else 1 + SUSTAIN_GLOW * u.sus)
             g = self._springs(u, 1.0, 0.0, gg, dt, snap)[2]
             u.scale, u.y, u.x = scale, lift * bgk, 0.0
-            u.wdy, u.wds = (motion.syllable(pf, P.motion_amt * w.amp, t, u.b, u.e, len(u.text), u.sus, dip, u.y, scale - 1.0)
+            u.wdy, u.wds = (motion.syllable(pf, P.motion_amt * (TUNING.wave_floor + (1.0 - TUNING.wave_floor) * w.amp), t, u.b, u.e, len(u.text), u.sus, dip, u.y, scale - 1.0)
                             if pf else None) or (None, None)
             u.glow_r, u.glow_a = ((TUNING.glow_radius + TUNING.glow_radius_gain * g, min(TUNING.glow_alpha * g, 1.0))
                                   if g > 0.01 else (0.0, 0.0))

@@ -16,7 +16,7 @@ SUNG, UNSUNG = (slice(340, 400), slice(45, 195)), (slice(340, 400), slice(215, 4
 
 
 def frame(t_ms=T_MID_LINE, bloom=True, wordfx=None, act=None):
-    sc = Scene(exact_lyrics(), demo_cover(), (540, 960), style=Style(bloom=bloom), wordfx=wordfx)
+    sc = Scene(exact_lyrics(), demo_cover(), (540, 960), style=Style(bloom=bloom, sparkle=False), wordfx=wordfx)  # text bloom only
     sc.engine.warmup(t_ms)
     if act is not None:
         for L in sc.engine.items:

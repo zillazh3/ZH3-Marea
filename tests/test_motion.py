@@ -24,27 +24,24 @@ def crest(samples, j):
 
 
 @pytest.mark.parametrize("b,e,n", [(1.0, 2.0, 4), (1.0, 1.3, 4), (1.0, 1.09, 6)], ids=["lenta", "normal", "extrema"])
-def test_each_crest_lands_when_the_wipe_crosses_its_letter(b, e, n):
+def test_each_letter_rises_when_the_wipe_reaches_it(b, e, n):
     s = trace(PROFILES["onda"], b, e, n)
-    mid = (b + e) / 2
-    stretch = min(motion.STRETCH_MAX, max(1.0, motion.STEP_MIN / ((e - b) / n)))
     for j in range(n):
-        tc = b + (e - b) * (j + 0.5) / n
-        target = mid + (tc - mid) * stretch
-        if target < b + motion.ONSET_S:  # the smooth onset holds the first crests back a little
-            assert b <= crest(s, j) <= b + motion.ONSET_S + 1 / 60
-        else:
-            assert crest(s, j) == pytest.approx(target, abs=1 / 60)
+        assert crest(s, j) == pytest.approx(b + (e - b) * j / n + motion.RISE_S, abs=1 / 60)
     assert [crest(s, j) for j in range(n)] == sorted(crest(s, j) for j in range(n))  # la onda recorre la palabra de izquierda a derecha
 
 
-def test_fast_words_keep_a_wave_and_never_shift_the_syllable_more_than_a_stretch():
-    b, e, n = 1.0, 1.09, 6  # 15 ms por letra: menos de un frame
-    s = trace(PROFILES["onda"], b, e, n)
-    first, last = crest(s, 0), crest(s, n - 1)
-    assert last > first  # sigue habiendo recorrido
-    assert b - 0.05 <= first and last <= e + 0.05  # el estiramiento es acotado: no se arrastra la onda lejos de la sílaba
-    peak = max(-d for _, dy, _ in s for d in dy)
+def test_each_letter_takes_off_and_lands_softly():
+    s = trace(PROFILES["onda"], 1.0, 2.0, 4)
+    ys = [dy[0] for _, dy, _ in s]
+    speed = [b - a for a, b in zip(ys, ys[1:])]
+    moving_ = [i for i, v in enumerate(speed) if v]
+    assert max(abs(speed[moving_[0]]), abs(speed[moving_[-1]])) < 0.02 * max(map(abs, speed))  # no kick, no hard stop
+    assert (moving_[-1] - moving_[0]) * DT > 0.6  # an unhurried movement, even on a quick letter
+
+
+def test_fast_words_keep_a_smaller_wave():
+    peak = max(-d for _, dy, _ in trace(PROFILES["onda"], 1.0, 1.09, 6) for d in dy)  # 15 ms por letra: menos de un frame
     slow = max(-d for _, dy, _ in trace(PROFILES["onda"], 1.0, 2.0, 4) for d in dy)
     assert 0.3 * slow < peak < slow  # menos amplitud que en lento, pero sin desaparecer
 

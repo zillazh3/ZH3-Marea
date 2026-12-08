@@ -64,8 +64,8 @@ HELD = one_line(syl("diooooos", 1000, 4000))  # 8 letras (nunca énfasis por let
 
 
 def test_a_held_word_rises_and_grows_more_than_a_normal_one():
-    short = word_of(engine_at(one_line(syl("diooooos", 1000, 2300)), 1000 + 0.7 * 1300)).parts[0]
-    held = word_of(engine_at(HELD, 1000 + 0.7 * 3000)).parts[0]
+    short = word_of(engine_at(one_line(syl("diooooos", 1000, 2300)), 1000 + 0.5 * 1600)).parts[0]  # each at its peak
+    held = word_of(engine_at(HELD, 1000 + 0.5 * 3300)).parts[0]
     assert held.y < short.y < 0 and held.scale > short.scale > 1.0
 
 

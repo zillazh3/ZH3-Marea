@@ -46,10 +46,13 @@ def test_short_syllables_borrow_time_inside_the_word():
     (("ho", 1000, 1150), ("la", 1150, 1300)),  # 300 ms
     (("extra", 1000, 1200), ("ordina", 1200, 1450), ("rio", 1450, 1600)),  # a long word sung quickly: 600 ms for 14 letters
 ], ids=["short", "long-but-fast"])
-def test_fast_and_normal_words_do_not_move_at_all(syllables):
+def test_fast_and_normal_words_do_not_bounce_and_only_ripple_gently(syllables):
     word, frames = play(one_word(*syllables))
     assert word.amp == 0.0
-    assert all(scale == 1.0 and y == 0.0 and not wdy and not wds for _, _, parts in frames for scale, y, wdy, wds in parts)
+    assert all(scale == 1.0 and y == 0.0 for _, _, parts in frames for scale, y, _, _ in parts)  # the word itself stays put
+    lift = lambda fr: max((-d for _, _, parts in fr for _, _, wdy, _ in parts for d in wdy), default=0.0)
+    slow = play(one_word(("ho", 1000, 1350), ("la", 1350, 1700)))[1]
+    assert 0.0 < lift(frames) < 0.6 * lift(slow)
 
 
 def test_a_slow_word_moves_once_as_a_whole_and_never_overshoots():
