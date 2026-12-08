@@ -8,7 +8,7 @@ from marea.engine.engine import Params
 from marea.model.background import BackgroundConfig
 from marea.model.lyrics import Line, Lyrics, Syllable
 from marea.render import scene as scene_mod
-from marea.render.letterfx import FLIGHT_EXIT_S, LIQUID_EXIT_S, LetterFx, Spot, exit_pace, flash_level, standard_recipe
+from marea.render.letterfx import LetterFx, Spot, exit_pace, exit_seconds, flash_level, standard_recipe
 from marea.render.scene import Scene
 from marea.render.text import Fonts
 from marea.wordfx import config
@@ -178,12 +178,20 @@ def frame(color=(20, 60, 120)) -> skia.Image:
 def test_a_water_letter_fills_melts_and_comes_back():
     sp = spot("liquid", "AGUA")
     plain = hooked(sp, 0.5, "pour")
-    filled, melting, gone = (hooked(sp, t, "pour") for t in (2.99, 3.45, 3.9))
+    length = exit_seconds("liquid")
+    filled, melting, gone = (hooked(sp, t, "pour") for t in (2.99, 3.0 + 0.55 * length, 3.0 + 0.97 * length))
     assert not np.array_equal(filled, plain)
     assert (melting[200:, :, 3] > 100).sum() > (filled[200:, :, 3] > 100).sum()  # it sags below the baseline
     assert gone[..., 3].max() < 0.35 * 255  # all but gone before it comes back
-    assert np.array_equal(hooked(sp, 4.4, "pour"), plain)
-    assert np.array_equal(hooked(spot("liquid", "AGUA"), 3.45, "pour"), melting)
+    assert np.array_equal(hooked(sp, 3.5 + length, "pour"), plain)
+    assert np.array_equal(hooked(spot("liquid", "AGUA"), 3.0 + 0.55 * length, "pour"), melting)
+
+
+def test_water_keeps_flowing_while_it_is_held():
+    sp = spot("liquid", "AGUA")
+    first, later = hooked(sp, 2.7, "pour").astype(int), hooked(sp, 2.8, "pour").astype(int)
+    inked = (first[..., 3] > 200) & (later[..., 3] > 200)
+    assert (np.abs(first - later)[inked].max(axis=1) > 25).mean() > 0.25  # a quarter of the water moved in a tenth of a second
 
 
 def test_water_bends_what_is_behind_it_and_still_shows_without_it():
@@ -216,11 +224,12 @@ def test_flight_words_float_and_take_off(text):
 def test_a_flight_letter_floats_leaves_upward_and_comes_back():
     sp = spot("flight", "VOLAR")
     plain = hooked(sp, 0.5, "soar")
-    afloat, leaving = hooked(sp, 2.9, "soar"), hooked(sp, 3.55, "soar")
+    length = exit_seconds("flight")
+    afloat, leaving = hooked(sp, 2.9, "soar"), hooked(sp, 3.0 + 0.7 * length, "soar")
     rows = lambda px: np.nonzero(px[..., 3] > 40)[0].mean()  # noqa: E731
     assert not np.array_equal(afloat, plain) and rows(leaving) < rows(afloat) - 15  # it goes up
-    assert np.array_equal(hooked(sp, 4.4, "soar"), plain)
-    assert np.array_equal(hooked(spot("flight", "VOLAR"), 3.55, "soar"), leaving)
+    assert np.array_equal(hooked(sp, 3.5 + length, "soar"), plain)
+    assert np.array_equal(hooked(spot("flight", "VOLAR"), 3.0 + 0.7 * length, "soar"), leaving)
 
 
 def test_a_flight_letter_is_partly_cloud_while_sung():
@@ -266,14 +275,15 @@ def test_a_scene_adds_each_family_and_reduced_motion_leaves_it_out(family, word,
 
 @pytest.mark.parametrize("family, hook", [("liquid", "pour"), ("flight", "soar")])
 def test_a_word_is_back_before_its_line_leaves(family, hook):
-    full = exit_s = LIQUID_EXIT_S if family == "liquid" else FLIGHT_EXIT_S
-    assert exit_pace(exit_s, 5.0) == 1.0 and exit_pace(exit_s, 0.2) == 0.45
+    full = exit_seconds(family)
+    assert full >= 1.5 and exit_pace(full, 5.0) == 1.0 and exit_pace(full, 0.2) == 0.75
     sp = spot(family, "AGUA")
     plain = hooked(sp, 0.5, hook)
     sp.pace = exit_pace(full, 0.7)
-    assert np.array_equal(hooked(sp, sp.end + 0.72, hook), plain)
+    back = sp.end + sp.pace * (full + 0.4) + 0.02
+    assert np.array_equal(hooked(sp, back, hook), plain)
     sp.pace = 1.0
-    assert not np.array_equal(hooked(sp, sp.end + 0.72, hook), plain)
+    assert not np.array_equal(hooked(sp, back, hook), plain)
 
 
 @pytest.mark.parametrize("word", ["a", "extraordinariamentevolandoyviva"])

@@ -25,8 +25,8 @@ from marea.render.background import Background
 from marea.render import cloudform
 from marea.render.atmosphere import heart_loop, letter_fire
 from marea.render.cinematic import CinematicBackground, VideoBackground
-from marea.render.letterfx import (FAMILIES, FLASH_RGB, FLIGHT_EXIT_S, LETTER_FLAMES, LIQUID_EXIT_S, PAINTED, REFORM_S, TINTS, UNFOCUS,
-                                   LetterFx, Spot, exit_pace, flash_level, standard_recipe)
+from marea.render.letterfx import (EXITS, FAMILIES, FLASH_RGB, LETTER_FLAMES, PAINTED, REFORM_S, TINTS, UNFOCUS, LetterFx, Spot, exit_pace,
+                                   exit_seconds, flash_level, standard_recipe)
 from marea.render.moments import MomentLayer
 from marea.render.profile import profile_for
 from marea.render.text import (BG_PAD_TOP, CREDIT_GAP_TOP, LINE_H, PAD_L, PAD_R, PAD_V, Fonts, ItemLayout, layout_credit, track_row)
@@ -43,7 +43,7 @@ PROBE_HZ = 10
 FW_SOFT = 1.3  # borde del wipe en letra por línea (em): degradado ancho, como Spicy Lyrics sin sílabas
 ORIGIN_SYL, ORIGIN_CH = 0.81, 0.75  # transform-origin vertical (em desde el borde superior de la línea)
 BLOOM = ((0.28, 0.16), (0.06, 0.22))  # (radius em, alpha) of the two independent halos (outer soft, inner tight); x TUNING.bloom_gain
-FLIGHT_PAD_EM = 1.5  # em of extra word-layer room for the letters of a flight word as they take off
+FLIGHT_PAD_EM = 2.0  # em of extra word-layer room for the letters of a flight word as they take off
 SKY_PAD_EM = 1.6  # em of extra bloom-layer room around a line with a sky word, whose sun would be boxed in
 FLY_SCALE = 2.2  # the letter effects are sized for Chroma's huge words: enlarge them for this style's lines
 FLY_PAD_EM = 3.0  # em of layer room for sparks, hearts and shooting stars leaving their line
@@ -403,7 +403,7 @@ class Scene:
                     if recipe in ("sky", "liquid", "flight"):  # their matter reaches past the line's own layer
                         self._sky_lines.add(id(L))
                     if recipe == "liquid":
-                        self._liquid_spans.append((w.fx.match.begin_ms / 1000.0, w.fx.match.end_ms / 1000.0 + LIQUID_EXIT_S))
+                        self._liquid_spans.append((w.fx.match.begin_ms / 1000.0, w.fx.match.end_ms / 1000.0 + exit_seconds("liquid")))
                     if recipe == "photo" and not self._short(w.fx):
                         flashes.add(w.fx.match.begin_ms / 1000.0)
                     if recipe in ("cloud", "liquid", "flight"):  # the engine splits a held syllable into letters; these change by sung syllable
@@ -1066,8 +1066,8 @@ class Scene:
             recipe = standard_recipe(word.fx.match.categories, word.text, word.fx.match.lemma)
         if recipe is not None:
             spot = self._spot(word, letters, size, fx_use, recipe, onsets)
-        if recipe in ("liquid", "flight"):  # leaving and coming back must both fit before the line goes
-            spot.pace = exit_pace(LIQUID_EXIT_S if recipe == "liquid" else FLIGHT_EXIT_S, L.end - spot.end + 0.2)
+        if recipe in EXITS:  # a little quicker when the line is about to go
+            spot.pace = exit_pace(exit_seconds(recipe), L.end - spot.end + 0.2)
         if recipe in FAMILIES:  # colored from the word's own palette, already corrected for the background
             spot.colors = (p_adapted.color_to, p_adapted.glow_color or p_adapted.color_from)  # None: the glow inherits the letters
         if recipe == "soft_heart":  # tenderness turns the letters and their glow to gold
@@ -1103,7 +1103,7 @@ class Scene:
                 return self._letterfx.develop(canvas, spot, i, lx, ly, color, alpha, t_now, strength)
         elif recipe in ("liquid", "flight"):  # water fills the letters then melts them; flight floats them then takes them away
             strength = min(1.0, self.wordfx.intensity * 1.5)
-            exit_s = LIQUID_EXIT_S if recipe == "liquid" else FLIGHT_EXIT_S
+            exit_s = exit_seconds(recipe)
             past = (t_now - spot.end) / spot.pace
             gone = smoothstep(past / 0.4) * (1.0 - smoothstep((past - exit_s) / REFORM_S))
             if gone > 0.0:  # the halo and the echoes keep the letter's shape where it was: they leave with it

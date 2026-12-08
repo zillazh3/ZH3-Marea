@@ -7,7 +7,7 @@ words are painted with theirs.
 """
 import math
 import string
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import skia
 
@@ -70,9 +70,7 @@ FAMILIES = {
     "flight": (frozenset({"air", "freedom"}),
                frozenset("volar vuelo ala talaria elevar despegar fly flight wing soar".split()) | {"take off", "alzar el vuelo"}),
 }
-FLIGHT_EXIT_S = 0.8  # a flight word takes off for this long after it ends, then comes back
-LIQUID_EXIT_S = 0.9  # a water word sags and pools this long after it ends, then comes back
-TAILS = {"liquid": LIQUID_EXIT_S + 0.3, "flight": FLIGHT_EXIT_S + 0.3}  # recipes whose flying matter outlives `TAIL_S`
+EXITS = frozenset({"liquid", "flight"})  # words that melt or take off once sung, then come back
 # photo words that ask to lose the focus: with `focus_invert` they blur as they are sung instead of sharpening
 UNFOCUS = frozenset({"desenfocar", "desenfoque", "desenfocado", "unfocus", "blur", "out of focus"})
 FLASH_RGB = (255, 244, 224)
@@ -181,9 +179,14 @@ def _count(n):
     return max(1, round(n * density)) if n > 0 and density > 0.0 else 0
 
 
+def exit_seconds(recipe):
+    """How long a word of an `EXITS` recipe takes to melt or take off."""
+    return max(0.3, config.FX.water_exit_s if recipe == "liquid" else config.FX.flight_exit_s)
+
+
 def exit_pace(exit_s, room):
     """How much of its full length an exit may take (and its way back) when the line leaves `room` seconds after the word."""
-    return max(0.45, min(1.0, room / (exit_s + REFORM_S)))
+    return max(0.75, min(1.0, room / (exit_s + REFORM_S)))
 
 
 def flash_level(age):
@@ -257,7 +260,11 @@ class LetterFx:
     def draw(self, canvas, spot, t, rgb, strength):
         """`strength` 0..1 (the Semantic slider); `rgb` is the effect color already readable on the background."""
         age = t - spot.begin
-        fade = (1.0 - _smooth((t - spot.end) / (spot.pace * TAILS.get(spot.recipe, TAIL_S)))) * strength
+        if spot.recipe in EXITS:  # their matter lasts as long as the exit and only then fades
+            tail = exit_seconds(spot.recipe) + 0.3
+            fade = (1.0 - _smooth(((t - spot.end) / spot.pace - 0.6 * tail) / (0.4 * tail))) * strength
+        else:
+            fade = (1.0 - _smooth((t - spot.end) / TAIL_S)) * strength
         if age < 0.0 or fade <= 0.0 or spot.recipe == "cloud":  # a cloud is its letters themselves: see `morph`
             return
         getattr(self, "_" + spot.recipe)(canvas, spot, t, age, rgb, fade)
@@ -679,29 +686,29 @@ class LetterFx:
         onset = _sung_at(spot, first)
         if t < onset:
             return False
-        over = (t - spot.end) / spot.pace
-        if over >= LIQUID_EXIT_S:
-            back = _smooth((over - LIQUID_EXIT_S) / REFORM_S)
+        over, length = (t - spot.end) / spot.pace, exit_seconds("liquid")
+        if over >= length:
+            back = _smooth((over - length) / REFORM_S)
             if back >= 1.0:
                 return False
             self._fill.setColor(_argb(color, alpha * back))
             canvas.drawString(spot.text[i], x, y, spot.font, self._fill)
             return True
         sung = (spot.ends[i] if timed else spot.end) - onset
-        gone = max(0.0, over - 0.12 * hash01(spot.seed, 4100, i)) / (LIQUID_EXIT_S - 0.12)  # the letters let go one by one
-        alpha *= 1.0 - _smooth((gone - 0.68) / 0.32)
+        gone = max(0.0, over - 0.12 * hash01(spot.seed, 4100, i)) / (length - 0.12)  # the letters let go one by one
+        alpha *= 1.0 - _smooth((gone - 0.75) / 0.25)
         if alpha < 0.004:
             return True
         canvas.save()
         canvas.translate(x, y)
         drawn = waterform.draw_letter(canvas, spot.font, spot.text[i], ink=color, water=water, alpha=alpha, t=t,
-                                      fill=_smooth((t - onset) / max(0.25, min(0.9, sung))), melt=_smooth(gone / 0.8),
-                                      phase=float(i), behind=behind, refract_em=config.FX.water_refract_em, amount=min(1.0, strength))
+                                      fill=_smooth((t - onset) / max(0.25, min(0.9, sung))), melt=_smooth(gone / 0.6),
+                                      shift=spot.letters[i][0], behind=behind, refract_em=config.FX.water_refract_em, amount=min(1.0, strength))
         canvas.restore()
         return drawn
 
     def _liquid(self, canvas, spot, t, age, rgb, fade):
-        """A ripple at the foot of each letter as it is sung; once the word melts, a few drops and their splash."""
+        """A ripple at the foot of each letter as it is sung and water running off it; once the word melts, drops and their splash."""
         em = spot.font.getSize()
         bright = tuple(int(v) for v in lerp_rgb(rgb, WHITE, 0.45))
         for k, (x, w) in enumerate(spot.letters):
@@ -710,10 +717,22 @@ class LetterFx:
                 self._ring(canvas, x + w / 2, 0.08 * em, em * (0.1 + 0.4 * q), max(0.8, 0.025 * em * (1 - q)), bright,
                            _smooth(q / 0.15) * (1.0 - _smooth(q)) * 0.7 * fade)
         count = _count(config.FX.water_drops)
-        for i in range(count):
+        for i in range(count):  # while sung, it keeps running off the letters
+            h = lambda salt: hash01(spot.seed, salt, i)  # noqa: E731
+            x0, delay = _source(spot, i, count, 0.5)
+            emission = _emission(spot, t - spot.begin, delay + 0.15, 0.6 + 0.3 * h(4300))
+            if emission is None or emission[0] >= 0.55:
+                continue
+            p = emission[0] / 0.55
+            x = x0 + em * 0.05 * math.sin(9.0 * p + 6.0 * h(4310))
+            y = em * (-0.05 + 0.7 * p * p)
+            a = _smooth(p / 0.15) * (1.0 - _smooth((p - 0.7) / 0.3)) * fade
+            self._streak(canvas, x, max(-0.05 * em, y - em * 0.28 * p), y, em * 0.05, bright, 0.5 * a)
+            self._drop(canvas, x, y, em * 0.05, rgb, a)
+        for i in range(2 * count):  # the melt throws them off
             h = lambda salt: hash01(spot.seed, salt, i)  # noqa: E731
             x0, w0 = spot.letters[int(h(4200) * len(spot.letters)) % len(spot.letters)]
-            u = (t - spot.end) / spot.pace - 0.08 - 0.3 * h(4210)
+            u = (t - spot.end) / spot.pace - 0.08 - 0.6 * exit_seconds("liquid") * h(4210)
             if u < 0.0:
                 continue
             fall = 0.34 + 0.14 * h(4220)
@@ -740,8 +759,9 @@ class LetterFx:
             return False
         over = (t - spot.end) / spot.pace
         ch, em, wide = spot.text[i], spot.font.getSize(), spot.letters[i][1]
-        if over >= FLIGHT_EXIT_S:
-            back = _smooth((over - FLIGHT_EXIT_S) / REFORM_S)
+        length = exit_seconds("flight")
+        if over >= length:
+            back = _smooth((over - length) / REFORM_S)
             if back >= 1.0:
                 return False
             self._fill.setColor(_argb(color, alpha * back))
@@ -751,16 +771,16 @@ class LetterFx:
         dx = 0.6 * lift * noise1(spot.seed + 5100 + i, 0.8 * t)
         dy = -lift * (1.0 + 0.9 * noise1(spot.seed + 5000 + i, 1.1 * t))
         tilt = 5.0 * strength * _smooth(since / 0.5) * noise1(spot.seed + 5200 + i, 0.9 * t)
-        late = 0.14 * i / max(1, len(spot.letters) - 1)  # they leave one after another
-        gone = max(0.0, over - late) / (FLIGHT_EXIT_S - late)
-        away = gone ** 2.2 * strength  # eased in: it hangs a moment, then goes
-        dx += em * (0.3 + 0.4 * hash01(spot.seed, 5300, i)) * away
-        dy -= 1.35 * em * away
-        alpha *= 1.0 - _smooth((gone - 0.45) / 0.55)
+        late = 0.3 * i / max(1, len(spot.letters) - 1)  # they leave one after another
+        gone = max(0.0, over - late) / (length - late)
+        away = gone ** 2.0 * strength  # eased in: it hangs a moment, then goes
+        dx += em * (0.45 + 0.5 * hash01(spot.seed, 5300, i)) * away + 0.12 * em * math.sin(5.0 * gone + i) * gone
+        dy -= 1.6 * em * away
+        alpha *= 1.0 - _smooth((gone - 0.6) / 0.4)
         if alpha < 0.004:
             return True
         if gone > 0.0:  # wisps of cloud stay where it was, spreading as the letter thins out
-            puff = _smooth(gone / 0.6) * (1.0 - _smooth((gone - 0.6) / 0.4)) * strength
+            puff = _smooth(gone / 0.5) * (1.0 - _smooth((gone - 0.7) / 0.3)) * strength
             for k in range(2):
                 self.glint.glow(canvas, x + wide / 2 + dx * (0.35 + 0.4 * k), y - 0.35 * em + dy * (0.35 + 0.4 * k),
                                 em * (0.28 + 0.3 * gone), PUFFS["pearl"][k], 0.34 * puff)
@@ -776,7 +796,7 @@ class LetterFx:
                 self._blurred.setColor(_argb(color, alpha * speed * 0.22 / k))
                 canvas.drawString(ch, 0.0, k * 0.22 * em * away, spot.font, self._blurred)
         part = max(0.0, min(1.0, config.FX.flight_cloud)) * _smooth(since / 0.6)  # how much cloud the sung letter already is
-        leaving = _smooth((gone - 0.25) / 0.6)
+        leaving = _smooth((gone - 0.15) / 0.6)
         entry = cloudform.glyph_field(spot.font, ch) if part > 0.0 or leaving > 0.0 else None
         if entry is None:
             self._fill.setColor(_argb(color, alpha))
@@ -797,7 +817,9 @@ class LetterFx:
         em = spot.font.getSize()
         pale = tuple(int(v) for v in lerp_rgb(rgb, WHITE, 0.65))
         left, span = spot.left - 0.8 * em, spot.right - spot.left + 1.6 * em
-        rising = 0.9 * em * _smooth((t - spot.end) / (spot.pace * FLIGHT_EXIT_S))  # the haze follows the word up
+        length = exit_seconds("flight") * spot.pace
+        rising = 1.2 * em * _smooth((t - spot.end) / length)  # the haze follows the word up
+        flying = replace(spot, end=spot.end + 0.6 * length)  # streaks and feathers go on while it takes off
         count = _count(6)
         for i in range(count):  # soft haze sliding under the word
             h = lambda salt: hash01(spot.seed, salt, i)  # noqa: E731
@@ -808,13 +830,13 @@ class LetterFx:
             canvas.scale(em * (0.55 + 0.5 * h(5440)), em * (0.16 + 0.1 * h(5450)))
             self.glint.glow(canvas, 0.0, 0.0, 1.0, pale, a * 1.5)
             canvas.restore()
-        self._wisp(canvas, spot, t, since, pale, 0.8 * fade)  # thin streaks passing by sell the motion
+        self._wisp(canvas, flying, t, since, pale, 0.8 * fade)  # thin streaks passing by sell the motion
         count = _count(config.FX.flight_feathers)
         for i in range(count):  # a nod to Hermes' winged sandals
             h = lambda salt: hash01(spot.seed, salt, i)  # noqa: E731
             x0, delay = _source(spot, i, count, 0.5)
             life = 1.1 + 0.5 * h(5500)
-            emission = _emission(spot, age, delay, life + 0.4)
+            emission = _emission(flying, age, delay, life + 0.4)
             if emission is None or emission[0] >= life:
                 continue
             u = emission[0] / life

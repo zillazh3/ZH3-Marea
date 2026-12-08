@@ -135,10 +135,10 @@ pure function of the timestamp, and is left out with reduced motion, in loop mod
 |---|---|---|---|---|
 | Life | vivir, vida, esencia, curar, sanar, aliviar, respirar, florecer, renacer / life, alive, essence, heal, relief, breathe, bloom | leaves sprout and turn in a breeze, fireflies gather at the sung syllable | they drift off (0.8 s) | `LetterFx._leaf` |
 | Photo | foto, fotografiar, enfocar, desenfocar, retrato, cámara / photo, picture, focus, blur, camera, snapshot | a camera flash, then each letter goes from soft and washed out to sharp and in color | nothing left | `_photo`, `develop` |
-| Water | agua, tsunami, fuente, ola, mar, lluvia, río, océano / water, fountain, wave, ocean, sea, rain, river | letters fill with water that bends the picture behind | they melt into one pool and shed drops (0.9 s), then come back | `pour`, `_liquid`, `marea/render/waterform.py` |
-| Flight | volar, vuelo, alas, talarias, elevar, despegar / fly, flight, wings, soar, take off | letters turn halfway into cloud and float over haze and streaks, shedding feathers | they take off into cloud (0.8 s), then come back | `soar`, `_flight` |
+| Water | agua, tsunami, fuente, ola, mar, lluvia, río, océano / water, fountain, wave, ocean, sea, rain, river | letters fill with water that sloshes, runs along the word, drips and bends the picture behind | they melt into one moving pool and shed drops (1.8 s), then come back | `pour`, `_liquid`, `marea/render/waterform.py` |
+| Flight | volar, vuelo, alas, talarias, elevar, despegar / fly, flight, wings, soar, take off | letters turn halfway into cloud and float over haze and streaks, shedding feathers | they take off into cloud (1.7 s), then come back | `soar`, `_flight` |
 
-A word that melts or takes off does it faster when its line is about to leave (`exit_pace`), down to 45 % of the full length.
+A word that melts or takes off does it a little faster when its line is about to leave (`exit_pace`), down to 75 % of the full length.
 
 **Tuning.** The *FX intensity* slider scales all four (full strength from 0.67 up). The rest is in `FxConfig` (`marea/wordfx/config.py`,
 section *letter families*):
@@ -151,9 +151,10 @@ section *letter families*):
 | `flash_cooldown_s`, `flash_soft` | 4.0, 0.35 | a flash this soon after the previous one fires at this share |
 | `develop_blur_em`, `develop_exposure`, `develop_desat` | 0.09, 0.35, 0.85 | how a letter looks before it develops |
 | `focus_invert` | off | *desenfocar*, *blur*, *unfocus* lose the focus while sung instead of finding it |
-| `water_refract_em`, `water_drops` | 0.05, 4 | refraction distance, drops per word |
+| `water_refract_em`, `water_drops` | 0.05, 4 | refraction distance, drops running off the word |
+| `water_exit_s`, `flight_exit_s` | 1.8, 1.7 | how long the melt and the take-off last |
 | `flight_lift_em`, `flight_feathers` | 0.06, 4 | float height, feathers per word |
-| `flight_haze`, `flight_cloud` | 0.5, 0.5 | haze presence, how far the sung letters turn into cloud (1 = as a cloud word) |
+| `flight_haze`, `flight_cloud` | 0.55, 0.55 | haze presence, how far the sung letters turn into cloud (1 = as a cloud word) |
 
 Colors come from the word's own palette (already corrected for the background). Presets do not store these fields (they only keep
 *FX intensity* and *adapt colors*).
