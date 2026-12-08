@@ -383,13 +383,15 @@ class CinematicController:
             ed.preview.update_cinematic()
 
     def _whole_info(self) -> str:
-        """Caption of the whole-video option: what plays, over what clip, and what happens when they differ in length."""
+        """Caption of the whole-video option: the part of the video this clip shows, in step with the song."""
         ed = self.editor
         cfg = ed.project.cinematic
         v0, v1 = cfg.whole_video_bounds()
         c0, c1 = ed._clip_range()
-        tail = lang.t("cinematic.wholeTailFade" if c1 - c0 > v1 - v0 + 50.0 else "cinematic.wholeTailClip")
-        return lang.t("cinematic.wholeInfo", start=fmt_ms(v0, tenths=True), end=fmt_ms(v1, tenths=True), clip=fmt_ms(c1 - c0, tenths=True), tail=tail)
+        if v0 + c0 >= v1:
+            return lang.t("cinematic.wholeEnded", end=fmt_ms(v1, tenths=True))
+        tail = lang.t("cinematic.wholeTailFade") if v0 + c1 > v1 + 50.0 else ""
+        return lang.t("cinematic.wholeInfo", start=fmt_ms(v0 + c0, tenths=True), end=fmt_ms(min(v1, v0 + c1), tenths=True), tail=tail)
 
     def auto_opening_trim(self):
         ed = self.editor

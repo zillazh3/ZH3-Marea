@@ -276,7 +276,7 @@ class AlbumScene:
             sc = Scene(clip.lyrics, clip.cover, (self.w, self.h), params, style, chroma=options, **common)
             sc.wm_fonts = self._wm_fonts
             return sc
-        cin = self._soften_edges(i, clip.cinematic.resolved(0.0, self.timing.duration_ms(i) - self.offset_ms(i))) if clip.cinematic.enabled else None
+        cin = self._soften_edges(i, clip.cinematic.resolved()) if clip.cinematic.enabled else None
         background = clip.background
         if background.transparent:  # an album video has no alpha: the cover instead (the Album page warns about it)
             background = replace(background, source="cover")

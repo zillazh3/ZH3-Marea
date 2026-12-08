@@ -312,10 +312,10 @@
     "wholeEndAuto": "Auto",
     "wholeEndAutoTip": "Reproducir hasta el final útil del video (0 = sin corte)",
     "wholeEndTip": "Dónde se corta el video, en segundos: ponlo antes de los créditos. 0 reproduce hasta el final útil del video",
-    "wholeInfo": "El video se reproduce de {start} a {end} detrás de todo el clip ({clip}).{tail}",
-    "wholeTailClip": " El clip termina antes que el video.",
+    "wholeEnded": "El video termina en {end}, antes de que empiece este clip: se ve la portada.",
+    "wholeInfo": "Este clip muestra el video de {start} a {end}, al ritmo de la canción.{tail}",
     "wholeTailFade": " Después del final se desvanece hacia la portada.",
-    "wholeTip": "El video se reproduce desde el recorte inicial, sincronizado con el inicio del clip y a velocidad normal, en lugar de los momentos sueltos"
+    "wholeTip": "El video sigue el tiempo de la canción (contando desde el recorte inicial), a velocidad normal, en lugar de los momentos sueltos"
   },
   "common": {
     "openFolder": "Abrir carpeta"
@@ -1308,6 +1308,8 @@
     "fxDebugTip": "Marca cada palabra con efecto semántico y muestra su lema, idioma y categorías (no sale en el export)",
     "fxIntensity": "Intensidad FX",
     "fxIntensityTip": "Intensidad global de los efectos por palabra (0 % los apaga sin desactivar la función)",
+    "leadScroll": "El scroll regresa a la voz principal",
+    "leadScrollTip": "Mientras la voz principal sigue cantando, la columna se queda en esa línea aunque una voz de fondo empiece antes. Apagado: salta a la línea más nueva",
     "motion": {
       "auto": "Auto (según la letra)",
       "bounce": "Rebote",

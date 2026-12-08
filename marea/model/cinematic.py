@@ -23,7 +23,7 @@ MIN_INTERVAL_MS = 800.0
 DEFAULT_INTERVAL_MS = 4500.0
 MIN_GAP_MS = 1600.0
 MAX_COVERAGE = 0.45
-WHOLE_FADE_IN_MS = 500.0  # "whole video as the background": a short ease-in from the cover at the clip start (the fade-out is the interval default)
+WHOLE_FADE_IN_MS = 500.0  # "whole video as the background": a short ease-in from the cover at the song start (the fade-out is the interval default)
 
 
 class CinematicError(ValueError):
@@ -167,7 +167,7 @@ class CinematicConfig:
     auto_opening_trim: bool = True
     # lyric-driven emotional moments (see marea.model.moments); independent of `enabled`, so opt-in: nothing changes on its own
     moments: MomentSettings = field(default_factory=lambda: replace(default_moments(), enabled=False))
-    whole_video: bool = False  # the primary video plays behind the whole clip (from the opening trim to `video_end_ms`) instead of the memory intervals
+    whole_video: bool = False  # the primary video plays in step with the song (from the opening trim to `video_end_ms`) instead of the memory intervals
     video_end_ms: float = 0.0  # where the whole video is cut (credits); 0 = until its usable end
 
     @property
@@ -187,18 +187,16 @@ class CinematicConfig:
         v1 = end if self.video_end_ms <= 0 else clamp(float(self.video_end_ms), min(end, v0 + MIN_INTERVAL_MS), end)
         return v0, v1
 
-    def resolved(self, clip_start_ms: float, clip_end_ms: float) -> "CinematicConfig":
-        """The config the renderer should see for a clip `[clip_start_ms, clip_end_ms]` of the song: itself, unless `whole_video` is on and a
-        video is loaded; then a copy whose only interval plays the video from the clip start at normal speed (never stretched) up to the
-        end cut, fading into the cover there when the clip is longer. The project's own intervals stay untouched and are ignored meanwhile."""
+    def resolved(self) -> "CinematicConfig":
+        """The config the renderer should see: itself, unless `whole_video` is on and a video is loaded; then a copy whose only interval
+        plays the video in step with the song (song time 0 = the opening trim, normal speed, never stretched) up to the end cut, fading
+        into the cover there. Any clip of the song shows the video at that same moment. The project's own intervals stay untouched."""
         res = self.primary_video
         if not (self.whole_video and res is not None and res.path and res.duration_ms > 0):
             return self
         v0, v1 = self.whole_video_bounds()
-        span = min(max(MIN_INTERVAL_MS, float(clip_end_ms) - float(clip_start_ms)), v1 - v0)
-        start = max(0.0, float(clip_start_ms))
         out = copy.copy(self)
-        out.intervals = [CinematicInterval("whole", round(start, 1), round(start + span, 1), round(v0, 1), round(v0 + span, 1),
+        out.intervals = [CinematicInterval("whole", 0.0, round(v1 - v0, 1), round(v0, 1), round(v1, 1),
                                            fade_in_ms=WHOLE_FADE_IN_MS, treatment=copy.copy(self.default_treatment).clamped(),
                                            video_id=res.id, kind="whole")]
         return out

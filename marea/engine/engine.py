@@ -37,6 +37,7 @@ class Params:
     float: bool = True  # springs por sílaba
     emph: bool = True  # letras en palabras largas
     scale: bool = True  # escala 0.97 en líneas inactivas
+    lead_scroll: bool = True  # the scroll stays on / returns to the line the main voice is singing
     vib: bool = True  # micro-vibrato
     wob: float = 0.4  # ratio de amortiguación del spring Y (rebote)
     motion: str = "auto"  # capa de movimiento por carácter (marea.engine.motion): auto | onda | rebote | respira | suave | clasico
@@ -306,6 +307,8 @@ class Engine:
     def _prefer_lead(self, newest, eps=0.0):
         """The main voice owns the scroll: the latest line whose lead is being sung, else `newest` (an early adlib or
         background-only line does not pull the column away from the line still being sung)."""
+        if not self.p.lead_scroll:
+            return newest
         now = self.t + LOOKAHEAD + eps
         for i in range(min(newest, len(self.items) - 1), -1, -1):  # no items: a song without lyrics
             L = self.items[i]

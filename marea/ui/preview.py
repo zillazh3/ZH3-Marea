@@ -421,8 +421,6 @@ class PreviewWidget(QWidget):
     def set_range(self, range_ms: tuple[float, float]):
         self._range = range_ms
         self._audio.set_range(range_ms)
-        if self.scene is not None and self._scene_factory is None and self._project is not None:
-            self.scene.set_cinematic(self._cinematic_cfg())  # a whole-video background starts at the clip start
         self.seek(0)
 
     def refresh(self):
@@ -441,9 +439,9 @@ class PreviewWidget(QWidget):
             self._wake()
 
     def _cinematic_cfg(self):
-        """The project's cinematic config as the clip needs it (the whole-video option anchors its video at the clip start)."""
+        """The project's cinematic config as the renderer needs it (the whole-video option becomes one interval)."""
         cin = getattr(self._project, "cinematic", None)
-        return cin.resolved(*self._range) if cin is not None else None
+        return cin.resolved() if cin is not None else None
 
     def set_moments(self, plan):
         """Cinematic moments plan (None = off) for the single-song scene: updated live, springs untouched."""

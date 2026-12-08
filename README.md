@@ -354,8 +354,8 @@ grade, letterbox, a breath beat before the key word on peaks) instead of a quick
 **stanza**, easing off as the emotion fades) and minimum length are settings; right-click a verse to force or silence a moment. In an Album each song gets its own moments and a track change never cuts one. How it chooses, every tunable and how to
 calibrate it with `tools/moments_report.py`: [`docs/cinematic-moments.md`](docs/cinematic-moments.md).
 
-**Use the whole video as the background:** with a video loaded, this Cinematic option plays it behind the whole clip, from the opening trim and in sync with the
-clip start, at normal speed. *Video end* cuts it where you say (to leave out the credits); after that point the cover background takes over with a fade.
+**Use the whole video as the background:** with a video loaded, this Cinematic option plays it in step with the song, counting from the opening trim,
+at normal speed: a clip from the middle of the song shows the video at that same moment. *Video end* cuts it where you say (to leave out the credits); after that point the cover background takes over with a fade.
 
 The effects depend on the language of the **lyrics**, not on the interface language: Spanish and English lyrics work the same in either UI.
 

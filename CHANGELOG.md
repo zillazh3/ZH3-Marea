@@ -18,6 +18,11 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 - **Chroma Kinetic · purification:** a bloom word with dark ink on a dark background turns white as it is sung, and sheds its ink as ash, wash, light dust or wind, according to its feeling.
 - **Less waiting when you come back to a song:** the audio analysis of songs and album tracks, the flames and the cloud letter shapes are computed once and kept in `data/cache` (capped per kind; deleting the folder is safe).
 - **Atmosphere:** a new **Hearts** effect, a fire with thick embers and warm haze, a meteor shower and lasting four-point stars.
+- **Scroll returns to the main voice** switch (Style tab, on by default): turn it off and the column jumps to the newest line even while the main voice is still singing.
+
+### Changed
+
+- **Cinematic · whole video:** it now follows the song's own time (counting from the opening trim), so a clip from the middle of the song shows the video at that same moment instead of starting it over.
 
 ### Fixed
 

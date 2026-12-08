@@ -312,10 +312,10 @@
     "wholeEndAuto": "Auto",
     "wholeEndAutoTip": "Play until the video's usable end (0 = no cut)",
     "wholeEndTip": "Where the video is cut, in seconds: set it before the credits. 0 plays until the video's usable end",
-    "wholeInfo": "The video plays {start} → {end} behind the whole clip ({clip}).{tail}",
-    "wholeTailClip": " The clip ends before the video does.",
+    "wholeEnded": "The video ends at {end}, before this clip starts: the cover shows.",
+    "wholeInfo": "This clip shows the video from {start} to {end}, in step with the song.{tail}",
     "wholeTailFade": " After the end it fades into the cover.",
-    "wholeTip": "The video plays from the opening trim in sync with the clip start, at normal speed, instead of the separate moments"
+    "wholeTip": "The video follows the song's own time (counting from the opening trim), at normal speed, instead of the separate moments"
   },
   "common": {
     "openFolder": "Open folder"
@@ -1308,6 +1308,8 @@
     "fxDebugTip": "Marks every word that has a semantic effect and shows its lemma, language and categories (not part of the export)",
     "fxIntensity": "FX intensity",
     "fxIntensityTip": "Overall intensity of the word effects (0 % turns them off without disabling the feature)",
+    "leadScroll": "Scroll returns to the main voice",
+    "leadScrollTip": "While the main voice is still singing, the column stays on that line even if a backing line starts early. Off: it jumps to the newest line",
     "motion": {
       "auto": "Auto (follows the lyrics)",
       "bounce": "Bounce",

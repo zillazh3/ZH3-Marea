@@ -87,7 +87,10 @@ def build_style_tab(editor, reduces_motion_fn) -> QWidget:
     lang.bind(ed.cb_bloom, "style.bloom")
     lang.bind(ed.cb_vib, "style.vibrato")
     lang.bind(ed.cb_emph, "style.emphasis")
-    for cb in (ed.cb_bloom, ed.cb_vib, ed.cb_emph):
+    ed.cb_lead = ToggleSwitch()
+    lang.bind(ed.cb_lead, "style.leadScroll")
+    lang.bind(ed.cb_lead, "style.leadScrollTip", "setToolTip")
+    for cb in (ed.cb_bloom, ed.cb_vib, ed.cb_emph, ed.cb_lead):
         cb.setChecked(True)
         cb.toggled.connect(ed._style_changed)
         form.addRow(cb)

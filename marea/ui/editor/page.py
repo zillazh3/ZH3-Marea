@@ -602,6 +602,7 @@ class EditorPage(QWidget):
             (self.cb_credit, st.get("credit")),
             (self.cb_vib, pa.get("vib")),
             (self.cb_emph, pa.get("emph")),
+            (self.cb_lead, pa.get("lead_scroll", True)),
             (self.cb_reduce, pa.get("reduce")),
         ):
             if isinstance(val, bool):
@@ -628,6 +629,7 @@ class EditorPage(QWidget):
         self.params.blurm, self.params.wob = blur, wob
         self.params.motion, self.params.motion_amt = self.cmb_motion.currentData(), self.sl_amt.value() / 100
         self.params.reduce = self.cb_reduce.isChecked()
+        self.params.lead_scroll = self.cb_lead.isChecked()
         self.style.bloom = self.cb_bloom.isChecked()
         self.style.credit = self.cb_credit.isChecked()
         self.style.font_family = self.cmb_font.currentData() or ""
@@ -653,6 +655,7 @@ class EditorPage(QWidget):
             for f in fields(src):
                 setattr(dst, f.name, getattr(src, f.name))
         for w, val in ((self.cb_bloom, style.bloom), (self.cb_vib, params.vib), (self.cb_emph, params.emph),
+                       (self.cb_lead, params.lead_scroll),
                        (self.cb_fxbg, fx.adapt_bg), (self.cb_wm_glyph, style.wm_glyph)):
             with blocked_signals(w):
                 w.setChecked(bool(val))
@@ -981,6 +984,7 @@ class EditorPage(QWidget):
         self.params.blurm, self.params.wob = blur, wob
         self.params.motion, self.params.motion_amt = self.cmb_motion.currentData(), self.sl_amt.value() / 100
         self.params.reduce = self.cb_reduce.isChecked()
+        self.params.lead_scroll = self.cb_lead.isChecked()
         self.style.bloom = self.cb_bloom.isChecked()
         self.preview.restyle()
 

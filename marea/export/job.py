@@ -107,7 +107,7 @@ def render_frames(job: ExportJob, ctx=None, *, include_loop_endpoint: bool = Fal
         cover = skia.Image.MakeFromEncoded(skia.Data.MakeWithCopy(job.cover_png))
         options = {"loop": job.loop} if job.loop is not None else {}
         scene = Scene(job.lyrics, cover, job.size, job.params, Style(**vars(job.style)), gpu=ctx.gpu,
-                      cinematic=job.cinematic.resolved(job.start_ms, job.end_ms) if job.cinematic is not None else None,
+                      cinematic=job.cinematic.resolved() if job.cinematic is not None else None,
                       wordfx=job.wordfx, background=job.background, moments=job.moments, chroma=job.chroma, **options)
         scene.clip_start_ms = job.start_ms
         surface = ctx.make_surface(*job.size)
