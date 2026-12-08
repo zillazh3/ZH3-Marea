@@ -811,3 +811,16 @@ def test_the_picture_restarts_with_the_audio_when_the_clip_loops(win):
     assert times[wrap - 1] > 6.9 and times[wrap] < 6.1 and times[-1] > times[wrap] + 0.3  # back to the start, and running
     word = next(w for L in pv.scene.engine.items for w in L.words if w.b > pv.scene.engine.t)
     assert word.p == 0.0 and all(u.p == 0.0 and u.scale == 1.0 for u in word.parts)  # nothing keeps its "already sung" state
+
+
+def test_the_wave_and_haze_controls_round_trip(win):
+    e = win.editor
+    for slider, value in ((e.sl_wave_lift, 180), (e.sl_wave_soft, 60), (e.sl_wave_fast, 10), (e.sl_haze, 25)):
+        slider.setValue(value)
+    e.cb_haze.setChecked(False)
+    e._style_changed()
+    assert (e.params.wave_lift, e.params.wave_soft, e.params.wave_fast, e.style.haze_amt, e.style.haze) == (1.8, 0.6, 0.1, 0.25, False)
+    style, params, bg, fx = e.look()
+    params.wave_lift, style.haze_amt, style.haze = 0.5, 1.2, True
+    e.set_look(style, params, bg, fx)
+    assert (e.sl_wave_lift.value(), e.sl_haze.value(), e.cb_haze.isChecked()) == (50, 120, True)
