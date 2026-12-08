@@ -91,6 +91,8 @@ class FxConfig:
     develop_blur_em: float = 0.09  # blur of a letter that has not developed yet
     develop_exposure: float = 0.35  # how far it is pushed toward white
     develop_desat: float = 0.85  # how far its color is washed toward gray
+    water_refract_em: float = 0.05  # water words: how far the letters bend the picture behind them
+    water_drops: int = 4  # drops shed when the word melts
     focus_invert: bool = False  # "desenfocar / blur / unfocus" lose the focus while sung instead of finding it
 
     # ---------------- render ----------------

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import skia
 
-from marea.render import cloudform
+from marea.render import cloudform, waterform
 from marea.render.atmosphere import (AURA, FIRE, FIRE_FPS, GOLD, LETTER_UNIT, NEON, SOFT_GOLD, Glint, _argb, _smooth, _tinted_sprite, heat,
                                      letter_fire, style_of)
 from marea.wordfx import config
@@ -64,7 +64,12 @@ FAMILIES = {
                         "picture focus unfocus blur camera snapshot".split())
               | {"foto mental", "tomar una foto", "sacar una foto", "mental picture", "mental photo", "take a picture", "take a photo",
                  "in focus", "out of focus"}),
+    # "marea" is the app's own name and stays as it is; crying words stay with sadness
+    "liquid": (frozenset({"water"}),
+               frozenset("agua tsunami fuente ola mar lluvia llover rio oceano water fountain wave ocean sea rain river".split())),
 }
+LIQUID_EXIT_S = 0.9  # a water word sags and pools this long after it ends, then comes back
+TAILS = {"liquid": LIQUID_EXIT_S + 0.3}  # recipes whose flying matter outlives `TAIL_S`
 # photo words that ask to lose the focus: with `focus_invert` they blur as they are sung instead of sharpening
 UNFOCUS = frozenset({"desenfocar", "desenfoque", "desenfocado", "unfocus", "blur", "out of focus"})
 FLASH_RGB = (255, 244, 224)
@@ -238,7 +243,7 @@ class LetterFx:
     def draw(self, canvas, spot, t, rgb, strength):
         """`strength` 0..1 (the Semantic slider); `rgb` is the effect color already readable on the background."""
         age = t - spot.begin
-        fade = (1.0 - _smooth((t - spot.end) / TAIL_S)) * strength
+        fade = (1.0 - _smooth((t - spot.end) / TAILS.get(spot.recipe, TAIL_S))) * strength
         if age < 0.0 or fade <= 0.0 or spot.recipe == "cloud":  # a cloud is its letters themselves: see `morph`
             return
         getattr(self, "_" + spot.recipe)(canvas, spot, t, age, rgb, fade)
@@ -334,11 +339,14 @@ class LetterFx:
                 q = impact / 0.48 - 0.15 * ring
                 if not 0.0 < q < 1.0:
                     continue
-                rx = r * (1.5 + 7 * q)
-                a = _smooth(q / 0.15) * (1.0 - _smooth(q)) * 0.9 * fade
-                self._stroke.setColor(_argb(rgb, a))
-                self._stroke.setStrokeWidth(max(0.8, r * 0.16 * (1 - 0.5 * q)))
-                canvas.drawOval(skia.Rect.MakeLTRB(x - rx, y_end - rx * 0.26, x + rx, y_end + rx * 0.26), self._stroke)
+                self._ring(canvas, x, y_end, r * (1.5 + 7 * q), max(0.8, r * 0.16 * (1 - 0.5 * q)), rgb,
+                           _smooth(q / 0.15) * (1.0 - _smooth(q)) * 0.9 * fade)
+
+    def _ring(self, canvas, x, y, rx, width, rgb, a):
+        """A ripple seen almost edge-on."""
+        self._stroke.setColor(_argb(rgb, a))
+        self._stroke.setStrokeWidth(width)
+        canvas.drawOval(skia.Rect.MakeLTRB(x - rx, y - rx * 0.26, x + rx, y + rx * 0.26), self._stroke)
 
     def _streak(self, canvas, x, y0, y1, r, rgb, a):
         if y1 - y0 < r:
@@ -645,6 +653,67 @@ class LetterFx:
         self._exposed.setColor(_argb(WHITE, alpha * config.FX.develop_exposure * soft))
         canvas.drawString(spot.text[i], x, y, spot.font, self._exposed)
         return True
+
+    # ---- liquid: each sung syllable's letters fill with water; at the end they melt, shed drops and pool ----------------------
+    def pour(self, canvas, spot, i, x, y, color, alpha, t, strength, water=(124, 196, 240), behind=None):
+        """Draw letter `i` as water, in place of its glyph. False when the plain glyph is the caller's to draw: before its syllable
+        and once the word has come back after melting."""
+        if i >= len(spot.text) or not spot.text[i].strip() or strength <= 0.0:
+            return False
+        timed = len(spot.ends) >= len(spot.letters)
+        first = next(k for k in range(len(spot.letters)) if not timed or spot.ends[k] == spot.ends[i])
+        onset = _sung_at(spot, first)
+        if t < onset:
+            return False
+        over = t - spot.end
+        if over >= LIQUID_EXIT_S:
+            back = _smooth((over - LIQUID_EXIT_S) / REFORM_S)
+            if back >= 1.0:
+                return False
+            self._fill.setColor(_argb(color, alpha * back))
+            canvas.drawString(spot.text[i], x, y, spot.font, self._fill)
+            return True
+        sung = (spot.ends[i] if timed else spot.end) - onset
+        gone = max(0.0, over - 0.12 * hash01(spot.seed, 4100, i)) / (LIQUID_EXIT_S - 0.12)  # the letters let go one by one
+        alpha *= 1.0 - _smooth((gone - 0.68) / 0.32)
+        if alpha < 0.004:
+            return True
+        canvas.save()
+        canvas.translate(x, y)
+        drawn = waterform.draw_letter(canvas, spot.font, spot.text[i], ink=color, water=water, alpha=alpha, t=t,
+                                      fill=_smooth((t - onset) / max(0.25, min(0.9, sung))), melt=_smooth(gone / 0.8),
+                                      phase=float(i), behind=behind, refract_em=config.FX.water_refract_em, amount=min(1.0, strength))
+        canvas.restore()
+        return drawn
+
+    def _liquid(self, canvas, spot, t, age, rgb, fade):
+        """A ripple at the foot of each letter as it is sung; once the word melts, a few drops and their splash."""
+        em = spot.font.getSize()
+        bright = tuple(int(v) for v in lerp_rgb(rgb, WHITE, 0.45))
+        for k, (x, w) in enumerate(spot.letters):
+            q = (t - _sung_at(spot, k)) / 0.7
+            if 0.0 < q < 1.0:
+                self._ring(canvas, x + w / 2, 0.08 * em, em * (0.1 + 0.4 * q), max(0.8, 0.025 * em * (1 - q)), bright,
+                           _smooth(q / 0.15) * (1.0 - _smooth(q)) * 0.7 * fade)
+        count = _count(config.FX.water_drops)
+        for i in range(count):
+            h = lambda salt: hash01(spot.seed, salt, i)  # noqa: E731
+            x0, w0 = spot.letters[int(h(4200) * len(spot.letters)) % len(spot.letters)]
+            u = t - spot.end - 0.08 - 0.3 * h(4210)
+            if u < 0.0:
+                continue
+            fall = 0.34 + 0.14 * h(4220)
+            x = x0 + w0 * h(4230) + em * (h(4240) - 0.5) * 0.5 * min(u, fall)
+            floor = em * (0.45 + 0.2 * h(4250))
+            if u < fall:
+                p = u / fall
+                y = -0.25 * em * h(4260) - 0.35 * em * p + (floor + 0.35 * em) * p * p  # thrown up a little, then it falls
+                self._drop(canvas, x, y, em * (0.045 + 0.025 * h(4270)), rgb, _smooth(u / 0.07) * fade)
+            else:
+                q = (u - fall) / 0.35
+                if q < 1.0:
+                    self._ring(canvas, x, floor, em * (0.08 + 0.3 * q), max(0.8, 0.02 * em * (1 - q)), bright,
+                               (1.0 - _smooth(q)) * 0.9 * fade)
 
     # ---- sky, sun, night: each sung letter takes the colors of its sky, over the light that sky gives -------------------------
     def paint(self, canvas, spot, i, x, y, color, alpha, t, strength, light=False, bg=None):

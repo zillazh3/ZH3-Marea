@@ -25,8 +25,8 @@ from marea.render.background import Background
 from marea.render import cloudform
 from marea.render.atmosphere import heart_loop, letter_fire
 from marea.render.cinematic import CinematicBackground, VideoBackground
-from marea.render.letterfx import (FAMILIES, FLASH_RGB, LETTER_FLAMES, PAINTED, TINTS, UNFOCUS, LetterFx, Spot, flash_level,
-                                   standard_recipe)
+from marea.render.letterfx import (FAMILIES, FLASH_RGB, LETTER_FLAMES, LIQUID_EXIT_S, PAINTED, REFORM_S, TINTS, UNFOCUS, LetterFx, Spot,
+                                   flash_level, standard_recipe)
 from marea.render.moments import MomentLayer
 from marea.render.profile import profile_for
 from marea.render.text import (BG_PAD_TOP, CREDIT_GAP_TOP, LINE_H, PAD_L, PAD_R, PAD_V, Fonts, ItemLayout, layout_credit, track_row)
@@ -195,6 +195,7 @@ class Scene:
         self._letterfx = LetterFx()  # sparks, hearts and shooting stars borrowed from Chroma
         self._fly_lines, self._spots, self._flying = set(), {}, []  # lines that carry them, their geometry, this line's queue
         self._flashes = {}  # word begin (s) -> strength of its camera flash
+        self._liquid_spans, self._behind = [], None  # when water words need the picture behind them, and that picture
         self._sky_lines = set()
         self._kin = None  # marea.wordfx.kinetic_bridge.KineticLines, created the first time a kinetic word is drawn
         self.kin_studio = None  # marea.wordfx.kinetic_bridge.KinStudio: only the Oleaje studio's preview sets it
@@ -373,6 +374,7 @@ class Scene:
         self._fly_lines, self._spots, self._flying = set(), {}, []
         self._sky_lines = set()
         self._flashes, flashes = {}, set()  # word begin (s) -> strength of its camera flash
+        self._liquid_spans = []
         items = self._by_line.values() if self.loop is None else (item for item in self.engine.items if not item.is_gap)
         for L in items:
             li = by_src.get(id(L.src))
@@ -397,11 +399,13 @@ class Scene:
                               if w.fx is not None and self.loop is None else None)
                     if recipe:
                         self._fly_lines.add(id(L))
-                    if recipe == "sky":
+                    if recipe in ("sky", "liquid"):  # their matter reaches past the line's own layer
                         self._sky_lines.add(id(L))
+                    if recipe == "liquid":
+                        self._liquid_spans.append((w.fx.match.begin_ms / 1000.0, w.fx.match.end_ms / 1000.0 + LIQUID_EXIT_S))
                     if recipe == "photo" and not self._short(w.fx):
                         flashes.add(w.fx.match.begin_ms / 1000.0)
-                    if recipe == "cloud":  # the engine splits a held syllable into letters; a cloud deforms by sung syllable
+                    if recipe in ("cloud", "liquid"):  # the engine splits a held syllable into letters; these change by sung syllable
                         w.syllable_ends = tuple(s.end / 1000 for s in word_groups(lyrics.lines[li].syllables)[wi] for _ in s.text)
                         cloudform.warm(self.fonts.font(100.0), w.text)
                     if recipe in ("fire_heart", "soft_heart"):
@@ -642,6 +646,7 @@ class Scene:
 
     def render_foreground(self, canvas: skia.Canvas, alpha: float = 1.0):
         """Header and lyric block, optionally faded as one layer (an album hands the lyrics over between two songs)."""
+        self._behind = self._picture_behind(canvas)
         if alpha < 1.0:
             canvas.saveLayerAlpha(None, round(max(0.0, alpha) * 255))
         self._header(canvas)
@@ -671,6 +676,16 @@ class Scene:
         self._flash_lift(canvas)
         if alpha < 1.0:
             canvas.restore()
+        self._behind = None
+
+    def _picture_behind(self, canvas):
+        """The frame under the lyrics, for water letters to bend; only while one is on, and never on a transparent background."""
+        t = self.engine.t
+        if self.background.transparent or self.engine.p.reduce or not any(a <= t < b for a, b in self._liquid_spans):
+            return None
+        surface = canvas.getSurface()
+        # shortcut: a full-resolution copy of the frame per water frame; take it at half size if a bench shows it matters
+        return surface.makeImageSnapshot() if surface is not None else None
 
     def _scrim(self, canvas):
         """Velo suave tras el bloque de letra (solo con video propio): más oscuro al centro, se desvanece hacia los bordes."""
@@ -1083,6 +1098,14 @@ class Scene:
 
             def body(i, lx, ly, color, alpha):
                 return self._letterfx.develop(canvas, spot, i, lx, ly, color, alpha, t_now, strength)
+        elif recipe == "liquid":  # the letters fill with water, then lose their shape
+            strength = min(1.0, self.wordfx.intensity * 1.5)
+            gone = smoothstep((t_now - spot.end) / 0.4) * (1.0 - smoothstep((t_now - spot.end - LIQUID_EXIT_S) / REFORM_S))
+            if gone > 0.0:  # the halo and the echoes keep the letter's shape: they leave with it
+                p_adapted = replace(p_adapted, glow=p_adapted.glow * (1.0 - gone), trail=p_adapted.trail * (1.0 - gone))
+
+            def body(i, lx, ly, color, alpha):
+                return self._letterfx.pour(canvas, spot, i, lx, ly, color, alpha, t_now, strength, water=spot.colors[0], behind=self._behind)
         elif recipe == "cloud":  # the letters themselves deform into cloud
             strength = min(1.0, self.wordfx.intensity * 1.5)
 

@@ -4,6 +4,7 @@ import pytest
 import skia
 
 from marea.demo_cover import demo_cover
+from marea.model.background import BackgroundConfig
 from marea.model.lyrics import Line, Lyrics, Syllable
 from marea.render.letterfx import LetterFx, Spot, flash_level, standard_recipe
 from marea.render.scene import Scene
@@ -143,3 +144,54 @@ def test_the_flash_is_brief_and_never_brighter_than_its_cap():
             config.set_fx(previous)
 
     assert np.array_equal(burst(5.0), burst(0.7)) and not np.array_equal(burst(0.3), burst(0.7))
+
+
+@pytest.mark.parametrize("text", "agua tsunami fuentes olas mar lluvia río water fountain waves ocean sea rain rivers".split())
+def test_water_words_turn_liquid(text):
+    assert recipe(text) == "liquid"
+
+
+@pytest.mark.parametrize("text", ["marea", "llorar", "lágrimas", "me río", "sin agua", "barco"])
+def test_the_app_name_tears_and_other_water_words_stay_as_they_were(text):
+    assert recipe(text) != "liquid"
+
+
+def frame(color=(20, 60, 120)) -> skia.Image:
+    surface = skia.Surface(420, 300)
+    canvas = surface.getCanvas()
+    canvas.clear(skia.ColorSetRGB(*color))
+    for x in range(0, 420, 30):
+        canvas.drawRect(skia.Rect.MakeXYWH(x, 0, 12, 300), skia.Paint(Color=skia.ColorSetRGB(230, 120, 40)))
+    return surface.makeImageSnapshot()
+
+
+def test_a_water_letter_fills_melts_and_comes_back():
+    sp = spot("liquid", "AGUA")
+    plain = hooked(sp, 0.5, "pour")
+    filled, melting, gone = (hooked(sp, t, "pour") for t in (2.99, 3.45, 3.9))
+    assert not np.array_equal(filled, plain)
+    assert (melting[200:, :, 3] > 100).sum() > (filled[200:, :, 3] > 100).sum()  # it sags below the baseline
+    assert gone[..., 3].max() < 0.35 * 255  # all but gone before it comes back
+    assert np.array_equal(hooked(sp, 4.4, "pour"), plain)
+    assert np.array_equal(hooked(spot("liquid", "AGUA"), 3.45, "pour"), melting)
+
+
+def test_water_bends_what_is_behind_it_and_still_shows_without_it():
+    behind = frame()
+    alone = hooked(spot("liquid", "AGUA"), 2.99, "pour")
+    seen = hooked(spot("liquid", "AGUA"), 2.99, "pour", behind=behind)
+    assert alone[..., 3].any() and not np.array_equal(alone, seen)
+    assert np.array_equal(alone[..., 3], seen[..., 3])  # the picture changes the water, never its shape
+
+
+@pytest.mark.parametrize("background, expected", [(None, True), ("transparent", False)])
+def test_only_an_opaque_scene_hands_water_the_picture(background, expected, monkeypatch):
+    ly = lyric("agua", 2000)
+    seen = []
+    real = LetterFx.pour
+    monkeypatch.setattr(LetterFx, "pour", lambda self, *a, **kw: seen.append(kw["behind"] is not None) or real(self, *a, **kw))
+    kw = {"background": BackgroundConfig(source=background)} if background else {}
+    scene = lambda: Scene(ly, demo_cover(), (360, 640), wordfx=build_plan(ly, track_id="water"), **kw)  # noqa: E731
+    first = scene().snapshot(2000).toarray()
+    assert seen and set(seen) == {expected}
+    assert np.array_equal(scene().snapshot(2000).toarray(), first)
