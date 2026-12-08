@@ -84,6 +84,14 @@ class FxConfig:
     letter_density: float = 1.0  # quality dial: scales every family particle count (0 = none, at most 2)
     leaf_count: int = 6  # life words: leaves per word
     firefly_count: int = 7  # life words: fireflies per word
+    flash_peak: float = 0.55  # photo words: brightness of the flash (0 = off; never above 0.7)
+    flash_decay_s: float = 0.16  # how fast the flash dies (e-fold seconds)
+    flash_cooldown_s: float = 4.0  # a flash this soon after the previous one ...
+    flash_soft: float = 0.35  # ... fires at this share of the peak
+    develop_blur_em: float = 0.09  # blur of a letter that has not developed yet
+    develop_exposure: float = 0.35  # how far it is pushed toward white
+    develop_desat: float = 0.85  # how far its color is washed toward gray
+    focus_invert: bool = False  # "desenfocar / blur / unfocus" lose the focus while sung instead of finding it
 
     # ---------------- render ----------------
     ghosts: tuple[tuple[float, float], ...] = ((0.12, 0.1), (0.08, 0.2), (0.04, 0.35))  # trail copies: (delay s, base alpha), oldest first

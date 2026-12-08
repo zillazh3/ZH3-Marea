@@ -25,10 +25,12 @@ from marea.render.background import Background
 from marea.render import cloudform
 from marea.render.atmosphere import heart_loop, letter_fire
 from marea.render.cinematic import CinematicBackground, VideoBackground
-from marea.render.letterfx import FAMILIES, LETTER_FLAMES, PAINTED, TINTS, LetterFx, Spot, standard_recipe
+from marea.render.letterfx import (FAMILIES, FLASH_RGB, LETTER_FLAMES, PAINTED, TINTS, UNFOCUS, LetterFx, Spot, flash_level,
+                                   standard_recipe)
 from marea.render.moments import MomentLayer
 from marea.render.profile import profile_for
 from marea.render.text import (BG_PAD_TOP, CREDIT_GAP_TOP, LINE_H, PAD_L, PAD_R, PAD_V, Fonts, ItemLayout, layout_credit, track_row)
+from marea.wordfx import config as fx_config
 from marea.wordfx.contrast import adapt
 from marea.wordfx.matcher import word_groups
 
@@ -192,6 +194,7 @@ class Scene:
         self._kin_lines: set[int] = set()  # id() of the items that carry kinetic words (their layers get extra room)
         self._letterfx = LetterFx()  # sparks, hearts and shooting stars borrowed from Chroma
         self._fly_lines, self._spots, self._flying = set(), {}, []  # lines that carry them, their geometry, this line's queue
+        self._flashes = {}  # word begin (s) -> strength of its camera flash
         self._sky_lines = set()
         self._kin = None  # marea.wordfx.kinetic_bridge.KineticLines, created the first time a kinetic word is drawn
         self.kin_studio = None  # marea.wordfx.kinetic_bridge.KinStudio: only the Oleaje studio's preview sets it
@@ -369,6 +372,7 @@ class Scene:
         self._kin_lines = set()
         self._fly_lines, self._spots, self._flying = set(), {}, []
         self._sky_lines = set()
+        self._flashes, flashes = {}, set()  # word begin (s) -> strength of its camera flash
         items = self._by_line.values() if self.loop is None else (item for item in self.engine.items if not item.is_gap)
         for L in items:
             li = by_src.get(id(L.src))
@@ -395,6 +399,8 @@ class Scene:
                         self._fly_lines.add(id(L))
                     if recipe == "sky":
                         self._sky_lines.add(id(L))
+                    if recipe == "photo" and not self._short(w.fx):
+                        flashes.add(w.fx.match.begin_ms / 1000.0)
                     if recipe == "cloud":  # the engine splits a held syllable into letters; a cloud deforms by sung syllable
                         w.syllable_ends = tuple(s.end / 1000 for s in word_groups(lyrics.lines[li].syllables)[wi] for _ in s.text)
                         cloudform.warm(self.fonts.font(100.0), w.text)
@@ -403,6 +409,26 @@ class Scene:
                     if recipe in LETTER_FLAMES:
                         for ch in set(w.text):
                             letter_fire(self.fonts.font(100.0), ch, LETTER_FLAMES[recipe], wait=False)
+
+        last = -math.inf
+        for begin in sorted(flashes):
+            self._flashes[begin] = fx_config.FX.flash_soft if begin - last < fx_config.FX.flash_cooldown_s else 1.0
+            last = begin
+
+    @staticmethod
+    def _short(fx) -> bool:
+        """WordFX's own rule: a word this quick gets no particles."""
+        return fx.params.duration_mode == "accent" or fx.match.end_ms - fx.match.begin_ms < 250
+
+    def _flash_lift(self, canvas):
+        """The faint brightening of the whole picture when a photo word's flash goes off."""
+        if not self._flashes or self.background.transparent or self.engine.p.reduce or self.wordfx is None:
+            return
+        t = self.engine.t
+        level = max((flash_level(t - begin) * gain for begin, gain in self._flashes.items()), default=0.0)
+        a = min(0.06, 0.1 * fx_config.FX.flash_peak) * level * min(1.0, self.wordfx.intensity * 1.5)
+        if a >= 0.004:
+            canvas.drawColor(_argb(a, FLASH_RGB))
 
     def _get_wfx_mods(self):
         if self._wfx_mods is None:
@@ -642,6 +668,7 @@ class Scene:
         canvas.drawRect(st, self._stage_fade_paint)
         canvas.restore()
         canvas.restore()
+        self._flash_lift(canvas)
         if alpha < 1.0:
             canvas.restore()
 
@@ -1019,8 +1046,7 @@ class Scene:
         rms_now = self.wordfx.rms_at(t_now)
         base = line_top + self.fonts.baseline(size)
         recipe = spot = None
-        short = p_fx.duration_mode == "accent" or fx_use.match.end_ms - fx_use.match.begin_ms < 250  # WordFX's own rule: no particles
-        if id(L) in self._fly_lines and word.fx is not None and not self.engine.p.reduce and not short:
+        if id(L) in self._fly_lines and word.fx is not None and not self.engine.p.reduce and not self._short(fx_use):
             recipe = standard_recipe(word.fx.match.categories, word.text, word.fx.match.lemma)
         if recipe is not None:
             spot = self._spot(word, letters, size, fx_use, recipe, onsets)
@@ -1050,6 +1076,13 @@ class Scene:
 
             def under(i, lx, ly):
                 self._letterfx.ignite(canvas, spot, i, lx, ly, t_now, strength)
+        elif recipe == "photo":  # the letters develop: this focus pull stands in for the word-wide blur
+            strength = min(1.0, self.wordfx.intensity * 1.5)
+            p_adapted = replace(p_adapted, blur_em=0.0)
+            spot.invert = fx_config.FX.focus_invert and word.fx.match.lemma in UNFOCUS
+
+            def body(i, lx, ly, color, alpha):
+                return self._letterfx.develop(canvas, spot, i, lx, ly, color, alpha, t_now, strength)
         elif recipe == "cloud":  # the letters themselves deform into cloud
             strength = min(1.0, self.wordfx.intensity * 1.5)
 
@@ -1116,7 +1149,7 @@ class Scene:
                                            tuple((lt.x, lt.w) for lt in letters), begin, end, fx_item.params.seed, recipe,
                                            windows=tuple((onset, 0.0) for onset in onsets) if len(onsets) == len(letters) else (),
                                            ends=getattr(word, "syllable_ends", None) or tuple(part.e for part in word.parts for _ in part.text),
-                                           valence=self.wordfx.feeling(fx_item.match.line, begin))
+                                           valence=self.wordfx.feeling(fx_item.match.line, begin), gain=self._flashes.get(begin, 1.0))
         return spot
 
     def _wipe(self, x, w, p, ba, da, size, a=1.0, fw=FW, rgb=(255, 255, 255)):

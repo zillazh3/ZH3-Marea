@@ -59,7 +59,16 @@ FAMILIES = {
              frozenset("vivir vida vivo esencia esencial curar aliviar alivio sanar respirar respiro florecer renacer life alive essence "
                        "essential heal relief breathe breathing bloom blooming".split())
              | {"to live", "wanna live", "only live", "let me live", "live forever", "live again"}),
+    "photo": (frozenset({"photo"}),
+              frozenset("foto fotografia fotografiar enfocar enfoque desenfocar desenfoque desenfocado retrato camara photo photograph "
+                        "picture focus unfocus blur camera snapshot".split())
+              | {"foto mental", "tomar una foto", "sacar una foto", "mental picture", "mental photo", "take a picture", "take a photo",
+                 "in focus", "out of focus"}),
 }
+# photo words that ask to lose the focus: with `focus_invert` they blur as they are sung instead of sharpening
+UNFOCUS = frozenset({"desenfocar", "desenfoque", "desenfocado", "unfocus", "blur", "out of focus"})
+FLASH_RGB = (255, 244, 224)
+REFORM_S = 0.4  # an effect that left a word unlike itself gives it back over this long
 # a cloud's mood, by the feeling around its word: below the first it storms, above the second the sun catches it
 STORM_BELOW, SUN_ABOVE = -0.2, 0.2
 BOLT = (176, 204, 255)
@@ -94,6 +103,8 @@ class Spot:
     colors: tuple | None = None  # purge recipes: (ink it sheds, light it turns into)
     ends: tuple = ()  # per letter, when its syllable ends: a fire word's letter catches fire then
     valence: float = 0.0  # the feeling around the word (FxPlan.feeling), -1 sad .. 1 happy
+    gain: float = 1.0  # photo words: the flash is softer when another one went off moments before
+    invert: bool = False  # photo words: lose the focus instead of finding it
 
 
 def word_recipe(text):
@@ -161,6 +172,13 @@ def _count(n):
     return max(1, round(n * density)) if n > 0 and density > 0.0 else 0
 
 
+def flash_level(age):
+    """0..1 brightness of a camera flash `age` seconds after it goes off: a 30 ms rise and an exponential fall, once."""
+    if age < 0.0:
+        return 0.0
+    return _smooth(age / 0.03) * math.exp(-max(0.0, age - 0.03) / max(0.05, config.FX.flash_decay_s))
+
+
 def cloud_mood(valence):
     return "storm" if valence <= STORM_BELOW else "sun" if valence >= SUN_ABOVE else "pearl"
 
@@ -213,6 +231,9 @@ class LetterFx:
         self._blade.quadTo(-0.15, -0.85, 1.0, 0.0)
         self._blade.quadTo(-0.05, 0.65, -1.0, 0.0)
         self._blade.close()
+        self._blurred = skia.Paint(AntiAlias=True)
+        self._exposed = skia.Paint(AntiAlias=True, BlendMode=skia.BlendMode.kPlus)
+        self._blurs = {}  # sigma in quarter px -> mask filter
 
     def draw(self, canvas, spot, t, rgb, strength):
         """`strength` 0..1 (the Semantic slider); `rgb` is the effect color already readable on the background."""
@@ -578,6 +599,52 @@ class LetterFx:
             a = fade * _smooth(seen / 0.5) * (0.15 + 0.85 * flicker * flicker)
             self.glint.glow(canvas, x, y, em * 0.3, light, 0.75 * a)
             self.glint.glow(canvas, x, y, em * 0.09, core, a)
+
+    # ---- photo: a flash as the word starts, then each letter comes into focus and develops its color as it is sung -----------
+    def _photo(self, canvas, spot, t, age, rgb, fade):
+        level = flash_level(t - _sung_at(spot, 0)) * min(0.7, config.FX.flash_peak) * spot.gain * fade  # hard cap: photosensitivity
+        if level < 0.01:
+            return
+        em = spot.font.getSize()
+        canvas.save()
+        canvas.translate((spot.left + spot.right) / 2, (spot.top + spot.bottom) / 2)
+        canvas.scale((spot.right - spot.left) / 2 + 1.3 * em, 1.5 * em)
+        self.glint.glow(canvas, 0.0, 0.0, 1.0, FLASH_RGB, level, bloom=True)
+        self.glint.glow(canvas, 0.0, 0.0, 0.55, WHITE, level, bloom=True)
+        canvas.restore()
+
+    def _blur(self, sigma):
+        key = max(1, round(sigma * 4))
+        mask = self._blurs.get(key)
+        if mask is None:
+            if len(self._blurs) >= 128:
+                self._blurs.clear()
+            mask = self._blurs[key] = skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, key / 4)
+        return mask
+
+    def develop(self, canvas, spot, i, x, y, color, alpha, t, strength):
+        """Draw letter `i` still developing: soft, washed out and overexposed. False once it is sharp (the caller draws it)."""
+        if t < spot.begin or strength <= 0.0 or i >= len(spot.text) or not spot.text[i].strip():
+            return False
+        onset = _sung_at(spot, i)
+        done = spot.ends[i] if i < len(spot.ends) else spot.end
+        p = _smooth((t - onset) / max(0.05, min(done, spot.end) - onset))
+        soft = p * (1.0 - _smooth((t - spot.end) / REFORM_S)) if spot.invert else 1.0 - p
+        soft *= strength
+        if soft < 0.02:
+            return False
+        em = spot.font.getSize()
+        gray = 0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2]
+        washed = lerp_rgb(color, (round(gray),) * 3, config.FX.develop_desat * soft)
+        washed = lerp_rgb(washed, WHITE, config.FX.develop_exposure * soft)
+        sigma = config.FX.develop_blur_em * em * soft
+        self._blurred.setMaskFilter(self._blur(sigma))
+        self._blurred.setColor(_argb(washed, alpha))
+        canvas.drawString(spot.text[i], x, y, spot.font, self._blurred)
+        self._exposed.setMaskFilter(self._blur(2.5 * sigma))
+        self._exposed.setColor(_argb(WHITE, alpha * config.FX.develop_exposure * soft))
+        canvas.drawString(spot.text[i], x, y, spot.font, self._exposed)
+        return True
 
     # ---- sky, sun, night: each sung letter takes the colors of its sky, over the light that sky gives -------------------------
     def paint(self, canvas, spot, i, x, y, color, alpha, t, strength, light=False, bg=None):
