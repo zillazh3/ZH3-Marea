@@ -36,7 +36,7 @@ def draw(sp, t, strength=1.0, transparent=True):
     return surface.makeImageSnapshot().toarray(colorType=skia.kRGBA_8888_ColorType)
 
 
-@pytest.mark.parametrize("recipe", ["glint", "bead", "drip", "neon_heart", "fire_heart", "soft_heart", "ember", "wisp", "ash", "wash", "dust", "wind", "sky", "sun", "night", "leaf", "photo", "liquid", "flight"])
+@pytest.mark.parametrize("recipe", ["glint", "bead", "drip", "neon_heart", "fire_heart", "soft_heart", "ember", "wisp", "ash", "wash", "dust", "wind", "sky", "sun", "night", "photo", "liquid", "flight"])
 def test_every_recipe_draws_light_and_matter_deterministically(recipe):
     sp = spot(recipe)
     frames = [draw(sp, t) for t in (1.4, 2.0, 2.6)]

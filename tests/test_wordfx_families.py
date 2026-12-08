@@ -8,7 +8,7 @@ from marea.engine.engine import Params
 from marea.model.background import BackgroundConfig
 from marea.model.lyrics import Line, Lyrics, Syllable
 from marea.render import scene as scene_mod
-from marea.render.letterfx import LetterFx, Spot, exit_pace, exit_seconds, flash_level, standard_recipe
+from marea.render.letterfx import LetterFx, Spot, exit_pace, exit_seconds, flash_level, plant, standard_recipe
 from marea.render.scene import Scene
 from marea.render.text import Fonts
 from marea.wordfx import config
@@ -243,6 +243,39 @@ def test_a_flight_letter_is_partly_cloud_while_sung():
     plain, half = held(0.0)[..., 3] > 127, held(0.5)[..., 3] > 127
     assert half.sum() > 1.03 * plain.sum()  # it swelled
     assert (plain & half).sum() > 0.85 * plain.sum()  # and it is still its letters
+
+
+def vine(t: float, text: str = "VIDA", strength: float = 1.0) -> np.ndarray:
+    """Only the vine: the fireflies and loose leaves are switched off."""
+    previous = config.set_fx(config.with_fx(leaf_count=0, firefly_count=0))
+    try:
+        surface = skia.Surface(420, 300)
+        surface.getCanvas().clear(skia.ColorTRANSPARENT)
+        surface.getCanvas().translate(40, 180)
+        LetterFx().draw(surface.getCanvas(), spot("leaf", text), t, (155, 227, 126), strength)
+        return surface.makeImageSnapshot().toarray(colorType=skia.kRGBA_8888_ColorType)
+    finally:
+        config.set_fx(previous)
+
+
+def test_a_vine_leafs_out_one_syllable_at_a_time_and_stays():
+    sp = spot("leaf", "VIDA")  # one syllable per letter, 0.5 s each from 1.0 s
+    leaves = plant(sp)[3]
+    assert len(leaves) == 4 * config.FX.vine_leaves
+    born = sorted(leaf[4] for leaf in leaves)
+    assert born[0] >= sp.ends[0] and born[-1] >= sp.ends[-1]  # none before its syllable is over
+    assert sum(b <= sp.ends[1] + 0.1 for b in born) == 2 * config.FX.vine_leaves
+    assert not vine(0.9)[..., 3].any() and not vine(2.0, strength=0.0)[..., 3].any()
+    area = [int((vine(t)[..., 3] > 127).sum()) for t in (1.3, 2.2, 3.7)]
+    assert 0 < area[0] < area[1] < area[2]
+    assert (vine(30.0)[..., 3] > 127).sum() > 0.8 * area[2]  # long after the word: still there
+    assert np.array_equal(vine(2.2), vine(2.2))
+
+
+def test_a_long_word_grows_no_more_than_its_cap():
+    leaves = plant(spot("leaf", "extraordinariamentevolandoyviva", 40.0, seconds=8.0))[3]
+    assert len(leaves) == config.FX.vine_max_leaves
+    assert max(leaf[0] for leaf in leaves) > 0.9 * 31 * 40 * 0.4  # spread to the end of the word, not bunched at its start
 
 
 FAMILY_WORDS = {"leaf": "vida", "photo": "foto", "liquid": "agua", "flight": "volar"}

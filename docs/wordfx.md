@@ -133,7 +133,7 @@ pure function of the timestamp, and is left out with reduced motion, in loop mod
 
 | Family | Words | While sung | After the word | Code |
 |---|---|---|---|---|
-| Life | vivir, vida, esencia, curar, sanar, aliviar, respirar, florecer, renacer / life, alive, essence, heal, relief, breathe, bloom | leaves sprout and turn in a breeze, fireflies gather at the sung syllable | they drift off (0.8 s) | `LetterFx._leaf` |
+| Life | vivir, vida, esencia, curar, sanar, aliviar, respirar, florecer, renacer / life, alive, essence, heal, relief, breathe, bloom | a vine climbs the word and leafs out as each syllable ends; loose leaves and fireflies around it | the vine stays until the line leaves | `LetterFx._vine`, `_leaf` |
 | Photo | foto, fotografiar, enfocar, desenfocar, retrato, cámara / photo, picture, focus, blur, camera, snapshot | a camera flash, then each letter goes from soft and washed out to sharp and in color | nothing left | `_photo`, `develop` |
 | Water | agua, tsunami, fuente, ola, mar, lluvia, río, océano / water, fountain, wave, ocean, sea, rain, river | letters fill with water that sloshes, runs along the word, drips and bends the picture behind | they melt into one moving pool and shed drops (1.8 s), then come back | `pour`, `_liquid`, `marea/render/waterform.py` |
 | Flight | volar, vuelo, alas, talarias, elevar, despegar / fly, flight, wings, soar, take off | letters turn halfway into cloud and float over haze and streaks, shedding feathers | they take off into cloud (1.7 s), then come back | `soar`, `_flight` |
@@ -146,7 +146,8 @@ section *letter families*):
 | Field | Default | What it changes |
 |---|---|---|
 | `letter_density` | 1.0 | quality dial for every family particle count (0 = none, at most 2) |
-| `leaf_count`, `firefly_count` | 6, 7 | life particles per word |
+| `vine_leaves`, `vine_max_leaves`, `vine_grow_s` | 2, 24, 0.5 | leaves per letter (0 = no vine), cap per word, seconds to unfurl |
+| `leaf_count`, `firefly_count` | 3, 7 | loose leaves and fireflies per word |
 | `flash_peak`, `flash_decay_s` | 0.55, 0.16 | flash brightness (never above 0.7) and how fast it dies |
 | `flash_cooldown_s`, `flash_soft` | 4.0, 0.35 | a flash this soon after the previous one fires at this share |
 | `develop_blur_em`, `develop_exposure`, `develop_desat` | 0.09, 0.35, 0.85 | how a letter looks before it develops |

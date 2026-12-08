@@ -7,6 +7,7 @@ words are painted with theirs.
 """
 import math
 import string
+from bisect import bisect_left
 from dataclasses import dataclass, replace
 
 import skia
@@ -112,6 +113,7 @@ class Spot:
     gain: float = 1.0  # photo words: the flash is softer when another one went off moments before
     invert: bool = False  # photo words: lose the focus instead of finding it
     pace: float = 1.0  # below 1 a word that melts or takes off does it faster: its line is about to leave
+    vine: tuple | None = None  # life words: the stem and leaves, planted on first use
 
 
 def word_recipe(text):
@@ -189,6 +191,59 @@ def exit_pace(exit_s, room):
     return max(0.75, min(1.0, room / (exit_s + REFORM_S)))
 
 
+def _unfurl(x):
+    """0..1, quick to open and slow to settle."""
+    return 1.0 - (1.0 - max(0.0, min(1.0, x))) ** 3
+
+
+def _deepen(rgb):
+    """The word's own color as foliage: more saturated and darker, so a leaf reads against the letters it grows on."""
+    gray = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+    return tuple(int(max(0.0, min(255.0, (gray + (c - gray) * 1.9) * 0.74))) for c in rgb)
+
+
+def plant(spot):
+    """A life word's vine, a pure function of the word: (stem path, its measure, (x, distance along it) samples, leaves).
+    The stem climbs from the baseline to the ascenders and back; each leaf is (x, y, aim degrees, length, born at, blossom, phase)."""
+    em = spot.font.getSize()
+    left = spot.letters[0][0] - 0.05 * em
+    right = spot.letters[-1][0] + spot.letters[-1][1] + 0.08 * em
+    turn = 6.28 * hash01(spot.seed, 6000)
+
+    def height(x):
+        wave = math.tanh(2.2 * math.sin(6.2832 * (x - left) / (1.5 * em) + turn)) / math.tanh(2.2)  # lingers high and low
+        return -em * (0.33 + 0.4 * wave) + em * 0.04 * noise1(spot.seed + 6010, x / (0.3 * em))
+
+    steps = max(8, int((right - left) / (0.08 * em)))
+    points = [(left + (right - left) * i / steps, height(left + (right - left) * i / steps)) for i in range(steps + 1)]
+    stem = skia.Path()
+    stem.moveTo(*points[0])
+    for (x0, y0), (x1, y1) in zip(points[1:-1], points[2:]):
+        stem.quadTo(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2)
+    stem.lineTo(*points[-1])
+    measure = skia.PathMeasure(stem, False)
+    total = measure.getLength()
+    samples = [(measure.getPosTan(total * i / 64)[0].x(), total * i / 64) for i in range(65)]
+
+    inked = [k for k in range(min(len(spot.letters), len(spot.text))) if spot.text[k].strip()]
+    each = _count(config.FX.vine_leaves)
+    slots = each * len(inked)
+    count = min(slots, max(0, config.FX.vine_max_leaves))
+    leaves, order = [], {}
+    for i in range(count):
+        slot = i * slots // count  # a long word thins out evenly instead of running out of leaves
+        k, j = inked[slot // each], slot % each
+        h = lambda salt: hash01(spot.seed, salt, i)  # noqa: E731
+        x0, w = spot.letters[k]
+        x = x0 + w * (j + 0.2 + 0.6 * h(6100)) / each
+        y = height(x)
+        end = spot.ends[k] if k < len(spot.ends) else spot.end
+        order[end] = order.get(end, -1) + 1  # one after another inside their syllable
+        leaves.append((x, y, (-90.0 if y < -0.33 * em else 90.0) + 100.0 * (h(6110) - 0.5), em * (0.3 + 0.13 * h(6120)),
+                       end + 0.06 * order[end], h(6130) < 0.18, 6.28 * h(6140)))
+    return stem, measure, samples, tuple(leaves)
+
+
 def flash_level(age):
     """0..1 brightness of a camera flash `age` seconds after it goes off: a 30 ms rise and an exponential fall, once."""
     if age < 0.0:
@@ -256,6 +311,8 @@ class LetterFx:
         self._blurred = skia.Paint(AntiAlias=True)
         self._exposed = skia.Paint(AntiAlias=True, BlendMode=skia.BlendMode.kPlus)
         self._blurs = {}  # sigma in quarter px -> mask filter
+        self._foliage = {}  # color -> leaf image
+        self._sprig = skia.Path()  # the grown part of a stem
 
     def draw(self, canvas, spot, t, rgb, strength):
         """`strength` 0..1 (the Semantic slider); `rgb` is the effect color already readable on the background."""
@@ -265,6 +322,8 @@ class LetterFx:
             fade = (1.0 - _smooth(((t - spot.end) / spot.pace - 0.6 * tail) / (0.4 * tail))) * strength
         else:
             fade = (1.0 - _smooth((t - spot.end) / TAIL_S)) * strength
+        if spot.recipe == "leaf" and age >= 0.0 and strength > 0.0:  # what has grown stays for as long as the line does
+            self._vine(canvas, spot, t, rgb, strength)
         if age < 0.0 or fade <= 0.0 or spot.recipe == "cloud":  # a cloud is its letters themselves: see `morph`
             return
         getattr(self, "_" + spot.recipe)(canvas, spot, t, age, rgb, fade)
@@ -604,6 +663,85 @@ class LetterFx:
             canvas.drawLine(-0.9, 0.0, 0.55, 0.0, self._stroke)
             canvas.restore()
         self._fireflies(canvas, spot, t, age, spot.colors[1] if spot.colors else rgb, fade)
+
+    def _leaf_image(self, rgb):
+        """One leaf, stem end at the left, painted once per color: blade, midrib and side veins."""
+        image = self._foliage.get(rgb)
+        if image is None:
+            if len(self._foliage) >= 32:
+                self._foliage.clear()
+            surface = skia.Surface(128, 64)
+            canvas = surface.getCanvas()
+            canvas.clear(skia.ColorTRANSPARENT)
+            blade = skia.Path()
+            blade.moveTo(2, 32)
+            blade.cubicTo(30, -6, 88, 4, 126, 32)
+            blade.cubicTo(88, 60, 30, 70, 2, 32)
+            blade.close()
+            light = tuple(int(v) for v in lerp_rgb(rgb, WHITE, 0.45))
+            shade = tuple(int(v) for v in lerp_rgb(rgb, (0, 0, 0), 0.35))
+            canvas.drawPath(blade, skia.Paint(AntiAlias=True, Shader=skia.GradientShader.MakeLinear(
+                [(0, 0), (128, 64)], [_argb(light, 1.0), _argb(rgb, 1.0), _argb(shade, 1.0)])))
+            line = skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeWidth=3.0, Color=_argb(light, 0.9))
+            canvas.drawLine(2, 32, 108, 32, line)
+            line.setStrokeWidth(1.8)
+            for x in (30, 52, 74):
+                canvas.drawLine(x, 32, x + 18, 16, line)
+                canvas.drawLine(x, 32, x + 18, 48, line)
+            line.setStrokeWidth(2.5)
+            line.setColor(_argb(shade, 0.9))
+            canvas.drawPath(blade, line)
+            image = self._foliage[rgb] = surface.makeImageSnapshot()
+        return image
+
+    def _vine(self, canvas, spot, t, rgb, strength):
+        """A stem climbing the word as it is sung; each syllable's leaves unfurl when it ends, then sway."""
+        if _count(config.FX.vine_leaves) == 0 or config.FX.vine_max_leaves <= 0:
+            return
+        if spot.vine is None:
+            spot.vine = plant(spot)
+        stem, measure, samples, leaves = spot.vine
+        front = samples[0][0]
+        for k, (x, w) in enumerate(spot.letters):
+            p = _smooth((t - _sung_at(spot, k)) / 0.35)
+            if p > 0.0:
+                front = max(front, x + w * p)
+        if front <= samples[0][0]:
+            return
+        i = min(len(samples) - 1, bisect_left(samples, (front,)))
+        (xa, da), (xb, db) = samples[max(0, i - 1)], samples[i]
+        reach = db if front >= xb else da + (db - da) * (front - xa) / max(1e-6, xb - xa)
+        em = spot.font.getSize()
+        green = _deepen(rgb)
+        self._sprig.rewind()
+        measure.getSegment(0.0, reach, self._sprig, True)
+        for width, color, a in ((0.045, tuple(int(v) for v in lerp_rgb(green, (0, 0, 0), 0.3)), 1.0), (0.015, green, 0.9)):
+            self._stroke.setColor(_argb(color, a * strength))
+            self._stroke.setStrokeWidth(max(1.0, width * em))
+            canvas.drawPath(self._sprig, self._stroke)
+        image = self._leaf_image(green)
+        grow_s = max(0.05, config.FX.vine_grow_s)
+        petal = tuple(int(v) for v in lerp_rgb(spot.colors[1] if spot.colors else rgb, WHITE, 0.55))
+        self._sprite.setAlphaf(min(1.0, strength))
+        for x, y, aim, length, born, blossom, phase in leaves:
+            grown = _unfurl((t - born) / grow_s)
+            if grown <= 0.0:
+                continue
+            canvas.save()
+            canvas.translate(x, y)
+            canvas.rotate(aim * (0.25 + 0.75 * grown) + 7.0 * math.sin(1.7 * t + phase))  # it opens out, then lives in the breeze
+            r = length * grown
+            canvas.drawImageRect(image, skia.Rect.MakeLTRB(0.0, -0.27 * r, r, 0.27 * r), _SAMPLING, self._sprite)
+            canvas.restore()
+            bloom = _unfurl((t - born - 0.6 * grow_s) / grow_s) if blossom else 0.0
+            if bloom > 0.0:
+                self._fill.setColor(_argb(petal, strength))
+                for k in range(5):
+                    angle = 1.2566 * k + phase
+                    canvas.drawCircle(x + 0.055 * em * bloom * math.cos(angle), y + 0.055 * em * bloom * math.sin(angle),
+                                      0.042 * em * bloom, self._fill)
+                self._fill.setColor(_argb((255, 214, 90), strength))
+                canvas.drawCircle(x, y, 0.032 * em * bloom, self._fill)
 
     def _fireflies(self, canvas, spot, t, age, light, fade):
         em = spot.font.getSize()

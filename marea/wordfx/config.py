@@ -82,7 +82,10 @@ class FxConfig:
 
     # ---------------- letter families (Standard style): life, photo, water, flight ----------------
     letter_density: float = 1.0  # quality dial: scales every family particle count (0 = none, at most 2)
-    leaf_count: int = 6  # life words: leaves per word
+    leaf_count: int = 3  # life words: loose leaves drifting off the word
+    vine_leaves: int = 2  # leaves each letter grows on the vine when its syllable ends (0 = no vine)
+    vine_max_leaves: int = 24  # most leaves one word can grow
+    vine_grow_s: float = 0.5  # how long a leaf takes to unfurl
     firefly_count: int = 7  # life words: fireflies per word
     flash_peak: float = 0.55  # photo words: brightness of the flash (0 = off; never above 0.7)
     flash_decay_s: float = 0.16  # how fast the flash dies (e-fold seconds)

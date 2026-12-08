@@ -406,9 +406,10 @@ class Scene:
                         self._liquid_spans.append((w.fx.match.begin_ms / 1000.0, w.fx.match.end_ms / 1000.0 + exit_seconds("liquid")))
                     if recipe == "photo" and not self._short(w.fx):
                         flashes.add(w.fx.match.begin_ms / 1000.0)
-                    if recipe in ("cloud", "liquid", "flight"):  # the engine splits a held syllable into letters; these change by sung syllable
+                    if recipe in ("cloud", "leaf", "liquid", "flight"):  # the engine splits a held syllable into letters; these change by sung syllable
                         w.syllable_ends = tuple(s.end / 1000 for s in word_groups(lyrics.lines[li].syllables)[wi] for _ in s.text)
-                        cloudform.warm(self.fonts.font(100.0), w.text)
+                        if recipe != "leaf":
+                            cloudform.warm(self.fonts.font(100.0), w.text)
                     if recipe in ("fire_heart", "soft_heart"):
                         heart_loop(recipe.split("_")[0], wait=False)  # queued now, so it is ready before the word is sung
                     if recipe in LETTER_FLAMES:
