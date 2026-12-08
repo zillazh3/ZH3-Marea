@@ -979,9 +979,9 @@ class LetterFx:
                 continue
             u = emission[0] / life
             sway = noise1(spot.seed + 5600 + i, 1.6 * emission[0])
-            r = em * (0.13 + 0.06 * h(5510))
+            r = em * (0.32 + 0.14 * h(5510))
             canvas.save()
-            canvas.translate(x0 + em * ((0.2 + 0.5 * h(5520)) * u + 0.22 * sway), -em * (0.35 + 0.4 * h(5530)) + em * 0.75 * u * u)
+            canvas.translate(x0 + em * ((0.2 + 0.5 * h(5520)) * u + 0.22 * sway), -em * (0.9 + 0.35 * h(5530)) + em * 0.8 * u * u)  # clear of the letters, so they read
             canvas.rotate(28.0 * sway + 40.0 * (h(5540) - 0.5))
             canvas.scale(r, r)
             a = _smooth(u / 0.15) * (1.0 - _smooth((u - 0.55) / 0.45)) * fade
