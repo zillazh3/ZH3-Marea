@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from marea.engine.curves import smoothstep
 
-LIFT_CAP, SCALE_CAP = 0.09, 0.08  # tope de la suma sílaba + capa (em / escala sobre 1.0)
+LIFT_CAP, SCALE_CAP = 0.14, 0.11  # tope de la suma sílaba + capa (em / escala sobre 1.0)
 PRE, POST = 0.35, 0.65  # reparto de la ventana de la ola antes / después de la cresta
 SPREAD, D_MIN, D_MAX = 4.0, 0.16, 0.6  # ventana = SPREAD × tiempo por carácter, acotada (s)
 STEP_MIN, STRETCH_MAX = 0.025, 2.0  # menos de 25 ms entre crestas no se distingue a 60 fps: se abren hasta 2× alrededor del centro

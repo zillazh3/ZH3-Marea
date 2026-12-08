@@ -5,7 +5,7 @@ a paso fijo, así que dos corridas iguales producen estados idénticos. El rende
 Las unidades de longitud son px de diseño (letra de 42 px) o em, según el campo.
 """
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable
 
 from marea.engine import curves, motion
@@ -71,8 +71,8 @@ class Part:
 
     def __init__(self, text, b, e):
         self.text, self.b, self.e = text, b, e
-        self.S = Spr(1.0, 0.88, 1.0)  # S and Y drive the letters of emphasised words: critically damped, so they never ring
-        self.Y = Spr(0.0, 1.45, 1.0)
+        self.S = Spr(1.0, 1.3, 1.0)  # S and Y drive the letters of emphasised words: critically damped, so they never ring
+        self.Y = Spr(0.0, 2.1, 1.0)
         self.G = Spr(0, 1.18, 0.56)
         self.p = 0.0  # progreso del wipe de la sílaba, o de la letra en palabras con énfasis
         self.sb, self.se, self.j, self.k = b, e, 0, 1  # letra: inicio y fin de su sílaba, su posición en ella y cuántas letras tiene
@@ -473,12 +473,13 @@ class Engine:
         # la capa por carácter vive desde que la línea se activa hasta que su cola termina (POST_MARGIN tras el fin): depende solo del
         # tiempo, así que una línea que sale del rango termina su movimiento en vez de cortarse
         pf = motion.resolve(P.motion, P.reduce, L.motion) if ta <= t <= L.end + motion.POST_MARGIN else None
+        wave = pf and replace(pf, lift=pf.lift * TUNING.wave_lift_gain, swell=pf.swell * TUNING.wave_swell_gain)
         for wi, w in enumerate(L.words):
             dip = motion.enter_dip(pf, P.motion_amt, t, ta, wi) * w.amp if pf else 0.0
             w.p = _prog(t, w.b, w.e)
             bgk = 2 if w.bg else 1
             if not w.emph:
-                self._render_syllable_word(w, L.approx, on, fl, pf, dip, bgk, t, dt, snap)
+                self._render_syllable_word(w, L.approx, on, fl, wave, dip, bgk, t, dt, snap)
             else:
                 self._render_emph_word(w, on, fl, dip, bgk, t, dt, snap)
 
