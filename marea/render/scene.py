@@ -8,7 +8,6 @@ import math
 import weakref
 from typing import TYPE_CHECKING
 from dataclasses import dataclass, replace
-from functools import lru_cache
 
 import numpy as np
 import skia
@@ -67,12 +66,6 @@ class _PhasedBackground:
 
     def draw(self, canvas: skia.Canvas, t: float):
         self.base.draw(canvas, t + self.phase_s)
-
-
-@lru_cache(maxsize=2048)
-def _part_char_widths(fonts, text: str, size: float) -> tuple[float, ...]:
-    """Cached un-kerned per-character widths for a syllable/word part."""
-    return tuple(fonts.text(ch, size)[1] for ch in text)
 
 
 @dataclass
@@ -1065,7 +1058,7 @@ class Scene:
                 front_px = u.p * pw
                 cx = 0.0
                 grow = (u.scale - 1.0) / size  # base renderer scales the word about its centre: each letter drifts by this share of its offset
-                for j, cw in enumerate(_part_char_widths(self.fonts, u.text, size)):
+                for j, cw in enumerate(self.fonts.text(ch, size)[1] for ch in u.text):  # un-kerned; Fonts caches them
                     cw += gap
                     lp = min(1.0, max(0.0, (front_px - cx) / max(1.0, cw)))
                     dy = u.y + (u.wdy[j] if u.wdy else 0.0)
