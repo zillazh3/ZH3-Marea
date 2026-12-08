@@ -1,4 +1,4 @@
-"""The leading-edge sparkle: it sits on the fill edge, lives only while its word is sung and stays off semantic words."""
+"""The light trails: they ride the fill, move smoothly, live only while their word is sung and stay off semantic words."""
 from types import SimpleNamespace
 
 import numpy as np
@@ -32,11 +32,21 @@ def test_the_fill_it_follows_is_the_engine_s():
                 assert sparkle.front_at(w.parts, widths, eng.t) == pytest.approx(engine_front, abs=1e-6), w.text
 
 
-def test_it_fades_in_and_out_around_its_word():
-    assert sparkle.life(0.99, 1.0, 2.0)[0] == 0 and sparkle.life(2.2, 1.0, 2.0)[0] == 0
-    assert 0 < sparkle.life(1.05, 1.0, 2.0)[0] < 1 and sparkle.life(1.5, 1.0, 2.0) == (1.0, 1.0)
-    alpha, swell = sparkle.life(2.09, 1.0, 2.0)
-    assert 0 < alpha < 1 and swell > 1.0
+def test_they_fade_in_and_out_around_their_word():
+    assert sparkle.life(0.99, 1.0, 2.0) == 0 and sparkle.life(2.0 + sparkle.FADE_OUT_S, 1.0, 2.0) == 0
+    assert 0 < sparkle.life(1.05, 1.0, 2.0) < 1 and sparkle.life(1.5, 1.0, 2.0) == 1.0
+    assert 0 < sparkle.life(2.1, 1.0, 2.0) < 1
+
+
+def test_the_motion_is_smoothed_without_lag_or_steps_back():
+    times = [0.8 + i / 240 for i in range(340)]
+    raw = [sparkle.front_at(PARTS, [30.0, 60.0], t) for t in times]
+    soft = [sparkle.smooth_front(PARTS, [30.0, 60.0], t) for t in times]
+    assert all(b >= a - 1e-12 for a, b in zip(soft, soft[1:])) and soft[0] == 0.0 and soft[-1] == pytest.approx(1.0)
+    bend = lambda xs: max(abs(c - 2 * b + a) for a, b, c in zip(xs, xs[1:], xs[2:]))  # how abruptly the speed changes
+    assert bend(soft) < 0.25 * bend(raw)
+    one = [SimpleNamespace(b=1.0, e=2.0)]
+    assert sparkle.smooth_front(one, [90.0], 1.5) == pytest.approx(0.5)  # at a steady pace it sits exactly on the fill
 
 
 def test_estimated_words_hand_the_sparkle_to_the_next_one():
@@ -53,19 +63,13 @@ def frame(t_ms, wordfx=None, **style):
 def test_it_draws_only_while_a_word_is_being_sung():
     sung = frame(12300) - frame(12300, sparkle=False)
     assert np.abs(sung).max() > 20
-    assert np.array_equal(frame(13200), frame(13200, sparkle=False))  # between two lines: every word is lit or not reached
+    assert np.array_equal(frame(13330), frame(13330, sparkle=False))  # between two lines: every word is lit or not reached
     assert np.array_equal(frame(12300, sparkle_amt=0.0), frame(12300, sparkle=False))
 
 
-def test_the_double_trail_can_be_switched_off():
-    assert np.abs(frame(12300) - frame(12300, sparkle_tail=False)).max() > 8
-
-
-def test_the_two_strands_meet_at_the_light_and_wander_apart_behind_it():
-    ys = {side: [sparkle.strand_y(100.0, 500.0 - 10.0 * i, i / 16, side, 70.0, 2.0) for i in range(17)] for side in (-1, 1)}
-    assert ys[-1][0] == ys[1][0] == 100.0
-    assert all(a < b for a, b in zip(ys[-1][6:], ys[1][6:])) and len({round(v, 1) for v in ys[1][6:]}) > 4  # not straight lines
-    assert sparkle.soft_color((210, 210, 210)) == (255, 255, 255)  # a gray cover never turns the light into a colour
+def test_there_are_two_separate_trails_and_a_gray_cover_keeps_them_white():
+    assert len(sparkle.TRAILS) == 2 and abs(sparkle.TRAILS[0][0] - sparkle.TRAILS[1][0]) > 4 * sparkle.WAVE_EM
+    assert sparkle.soft_color((210, 210, 210)) == (255, 255, 255)
 
 
 def test_semantic_words_keep_their_own_effect(monkeypatch):

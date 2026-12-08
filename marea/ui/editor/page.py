@@ -601,7 +601,6 @@ class EditorPage(QWidget):
             (self.cb_bloom, st.get("bloom")),
             (self.cb_credit, st.get("credit")),
             (self.cb_spark, st.get("sparkle")),
-            (self.cb_spark_tail, st.get("sparkle_tail")),
             (self.cb_emph, pa.get("emph")),
             (self.cb_lead, pa.get("lead_scroll", True)),
             (self.cb_reduce, pa.get("reduce")),
@@ -660,7 +659,7 @@ class EditorPage(QWidget):
             for f in fields(src):
                 setattr(dst, f.name, getattr(src, f.name))
         for w, val in ((self.cb_bloom, style.bloom), (self.cb_emph, params.emph),
-                       (self.cb_lead, params.lead_scroll), (self.cb_spark, style.sparkle), (self.cb_spark_tail, style.sparkle_tail),
+                       (self.cb_lead, params.lead_scroll), (self.cb_spark, style.sparkle),
                        (self.cb_fxbg, fx.adapt_bg), (self.cb_wm_glyph, style.wm_glyph)):
             with blocked_signals(w):
                 w.setChecked(bool(val))
@@ -995,7 +994,7 @@ class EditorPage(QWidget):
         self.preview.restyle()
 
     def _read_sparkle(self):
-        self.style.sparkle, self.style.sparkle_tail = self.cb_spark.isChecked(), self.cb_spark_tail.isChecked()
+        self.style.sparkle = self.cb_spark.isChecked()
         self.style.sparkle_amt, self.style.sparkle_size = self.sl_spark.value() / 100, self.sl_spark_size.value() / 100
 
     def _font_changed(self):

@@ -82,10 +82,9 @@ class Style:
     wm_side: str = "left"  # "left" | "right"
     wm_glyph: bool = False  # tres ondas junto al texto
     credit: bool = True  # «Written by… / Provided by…» al final de la letra, como en Spicetify
-    sparkle: bool = True  # a small light on the leading edge of the fill (regular words)
+    sparkle: bool = True  # two soft trails of light riding the fill of regular words
     sparkle_amt: float = 0.7  # its brightness 0..1
-    sparkle_size: float = 1.0  # × its radius
-    sparkle_tail: bool = True  # double wavy trail that stretches with the fill speed
+    sparkle_size: float = 1.0  # × the width of each trail
     # --- look (lo que una Corriente puede cambiar); los valores por omisión son el look de siempre ---
     text_rgb: tuple = (255, 255, 255)  # color de la letra
     glow_rgb: tuple | None = None  # None = el color dominante de la portada, acercado al blanco
@@ -1327,7 +1326,7 @@ class Scene:
                       ba, tint)
 
     def _sparkle(self, canvas, word, x, base, line_top, widths, size, fw, ba, tint):
-        """The leading-edge light of `word`, riding the word's own bounce."""
+        """The trails on the fill of `word`, riding the word's own bounce."""
         st, t = self.style, self.engine.t
         if not st.sparkle or st.sparkle_amt <= 0.0 or not word.b < t < word.hand_off + sparkle.FADE_OUT_S:
             return
@@ -1339,7 +1338,7 @@ class Scene:
             canvas.scale(u.scale, u.scale)
             canvas.translate(-ox, -oy)
         sparkle.draw(canvas, word.parts, widths, x, base - 0.5 * self.fonts.x_height(size), size, fw * size, word.b, word.hand_off,
-                     t, tint, st.sparkle_amt * ba, st.sparkle_size, st.sparkle_tail, self.engine.p.reduce)
+                     t, tint, st.sparkle_amt * ba, st.sparkle_size, self.engine.p.reduce)
         canvas.restore()
 
     def _glyphs(self, canvas, u, blob, x, base, ox, size, oy, text, glow, gap: float = 0.0):

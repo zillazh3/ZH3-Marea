@@ -102,7 +102,6 @@ FIELDS: dict[str, tuple[str, str, str, object]] = {
     "sparkle": ("efectos", "style", "bool", None),
     "sparkle_amt": ("efectos", "style", "num", (0.0, 1.0)),
     "sparkle_size": ("efectos", "style", "num", (0.5, 2.0)),
-    "sparkle_tail": ("efectos", "style", "bool", None),
     "mom_enabled": ("cinematica", "fx", "bool", None),
     "mom_intensity": ("cinematica", "fx", "num", (0.0, 1.0)),
     "mom_frequency": ("cinematica", "fx", "choice", FREQUENCIES),
