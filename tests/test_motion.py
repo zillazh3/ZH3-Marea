@@ -345,12 +345,14 @@ def test_engine_has_no_pre_playback_upward_motion_across_transitions():
 
 
 def test_the_editor_controls_stretch_the_wave_and_still_the_quick_words():
-    def run(**params):
-        quick = [Line(1000, 1300, syllables=[Syllable("tata", 1000, 1300)])]
-        eng = eng_at(1200, quick, **params)
+    def run(end=1300, **params):
+        word = [Line(1000, end, syllables=[Syllable("tata", 1000, end)])]
+        eng = eng_at(1200, word, **params)
         return max((-d for u in line_item(eng, 0).words[0].parts for d in (u.wdy or ())), default=0.0)
 
     assert run(wave_fast=0.0) == 0.0 < run(wave_fast=0.45) < run(wave_fast=1.0)
+    assert run(1700, wave_lift=0.5) < run(1700) < run(1700, wave_lift=2.0)  # the height slider is for slow words only
+    assert run(wave_lift=0.5) == run(wave_lift=2.0)
     lazy = syllable(PROFILES["onda"], 1.0, 1.2, 1.0, 2.0, 4, 0.0, 0.0, 0.0, 0.0, 2.0)
     brisk = syllable(PROFILES["onda"], 1.0, 1.2, 1.0, 2.0, 4, 0.0, 0.0, 0.0, 0.0, 1.0)
     assert -lazy[0][0] < -brisk[0][0]  # twice as slow: still on its way up
