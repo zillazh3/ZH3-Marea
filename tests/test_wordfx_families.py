@@ -130,6 +130,14 @@ def test_a_flash_soon_after_another_is_softer():
     assert [scene._flashes[b] for b in sorted(scene._flashes)] == [1.0, config.FX.flash_soft, 1.0]
 
 
+def test_a_flash_goes_off_at_full_strength_before_the_word_is_filled(monkeypatch):
+    ly = lyric("foto", 2000)
+    strengths = []
+    monkeypatch.setattr(LetterFx, "draw", lambda self, canvas, sp, t, rgb, strength: strengths.append(strength))
+    Scene(ly, demo_cover(), (360, 640), wordfx=build_plan(ly, track_id="flash")).snapshot(1030)
+    assert strengths and strengths[0] > 0.9
+
+
 def test_the_flash_is_brief_and_never_brighter_than_its_cap():
     assert flash_level(-0.01) == 0.0 and flash_level(0.03) == pytest.approx(1.0) and flash_level(0.6) < 0.05
 

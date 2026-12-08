@@ -1157,8 +1157,8 @@ class Scene:
             return
         if recipe is not None:
             rgb = spot.colors[0] if recipe in FAMILIES else TINTS[recipe] if backdrop is None else adapt(TINTS[recipe], backdrop)
-            strength = min(1.0, self.wordfx.intensity * 1.5) * min(1.0, p_wipe_a)
-            self._flying.append((spot, x, base, rgb, strength))
+            lit = ba if recipe == "photo" else p_wipe_a  # a flash goes off before any of its word is filled
+            self._flying.append((spot, x, base, rgb, min(1.0, self.wordfx.intensity * 1.5) * min(1.0, lit)))
         if (recipe is None or recipe in FAMILIES) and (p_fx.particles > 0 or p_fx.sparkle > 0):  # a borrowed effect replaces them
             render.draw_word_particles(canvas, fx_use, letters, x, base, size, t_now, self.engine.p.reduce,
                                        onsets=onsets, backdrop=backdrop, carrier=carrier, wipe_alpha=p_wipe_a,

@@ -626,7 +626,7 @@ class LetterFx:
         canvas.translate((spot.left + spot.right) / 2, (spot.top + spot.bottom) / 2)
         canvas.scale((spot.right - spot.left) / 2 + 1.3 * em, 1.5 * em)
         self.glint.glow(canvas, 0.0, 0.0, 1.0, FLASH_RGB, level, bloom=True)
-        self.glint.glow(canvas, 0.0, 0.0, 0.55, WHITE, level, bloom=True)
+        self.glint.glow(canvas, 0.0, 0.0, 0.55, WHITE, 0.6 * level, bloom=True)
         canvas.restore()
 
     def _blur(self, sigma):
