@@ -66,3 +66,10 @@ def test_a_slow_word_moves_once_as_a_whole_and_never_overshoots():
 def test_the_ramp_is_gradual():
     amps = [play(one_word(("hola", 1000, 1000 + ms)), dt=1 / 60)[0].amp for ms in (340, 420, 480, 540, 610)]
     assert amps[0] == 0.0 and amps[-1] == 1.0 and amps == sorted(amps) and 0.0 < amps[2] < 1.0
+
+
+def test_debug_overlay_flags_backward_steps_and_spikes():
+    from marea.ui.preview import fill_anomalies
+    samples = [(0.00, None, "a", 0.0, 2.0), (0.02, None, "a", 0.04, 2.0), (0.04, None, "a", 0.02, 2.0),
+               (0.06, None, "a", 0.9, 2.0), (0.08, None, "b", 0.0, 2.0), (0.02, None, "b", 0.5, 2.0)]
+    assert fill_anomalies(samples) == [2, 3]  # a new word and a seek back are not errors

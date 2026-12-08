@@ -1,5 +1,6 @@
 """Preview en vivo (9:16, 16:9 o 1:1): mismo Scene y mismo motor que el export, a paso fijo de 1/60 s y resolución reducida."""
 import os
+from collections import deque
 from dataclasses import replace
 from time import perf_counter
 
@@ -44,6 +45,17 @@ def proxy_size(canvas: tuple[int, int], gpu: bool) -> tuple[int, int]:
 
 
 _CHECKER: QPixmap | None = None
+
+
+def fill_anomalies(samples) -> list[int]:
+    """Indexes of the samples whose fill went backwards, or jumped faster than its fastest syllable, within one word."""
+    bad = []
+    for i in range(1, len(samples)):
+        t0, _, word0, p0, _ = samples[i - 1]
+        t1, _, word1, p1, rate = samples[i]
+        if word0 == word1 and t1 > t0 and (p1 < p0 - 1e-6 or p1 - p0 > rate * (t1 - t0) * 1.5 + 1e-3):
+            bad.append(i)
+    return bad
 
 
 def _checkerboard() -> QPixmap:
@@ -133,6 +145,8 @@ class PreviewWidget(QWidget):
         self._on_pointer = None  # Oleaje studio: called with (surface px or None, button down)
         self.loop_playback = True  # False (Oleaje's Loop switch): playback stops at the end of the range instead of wrapping
         QShortcut(QKeySequence("F3"), self, activated=self.toggle_debug)
+        QShortcut(QKeySequence("Shift+F3"), self, activated=self.toggle_fill_debug)
+        self._fill_log: deque | None = None  # dev overlay (Shift+F3): (t, audio ms, word, fill front, fastest rate) of the last 3 s
         self._timer = QTimer(self, interval=TICK_MS, timerType=Qt.PreciseTimer)
         self._timer.timeout.connect(self._tick)
         self._video_frame_ready.connect(self._on_video_frame_ready, Qt.QueuedConnection)
@@ -660,8 +674,29 @@ class PreviewWidget(QWidget):
         self._debug = not self._debug
         self.update()
 
+    def toggle_fill_debug(self):
+        self._fill_log = None if self._fill_log is not None else deque(maxlen=3 * 60)
+        self.update()
+
+    def _sample_fill(self):
+        """The word being sung and how far its fill got, weighted by letter widths like the renderer does."""
+        e = self.scene.engine
+        started = [w for w in e.items[e.active].words if w.b <= e.t]
+        if not started:
+            return
+        word = next((w for w in started if e.t < w.e and not w.bg), started[-1])
+        fonts = getattr(self.scene, "fonts", None)
+        widths = [fonts.text(u.text, 100.0)[1] if fonts else len(u.text) for u in word.parts]
+        total = sum(widths) or 1.0
+        front = sum(w * u.p for u, w in zip(word.parts, widths)) / total
+        rate = max(w / total / max(1e-3, u.e - u.b) for u, w in zip(word.parts, widths))
+        audio = self._audio.current_song_ms() if self.playing else None
+        self._fill_log.append((e.t, audio, (e.active, word.text, word.b), front, rate))
+
     def _draw(self):
         """Eco: while playing, draw every other step (the simulation and the audio sync keep running at 60 Hz, so nothing drifts)."""
+        if self._fill_log is not None:
+            self._sample_fill()
         self._eco_phase ^= 1
         if not (accel.eco and self.playing and self._eco_phase):
             self._render()
@@ -808,6 +843,8 @@ class PreviewWidget(QWidget):
             self._paint_moments_timeline(p, box)
         if self._debug and self.scene:
             self._paint_debug(p, box)
+        if self._fill_log and self.scene:
+            self._paint_fill_debug(p, box)
 
     def _timeline_paths(self, band: QRectF, r0: float, r1: float):
         """One closed envelope path per visible moment, cached while the plan, the clip range and the width stay the same."""
@@ -876,6 +913,40 @@ class PreviewWidget(QWidget):
     def _moments_marks(self) -> dict:
         cin = getattr(self._project, "cinematic", None)
         return cin.moments.marks if cin is not None else {}
+
+    def _paint_fill_debug(self, p: QPainter, box: QRectF):
+        """Audio clock, word progress and progress against time; red dots are backward steps and spikes."""
+        log = list(self._fill_log)
+        t, audio, (_, text, _), front, _ = log[-1]
+        bad = set(fill_anomalies(log))
+        h = box.height() * 0.22
+        band = QRectF(box.left(), box.bottom() - h, box.width(), h)
+        p.save()
+        p.fillRect(band, QColor(0, 0, 0, 190))
+        font = QFontDatabase.systemFont(QFontDatabase.FixedFont)
+        font.setPixelSize(max(10, int(box.width() / 38)))
+        p.setFont(font)
+        p.setPen(QColor(120, 255, 160))
+        clock = f"audio {audio / 1000:8.3f} s  drift {t * 1000 - audio:+6.1f} ms" if audio is not None else "audio n/a"
+        lh = p.fontMetrics().height()
+        p.drawText(QPointF(band.left() + 6, band.top() + lh), f"{clock}   t {t:8.3f} s")
+        p.drawText(QPointF(band.left() + 6, band.top() + 2 * lh), f"{text!r} {front * 100:5.1f} %   bad steps {len(bad)}")
+        plot = band.adjusted(6, 2 * lh + 6, -6, -6)
+        t0 = t - 3.0
+        previous = None
+        for i, (ti, _, word, fi, _) in enumerate(log):
+            if ti < t0 or ti > t:
+                previous = None
+                continue
+            point = QPointF(plot.left() + (ti - t0) / 3.0 * plot.width(), plot.bottom() - fi * plot.height())
+            if previous is not None and previous[0] == word:
+                p.setPen(QPen(QColor(255, 255, 255, 220), 1.5))
+                p.drawLine(previous[1], point)
+            if i in bad:
+                p.setPen(QPen(QColor(255, 70, 70), 6.0, Qt.SolidLine, Qt.RoundCap))
+                p.drawPoint(point)
+            previous = (word, point)
+        p.restore()
 
     def _debug_lines(self) -> list[str]:
         """Text of the F3 overlay. Lag = wall-clock minus simulated time since play began: the preview has no audio clock to drift

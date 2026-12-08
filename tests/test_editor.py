@@ -772,3 +772,17 @@ def test_replace_audio_and_ttml_reset_stale_audio_offset(win, monkeypatch, tmp_p
     monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *_a, **_k: (str(DEMO_TTML), "")))
     e._replace_ttml()
     assert e.project.audio_offset_ms == 0.0 and e.sl_offset.value() == 0
+
+
+def test_fill_debug_overlay_samples_the_sung_word_without_bad_steps(win, qapp):
+    from marea.ui.preview import fill_anomalies
+    pv = win.editor.preview
+    pv.toggle_fill_debug()
+    pv.seek(0)
+    for _ in range(180):
+        pv.scene.engine.advance(1 / 60)
+        pv._draw()
+    pv.grab()
+    assert len(pv._fill_log) > 60 and not fill_anomalies(list(pv._fill_log))
+    pv.toggle_fill_debug()
+    assert pv._fill_log is None
