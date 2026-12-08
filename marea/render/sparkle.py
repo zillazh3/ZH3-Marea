@@ -9,12 +9,12 @@ import skia
 from marea.engine.curves import clamp01, smoothstep
 
 FADE_IN_S, FADE_OUT_S = 0.14, 0.30
-TRAIL_S = 0.5  # seconds of fill each trail covers, so its length follows the fill speed
+TRAIL_S = 0.3  # seconds of fill each trail covers, so its length follows the fill speed
 SMOOTH_S = 0.2  # the motion is averaged over this long around the instant: speed changes and pauses ease instead of stepping
-WIDTH_EM = 0.055  # half width of the coloured ribbon (about 4 px on 1080p lyrics)
-FRONT_EM = 0.7  # length of the brighter front end
-TRAILS = ((-0.17, 0.0), (0.17, 2.4))  # (em from the middle of the x-height, phase of its wave): one trail each
-WAVE_EM, WAVE_LEN_EM, WAVE_HZ = 0.04, 1.4, 0.6  # the slight bend that keeps them from reading as ruled lines
+WIDTH_EM = 0.028  # half width of the coloured ribbon (about 2 px on 1080p lyrics)
+FRONT_EM = 0.35  # length of the brighter front end
+TRAILS = ((-0.11, 0.0), (0.11, 2.4))  # (em from the middle of the x-height, phase of its wave): one trail each
+WAVE_EM, WAVE_LEN_EM, WAVE_HZ = 0.022, 1.0, 0.6  # the slight bend that keeps them from reading as ruled lines
 STEPS = 16
 WHITE = (255, 255, 255)
 # One mesh per trail. Rows across it, in ribbon widths (dense in the middle, for the white core):
