@@ -124,6 +124,46 @@ Classification fixes: `solo`/`sola` no longer trigger the sun (they mean *alone*
 `python -m marea.ui.wordfx_gallery`) previews every category and variant on Spanish and English words in a loop, with sliders for
 intensity, glow and the streak, and copies the changed values as a config snippet.
 
+## Letter families (Standard style)
+
+Four families add a layer on top of a word's own look (color, glow, motion and particles stay). They are picked by the **matched lemma**
+(`FAMILIES` in `marea/render/letterfx.py`), so inflections and accents come from the lexicon, and the word must still carry one of the
+family's categories: a negated word (*no puedo respirar* → anguish) keeps the plain look. Everything is born from sung letters, is a
+pure function of the timestamp, and is left out with reduced motion, in loop mode and on words under 250 ms.
+
+| Family | Words | While sung | After the word | Code |
+|---|---|---|---|---|
+| Life | vivir, vida, esencia, curar, sanar, aliviar, respirar, florecer, renacer / life, alive, essence, heal, relief, breathe, bloom | leaves sprout and turn in a breeze, fireflies gather at the sung syllable | they drift off (0.8 s) | `LetterFx._leaf` |
+| Photo | foto, fotografiar, enfocar, desenfocar, retrato, cámara / photo, picture, focus, blur, camera, snapshot | a camera flash, then each letter goes from soft and washed out to sharp and in color | nothing left | `_photo`, `develop` |
+| Water | agua, tsunami, fuente, ola, mar, lluvia, río, océano / water, fountain, wave, ocean, sea, rain, river | letters fill with water that bends the picture behind | they melt into one pool and shed drops (0.9 s), then come back | `pour`, `_liquid`, `marea/render/waterform.py` |
+| Flight | volar, vuelo, alas, talarias, elevar, despegar / fly, flight, wings, soar, take off | letters float on the wind over haze and streaks, shedding feathers | they take off into cloud (0.8 s), then come back | `soar`, `_flight` |
+
+A word that melts or takes off does it faster when its line is about to leave (`exit_pace`), down to 45 % of the full length.
+
+**Tuning.** The *FX intensity* slider scales all four (full strength from 0.67 up). The rest is in `FxConfig` (`marea/wordfx/config.py`,
+section *letter families*):
+
+| Field | Default | What it changes |
+|---|---|---|
+| `letter_density` | 1.0 | quality dial for every family particle count (0 = none, at most 2) |
+| `leaf_count`, `firefly_count` | 6, 7 | life particles per word |
+| `flash_peak`, `flash_decay_s` | 0.55, 0.16 | flash brightness (never above 0.7) and how fast it dies |
+| `flash_cooldown_s`, `flash_soft` | 4.0, 0.35 | a flash this soon after the previous one fires at this share |
+| `develop_blur_em`, `develop_exposure`, `develop_desat` | 0.09, 0.35, 0.85 | how a letter looks before it develops |
+| `focus_invert` | off | *desenfocar*, *blur*, *unfocus* lose the focus while sung instead of finding it |
+| `water_refract_em`, `water_drops` | 0.05, 4 | refraction distance, drops per word |
+| `flight_lift_em`, `flight_feathers`, `flight_haze` | 0.06, 4, 0.25 | float height, feathers per word, haze presence |
+
+Colors come from the word's own palette (already corrected for the background). Presets do not store these fields (they only keep
+*FX intensity* and *adapt colors*).
+
+**Words left alone on purpose.** *marea* (the app's name), *llorar* and *lágrima* (sadness) are not water words. Bare *live* / *living*
+stays unmatched; only phrases such as *to live* or *live forever* count. *me río* is laughter, not a river. *blur* is also a cloud
+word, but the photo family wins for it.
+
+**Limits.** Chroma and Pliegue keep their own effects. A transparent export has no picture to refract: water letters are tinted and lit
+instead. Refraction copies the whole frame while a water word is on.
+
 ## Context rules (`rules.json`)
 
 Order of application: **phrases → POS guards → reversal → negation → contrast → density limit (max 2 FX words per line, 1 strong)**.
