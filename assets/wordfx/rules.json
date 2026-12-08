@@ -3,6 +3,54 @@
   "_phrases": "Patrón sobre formas o lemas consecutivos; «*» = exactamente una palabra. Gana a las palabras sueltas y el efecto cae en la última palabra de la frase. Los lemas de varias palabras de la biblioteca también actúan como frases.",
   "phrases": [
     {
+      "pattern": "to live",
+      "lang": "en",
+      "categories": [
+        "growth"
+      ],
+      "at": 1
+    },
+    {
+      "pattern": "wanna live",
+      "lang": "en",
+      "categories": [
+        "growth"
+      ],
+      "at": 1
+    },
+    {
+      "pattern": "only live",
+      "lang": "en",
+      "categories": [
+        "growth"
+      ],
+      "at": 1
+    },
+    {
+      "pattern": "let me live",
+      "lang": "en",
+      "categories": [
+        "growth"
+      ],
+      "at": 2
+    },
+    {
+      "pattern": "live forever",
+      "lang": "en",
+      "categories": [
+        "growth"
+      ],
+      "at": 0
+    },
+    {
+      "pattern": "live again",
+      "lang": "en",
+      "categories": [
+        "growth"
+      ],
+      "at": 0
+    },
+    {
       "pattern": "no te recuerdo",
       "lang": "es",
       "categories": [
@@ -802,6 +850,19 @@
   ],
   "_pos_guards": "Formas ambiguas sin etiquetador. La palabra (forma o lema) solo cuenta si ALGUNA condición de keep_if se cumple, y se descarta si ALGUNA de drop_if se cumple (drop_if gana). Condiciones: prev/next (forma o lema de la palabra vecina), line_end, line_start.",
   "pos_guards": [
+    {
+      "_note": "me río: reír, not the river.",
+      "word": "rio",
+      "lang": "es",
+      "drop_if": {
+        "prev": [
+          "me",
+          "te",
+          "se",
+          "nos"
+        ]
+      }
+    },
     {
       "_note": "creo que…: muletilla («creo que sí»), no fe.",
       "word": "creer",
