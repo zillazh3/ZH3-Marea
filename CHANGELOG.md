@@ -7,9 +7,11 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 
 ## [Unreleased]
 
-## [0.2.6] - 2026-12-07
+## [0.2.6] - 2026-12-08
 
 ### Added
+
+- **Words that behave like what they mean (Standard):** *vida*, *sanar* or *bloom* grow a leafy vine that sprouts as each syllable ends, among drifting leaves and fireflies; *foto* or *focus* fire a soft camera flash and come into focus and color as they are sung; *agua*, *mar* or *rain* fill with water that flows and bends the picture behind, then melt into a pool; *volar* or *wings* turn partly into cloud, float, shed feathers and take off. Spanish and English, inflections and accents included. The flash is capped and softened when it repeats, and all of it is left out with reduced motion.
 
 - **Sky, sun and night words (Standard and Chroma Kinetic):** as each letter is sung, *cielo* and *días* take a sunset gradient with a sun rising behind the word; *sol* is born as white light, turns sun yellow, burns with golden fire and sheds gold glitter; *noche* and *noches* flash white, settle from night blue to moon blue and gather faint blue-white twinkles.
 - **Clouds:** in a cloud word, the letters of each syllable deform into cloud shapes from their foot up as it is sung, stay readable, and fly with Oleaje. In a sad verse lightning flashes inside; in a happy one they turn a soft yellow and catch the sun.
