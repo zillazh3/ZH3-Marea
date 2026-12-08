@@ -9,6 +9,7 @@ import math
 import string
 from bisect import bisect_left
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 import skia
 
@@ -17,9 +18,10 @@ from marea.render.atmosphere import (AURA, FIRE, FIRE_FPS, GOLD, LETTER_UNIT, NE
                                      letter_fire, style_of)
 from marea.wordfx import config
 from marea.wordfx._math import lerp_rgb
-from marea.wordfx.anim import hash01, noise1
+from marea.wordfx.anim import hash01 as _hash01, noise1
 from marea.wordfx.contrast import contrast
 
+hash01 = lru_cache(maxsize=1 << 14)(_hash01)  # a word asks for the same few dozen values every frame
 TAIL_S = 0.8  # an effect finishes this long after its word
 CRIMSON = (176, 22, 38)
 _SAMPLING = skia.SamplingOptions(skia.FilterMode.kLinear)
@@ -196,6 +198,7 @@ def _unfurl(x):
     return 1.0 - (1.0 - max(0.0, min(1.0, x))) ** 3
 
 
+@lru_cache(maxsize=64)
 def _deepen(rgb):
     """The word's own color as foliage: more saturated and darker, so a leaf reads against the letters it grows on."""
     gray = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
@@ -204,7 +207,8 @@ def _deepen(rgb):
 
 def plant(spot):
     """A life word's vine, a pure function of the word: (stem path, its measure, (x, distance along it) samples, leaves).
-    The stem climbs from the baseline to the ascenders and back; each leaf is (x, y, aim degrees, length, born at, blossom, phase)."""
+    The stem climbs from the baseline to the ascenders and back; each leaf is (x, y, aim degrees, length, born at, blossom, phase,
+    its box once fully grown)."""
     em = spot.font.getSize()
     left = spot.letters[0][0] - 0.05 * em
     right = spot.letters[-1][0] + spot.letters[-1][1] + 0.08 * em
@@ -239,8 +243,9 @@ def plant(spot):
         y = height(x)
         end = spot.ends[k] if k < len(spot.ends) else spot.end
         order[end] = order.get(end, -1) + 1  # one after another inside their syllable
-        leaves.append((x, y, (-90.0 if y < -0.33 * em else 90.0) + 100.0 * (h(6110) - 0.5), em * (0.3 + 0.13 * h(6120)),
-                       end + 0.06 * order[end], h(6130) < 0.18, 6.28 * h(6140)))
+        length = em * (0.3 + 0.13 * h(6120))
+        leaves.append((x, y, (-90.0 if y < -0.33 * em else 90.0) + 100.0 * (h(6110) - 0.5), length,
+                       end + 0.06 * order[end], h(6130) < 0.18, 6.28 * h(6140), skia.Rect.MakeLTRB(0.0, -0.27 * length, length, 0.27 * length)))
     return stem, measure, samples, tuple(leaves)
 
 
@@ -723,7 +728,7 @@ class LetterFx:
         grow_s = max(0.05, config.FX.vine_grow_s)
         petal = tuple(int(v) for v in lerp_rgb(spot.colors[1] if spot.colors else rgb, WHITE, 0.55))
         self._sprite.setAlphaf(min(1.0, strength))
-        for x, y, aim, length, born, blossom, phase in leaves:
+        for x, y, aim, length, born, blossom, phase, full in leaves:
             grown = _unfurl((t - born) / grow_s)
             if grown <= 0.0:
                 continue
@@ -731,7 +736,8 @@ class LetterFx:
             canvas.translate(x, y)
             canvas.rotate(aim * (0.25 + 0.75 * grown) + 7.0 * math.sin(1.7 * t + phase))  # it opens out, then lives in the breeze
             r = length * grown
-            canvas.drawImageRect(image, skia.Rect.MakeLTRB(0.0, -0.27 * r, r, 0.27 * r), _SAMPLING, self._sprite)
+            box = full if grown >= 1.0 else skia.Rect.MakeLTRB(0.0, -0.27 * r, r, 0.27 * r)
+            canvas.drawImageRect(image, box, _SAMPLING, self._sprite)
             canvas.restore()
             bloom = _unfurl((t - born - 0.6 * grow_s) / grow_s) if blossom else 0.0
             if bloom > 0.0:
@@ -867,7 +873,7 @@ class LetterFx:
             a = _smooth(p / 0.15) * (1.0 - _smooth((p - 0.7) / 0.3)) * fade
             self._streak(canvas, x, max(-0.05 * em, y - em * 0.28 * p), y, em * 0.05, bright, 0.5 * a)
             self._drop(canvas, x, y, em * 0.05, rgb, a)
-        for i in range(2 * count):  # the melt throws them off
+        for i in range(2 * count if t >= spot.end else 0):  # the melt throws them off
             h = lambda salt: hash01(spot.seed, salt, i)  # noqa: E731
             x0, w0 = spot.letters[int(h(4200) * len(spot.letters)) % len(spot.letters)]
             u = (t - spot.end) / spot.pace - 0.08 - 0.6 * exit_seconds("liquid") * h(4210)

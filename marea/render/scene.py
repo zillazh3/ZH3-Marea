@@ -22,7 +22,7 @@ from marea.model.pliegue import PliegueOptions
 from marea.model.cinematic import CinematicConfig
 from marea.model.moments import TUNING as MOMENT_TUNING, MomentPlan, MomentState
 from marea.render.background import Background
-from marea.render import cloudform
+from marea.render import cloudform, waterform
 from marea.render.atmosphere import heart_loop, letter_fire
 from marea.render.cinematic import CinematicBackground, VideoBackground
 from marea.render.letterfx import (EXITS, FAMILIES, FLASH_RGB, LETTER_FLAMES, PAINTED, REFORM_S, TINTS, UNFOCUS, LetterFx, Spot, exit_pace,
@@ -197,6 +197,7 @@ class Scene:
         self._fly_lines, self._spots, self._flying = set(), {}, []  # lines that carry them, their geometry, this line's queue
         self._flashes = {}  # word begin (s) -> strength of its camera flash
         self._liquid_spans, self._behind = [], None  # when water words need the picture behind them, and that picture
+        self._warm_glyph = None  # (font, character) to compile the letter shaders with, once there is a canvas
         self._sky_lines = set()
         self._kin = None  # marea.wordfx.kinetic_bridge.KineticLines, created the first time a kinetic word is drawn
         self.kin_studio = None  # marea.wordfx.kinetic_bridge.KinStudio: only the Oleaje studio's preview sets it
@@ -410,6 +411,7 @@ class Scene:
                         w.syllable_ends = tuple(s.end / 1000 for s in word_groups(lyrics.lines[li].syllables)[wi] for _ in s.text)
                         if recipe != "leaf":
                             cloudform.warm(self.fonts.font(100.0), w.text)
+                            self._warm_glyph = self.fonts.font(100.0), w.text[0]
                     if recipe in ("fire_heart", "soft_heart"):
                         heart_loop(recipe.split("_")[0], wait=False)  # queued now, so it is ready before the word is sung
                     if recipe in LETTER_FLAMES:
@@ -648,6 +650,8 @@ class Scene:
 
     def render_foreground(self, canvas: skia.Canvas, alpha: float = 1.0):
         """Header and lyric block, optionally faded as one layer (an album hands the lyrics over between two songs)."""
+        if self._warm_glyph is not None:
+            self._warm_shaders(canvas)
         self._behind = self._picture_behind(canvas)
         if alpha < 1.0:
             canvas.saveLayerAlpha(None, round(max(0.0, alpha) * 255))
@@ -679,6 +683,22 @@ class Scene:
         if alpha < 1.0:
             canvas.restore()
         self._behind = None
+
+    def _warm_shaders(self, canvas):
+        """Compile the letter shaders off screen on the first frame: a GPU takes ~12 ms the first time, enough to drop a preview
+        frame right as the first water word starts."""
+        (font, ch), self._warm_glyph = self._warm_glyph, None
+        surface = canvas.getSurface()
+        scratch = surface.makeSurface(8, 8) if surface is not None else None
+        if scratch is None:
+            return
+        out, white = scratch.getCanvas(), (255, 255, 255)
+        for behind in (None, scratch.makeImageSnapshot()):  # a transparent export and a picture to bend compile differently
+            waterform.draw_letter(out, font, ch, ink=white, water=white, alpha=1.0, t=0.0, fill=0.5, melt=0.0, shift=0.0, behind=behind,
+                                  refract_em=0.05, amount=1.0)
+        cloudform.draw_letter(out, font, ch, box=(0.0, 0.0, 1.0, 1.0), ink=white, crown=white, foot=white, bolt=white, alpha=1.0, t=0.0,
+                              age=0.0, sung=1.0, most=0.0, tint=0.0, flash=0.0, phase=0.0)
+        scratch.flushAndSubmit()
 
     def _picture_behind(self, canvas):
         """The frame under the lyrics, for water letters to bend; only while one is on, and never on a transparent background."""

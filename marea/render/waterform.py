@@ -14,6 +14,8 @@ from marea.render import cloudform
 SIDE = 0.25  # em around the glyph that the water may use ...
 SAG = 0.55  # ... and below it once it melts
 
+_LINEAR = skia.SamplingOptions(skia.FilterMode.kLinear)
+
 _SKSL = """
 uniform shader field;
 uniform shader behind;
@@ -97,7 +99,7 @@ def draw_letter(canvas, font, ch, *, ink, water, alpha, t, fill, melt, shift, be
     entry = cloudform.glyph_field(font, ch)
     if entry is None:
         return False
-    image, bounds, (left, top) = entry
+    bounds = entry[1]
     em = font.getSize()
     # The engine's springs settle within ~1e-6 of the same pose depending on what was played before, and this shader is sharp enough to
     # turn that into a changed level: draw from a pose snapped far below anything visible, so seeking and exporting match.
@@ -107,15 +109,12 @@ def draw_letter(canvas, font, ch, *, ink, water, alpha, t, fill, melt, shift, be
     canvas.save()
     canvas.setMatrix(matrix)
     scale = max(1e-3, math.hypot(matrix.getScaleX(), matrix.getSkewY()))
-    linear = skia.SamplingOptions(skia.FilterMode.kLinear)
-    place = skia.Matrix.Translate(left * em, top * em)
-    place.preScale(em / cloudform.PIXELS, em / cloudform.PIXELS)
-    field = image.makeShader(skia.TileMode.kClamp, skia.TileMode.kClamp, linear, place)
+    field = cloudform.field_shader(entry, em)
     device = skia.Matrix()
     seen = behind is not None and matrix.invert(device)
     builder = skia.RuntimeShaderBuilder(_effect())
     builder.setChild("field", field)
-    builder.setChild("behind", behind.makeShader(skia.TileMode.kClamp, skia.TileMode.kClamp, linear, device) if seen else field)
+    builder.setChild("behind", behind.makeShader(skia.TileMode.kClamp, skia.TileMode.kClamp, _LINEAR, device) if seen else field)
     for name, value in (("em", em), ("aa", 1.0 / scale), ("t", t % 600.0), ("fill", fill), ("melt", melt), ("shift", shift),
                         ("refraction", refract_em * em), ("seen", 1.0 if seen else 0.0), ("amount", amount)):
         builder.setUniform(name, float(value))

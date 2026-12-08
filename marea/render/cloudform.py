@@ -58,6 +58,7 @@ def _effect():
     return skia.RuntimeEffect.MakeForShader(_SKSL)
 
 
+_LINEAR = skia.SamplingOptions(skia.FilterMode.kLinear)
 _DISK_REV = 1  # bump when `_distances` changes
 _DISK_MAX_BYTES = 16 << 20
 _FIELDS = {}  # (face, character) -> `_field`; by name, since every renderer loads its own copy of the face
@@ -73,6 +74,23 @@ def glyph_field(font, ch):
     return _FIELDS[key]
 
 
+_SHADERS = {}  # (field image, font size) -> its shader, which depends on nothing else
+
+
+def field_shader(entry, em):
+    """The distance field of `glyph_field` laid out for a glyph of size `em` with its origin at (0, 0)."""
+    image, _, (left, top) = entry
+    key = image.uniqueID(), em
+    shader = _SHADERS.get(key)
+    if shader is None:
+        if len(_SHADERS) >= 512:
+            _SHADERS.clear()
+        place = skia.Matrix.Translate(left * em, top * em)
+        place.preScale(em / PIXELS, em / PIXELS)
+        shader = _SHADERS[key] = image.makeShader(skia.TileMode.kClamp, skia.TileMode.kClamp, _LINEAR, place)
+    return shader
+
+
 def warm(font, text):
     """Have every field of `text` ready before it is sung."""
     for ch in set(text):
@@ -86,8 +104,7 @@ def _field(font, ch):
         return None
     name = f"{_DISK_REV}-{diskcache.digest(bytes(path.serialize()), PIXELS, REACH)}.npz"
     value, edges = diskcache.remembered("cloud", name, lambda: _distances(path), _read, _write, _DISK_MAX_BYTES)
-    pixels = np.dstack([value, value, value, np.full_like(value, 255)])
-    image = skia.Image.fromarray(np.ascontiguousarray(pixels), colorType=skia.kRGBA_8888_ColorType, copy=True)
+    image = skia.Image.fromarray(np.ascontiguousarray(value), colorType=skia.kGray_8_ColorType, copy=True)  # one channel is all it holds
     margin = REACH * PIXELS
     return image, skia.Rect.MakeLTRB(*(v / PIXELS for v in edges)), ((edges[0] - margin) / PIXELS, (edges[1] - margin) / PIXELS)
 
@@ -134,16 +151,13 @@ def draw_letter(canvas, font, ch, *, box, ink, crown, foot, bolt, alpha, t, age,
     entry = glyph_field(font, ch)
     if entry is None:
         return False
-    image, bounds, (left, top) = entry
+    bounds = entry[1]
     em = font.getSize()
     matrix = canvas.getTotalMatrix()
     scale = max(1e-3, math.hypot(matrix.getScaleX(), matrix.getSkewY()))
     squash = max(0.2, min(2.0, scale / max(1e-3, math.hypot(matrix.getSkewX(), matrix.getScaleY()))))  # Chroma stretches its words
-    place = skia.Matrix.Translate(left * em, top * em)
-    place.preScale(em / PIXELS, em / PIXELS)
     builder = skia.RuntimeShaderBuilder(_effect())
-    builder.setChild("field", image.makeShader(skia.TileMode.kClamp, skia.TileMode.kClamp,
-                                               skia.SamplingOptions(skia.FilterMode.kLinear), place))
+    builder.setChild("field", field_shader(entry, em))
     for name, value in (("em", em), ("aa", 1.0 / scale), ("squash", squash), ("t", t % 600.0), ("age", age), ("sung", sung), ("most", most),
                         ("tint", tint), ("flash", flash), ("phase", phase)):
         builder.setUniform(name, float(value))

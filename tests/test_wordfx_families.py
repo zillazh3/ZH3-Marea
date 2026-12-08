@@ -272,6 +272,18 @@ def test_a_vine_leafs_out_one_syllable_at_a_time_and_stays():
     assert np.array_equal(vine(2.2), vine(2.2))
 
 
+@pytest.mark.parametrize("word, warms", [("agua", True), ("volar", True), ("vida", False)])
+def test_the_letter_shaders_are_compiled_before_they_are_needed(word, warms, monkeypatch):
+    calls = []
+    monkeypatch.setattr(scene_mod.waterform, "draw_letter", lambda canvas, *a, **kw: calls.append(canvas.getBaseLayerSize().width()) or True)
+    ly = lyric(f"uno {word}", 1400)
+    scene = Scene(ly, demo_cover(), (360, 640), wordfx=build_plan(ly, track_id="warm"))
+    scene.snapshot(1100)  # before the word
+    assert calls == ([8, 8] if warms else [])  # off screen, with and without a picture behind
+    scene.render(skia.Surface(360, 640).getCanvas())
+    assert len(calls) == 2 * warms  # and never again
+
+
 def test_a_long_word_grows_no_more_than_its_cap():
     leaves = plant(spot("leaf", "extraordinariamentevolandoyviva", 40.0, seconds=8.0))[3]
     assert len(leaves) == config.FX.vine_max_leaves
