@@ -26,7 +26,7 @@ from marea.render import cloudform
 from marea.render.atmosphere import heart_loop, letter_fire
 from marea.render.cinematic import CinematicBackground, VideoBackground
 from marea.render.letterfx import (FAMILIES, FLASH_RGB, FLIGHT_EXIT_S, LETTER_FLAMES, LIQUID_EXIT_S, PAINTED, REFORM_S, TINTS, UNFOCUS,
-                                   LetterFx, Spot, flash_level, standard_recipe)
+                                   LetterFx, Spot, exit_pace, flash_level, standard_recipe)
 from marea.render.moments import MomentLayer
 from marea.render.profile import profile_for
 from marea.render.text import (BG_PAD_TOP, CREDIT_GAP_TOP, LINE_H, PAD_L, PAD_R, PAD_V, Fonts, ItemLayout, layout_credit, track_row)
@@ -1066,6 +1066,8 @@ class Scene:
             recipe = standard_recipe(word.fx.match.categories, word.text, word.fx.match.lemma)
         if recipe is not None:
             spot = self._spot(word, letters, size, fx_use, recipe, onsets)
+        if recipe in ("liquid", "flight"):  # leaving and coming back must both fit before the line goes
+            spot.pace = exit_pace(LIQUID_EXIT_S if recipe == "liquid" else FLIGHT_EXIT_S, L.end - spot.end + 0.2)
         if recipe in FAMILIES:  # colored from the word's own palette, already corrected for the background
             spot.colors = (p_adapted.color_to, p_adapted.glow_color or p_adapted.color_from)  # None: the glow inherits the letters
         if recipe == "soft_heart":  # tenderness turns the letters and their glow to gold
@@ -1102,7 +1104,8 @@ class Scene:
         elif recipe in ("liquid", "flight"):  # water fills the letters then melts them; flight floats them then takes them away
             strength = min(1.0, self.wordfx.intensity * 1.5)
             exit_s = LIQUID_EXIT_S if recipe == "liquid" else FLIGHT_EXIT_S
-            gone = smoothstep((t_now - spot.end) / 0.4) * (1.0 - smoothstep((t_now - spot.end - exit_s) / REFORM_S))
+            past = (t_now - spot.end) / spot.pace
+            gone = smoothstep(past / 0.4) * (1.0 - smoothstep((past - exit_s) / REFORM_S))
             if gone > 0.0:  # the halo and the echoes keep the letter's shape where it was: they leave with it
                 p_adapted = replace(p_adapted, glow=p_adapted.glow * (1.0 - gone), trail=p_adapted.trail * (1.0 - gone))
             if recipe == "liquid":

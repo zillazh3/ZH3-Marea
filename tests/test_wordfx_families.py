@@ -7,7 +7,8 @@ from marea.demo_cover import demo_cover
 from marea.engine.engine import Params
 from marea.model.background import BackgroundConfig
 from marea.model.lyrics import Line, Lyrics, Syllable
-from marea.render.letterfx import LetterFx, Spot, flash_level, standard_recipe
+from marea.render import scene as scene_mod
+from marea.render.letterfx import FLIGHT_EXIT_S, LIQUID_EXIT_S, LetterFx, Spot, exit_pace, flash_level, standard_recipe
 from marea.render.scene import Scene
 from marea.render.text import Fonts
 from marea.wordfx import config
@@ -243,8 +244,23 @@ def test_a_scene_adds_each_family_and_reduced_motion_leaves_it_out(family, word,
     Scene(ly, demo_cover(), (360, 640), wordfx=plan).snapshot(2000)
     assert drawn == [family]
     drawn.clear()
-    Scene(ly, demo_cover(), (360, 640), wordfx=plan, params=Params(reduce=True)).snapshot(2000)
+    still = lambda: Scene(ly, demo_cover(), (360, 640), wordfx=plan, params=Params(reduce=True)).snapshot(1030).toarray()  # noqa: E731
+    reduced = still()  # at the instant a flash would go off
     assert not drawn
+    monkeypatch.setattr(scene_mod, "standard_recipe", lambda *a: None)
+    assert np.array_equal(still(), reduced)  # not a single pixel of the new layers
+
+
+@pytest.mark.parametrize("family, hook", [("liquid", "pour"), ("flight", "soar")])
+def test_a_word_is_back_before_its_line_leaves(family, hook):
+    full = exit_s = LIQUID_EXIT_S if family == "liquid" else FLIGHT_EXIT_S
+    assert exit_pace(exit_s, 5.0) == 1.0 and exit_pace(exit_s, 0.2) == 0.45
+    sp = spot(family, "AGUA")
+    plain = hooked(sp, 0.5, hook)
+    sp.pace = exit_pace(full, 0.7)
+    assert np.array_equal(hooked(sp, sp.end + 0.72, hook), plain)
+    sp.pace = 1.0
+    assert not np.array_equal(hooked(sp, sp.end + 0.72, hook), plain)
 
 
 @pytest.mark.parametrize("word", ["a", "extraordinariamentevolandoyviva"])

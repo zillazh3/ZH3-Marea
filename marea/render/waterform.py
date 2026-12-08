@@ -31,12 +31,12 @@ half4 main(float2 p) {
     if (melt > 0.0) {
         float drip = noise(p.x / (0.11 * em) + 17.0 * phase);
         float y = p.y - melt * em * 0.55 * drip * drip * smoothstep(box.y + 0.3 * h, box.w, p.y);
-        q.y = box.w + (y - box.w) / (1.0 - 0.72 * melt);
+        q.y = y / (1.0 - 0.72 * melt);  // toward the baseline, the floor every letter shares
     }
     float d = sd(q);
     if (melt > 0.0) {
-        float2 r = float2((0.5 * (box.z - box.x) + 0.06 * em) * (0.7 + 0.75 * melt), (0.012 + 0.125 * melt) * em);
-        float pool = (length((p - float2(0.5 * (box.x + box.z), box.w + 0.03 * em)) / r) - 1.0) * r.y + (1.0 - melt) * 0.2 * em;
+        float2 r = float2((0.5 * (box.z - box.x) + 0.06 * em) * (0.7 + 0.75 * melt), (0.012 + 0.095 * melt) * em);
+        float pool = (length((p - float2(0.5 * (box.x + box.z), 0.02 * em)) / r) - 1.0) * r.y + (1.0 - melt) * 0.2 * em;
         float k = 0.14 * em;
         float s = clamp(0.5 + 0.5 * (pool - d) / k, 0.0, 1.0);
         d = mix(pool, d, s) - k * s * (1.0 - s);

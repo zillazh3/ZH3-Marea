@@ -113,6 +113,7 @@ class Spot:
     valence: float = 0.0  # the feeling around the word (FxPlan.feeling), -1 sad .. 1 happy
     gain: float = 1.0  # photo words: the flash is softer when another one went off moments before
     invert: bool = False  # photo words: lose the focus instead of finding it
+    pace: float = 1.0  # below 1 a word that melts or takes off does it faster: its line is about to leave
 
 
 def word_recipe(text):
@@ -178,6 +179,11 @@ def _count(n):
     """A family's particle count under the quality dial: none at density 0, never more than twice the default."""
     density = max(0.0, min(2.0, config.FX.letter_density))
     return max(1, round(n * density)) if n > 0 and density > 0.0 else 0
+
+
+def exit_pace(exit_s, room):
+    """How much of its full length an exit may take (and its way back) when the line leaves `room` seconds after the word."""
+    return max(0.45, min(1.0, room / (exit_s + REFORM_S)))
 
 
 def flash_level(age):
@@ -251,7 +257,7 @@ class LetterFx:
     def draw(self, canvas, spot, t, rgb, strength):
         """`strength` 0..1 (the Semantic slider); `rgb` is the effect color already readable on the background."""
         age = t - spot.begin
-        fade = (1.0 - _smooth((t - spot.end) / TAILS.get(spot.recipe, TAIL_S))) * strength
+        fade = (1.0 - _smooth((t - spot.end) / (spot.pace * TAILS.get(spot.recipe, TAIL_S)))) * strength
         if age < 0.0 or fade <= 0.0 or spot.recipe == "cloud":  # a cloud is its letters themselves: see `morph`
             return
         getattr(self, "_" + spot.recipe)(canvas, spot, t, age, rgb, fade)
@@ -576,14 +582,14 @@ class LetterFx:
             wind = noise1(spot.seed + 2600 + i, 1.4 * elapsed + 7.3 * cycle)
             lean = 1.0 if h(2520) > 0.3 else -1.0  # a breeze takes most of them one way
             x = x0 + em * (lean * (0.3 + 0.55 * h(2510)) * u + 0.2 * wind)
-            y = spot.top + (spot.bottom - spot.top) * 0.35 * h(2530) - em * (1.05 * u - 0.55 * u * u)
+            y = spot.top + em * (0.12 * h(2530) - 0.12) - em * (0.95 * u - 0.5 * u * u)
             r = em * (0.17 + 0.09 * h(2540)) * _smooth(elapsed / 0.28)
             a = _smooth(elapsed / 0.1) * (1.0 - _smooth((u - 0.6) / 0.4)) * fade
             flip = math.cos(2.6 * elapsed * (0.7 + 0.6 * h(2550)) + 6.28 * h(2560))  # it turns over in the air
             canvas.save()
             canvas.translate(x, y)
             canvas.rotate(360.0 * h(2570) + 55.0 * wind + 70.0 * u)
-            canvas.scale(r, r * math.copysign(max(0.12, abs(flip)), flip))
+            canvas.scale(r, r * math.copysign(max(0.3, abs(flip)), flip))
             self._fill.setColor(_argb(rgb if flip >= 0.0 else under, a))
             canvas.drawPath(self._blade, self._fill)
             self._stroke.setColor(_argb(vein, 0.7 * a))
@@ -673,7 +679,7 @@ class LetterFx:
         onset = _sung_at(spot, first)
         if t < onset:
             return False
-        over = t - spot.end
+        over = (t - spot.end) / spot.pace
         if over >= LIQUID_EXIT_S:
             back = _smooth((over - LIQUID_EXIT_S) / REFORM_S)
             if back >= 1.0:
@@ -707,7 +713,7 @@ class LetterFx:
         for i in range(count):
             h = lambda salt: hash01(spot.seed, salt, i)  # noqa: E731
             x0, w0 = spot.letters[int(h(4200) * len(spot.letters)) % len(spot.letters)]
-            u = t - spot.end - 0.08 - 0.3 * h(4210)
+            u = (t - spot.end) / spot.pace - 0.08 - 0.3 * h(4210)
             if u < 0.0:
                 continue
             fall = 0.34 + 0.14 * h(4220)
@@ -716,7 +722,7 @@ class LetterFx:
             if u < fall:
                 p = u / fall
                 y = -0.25 * em * h(4260) - 0.35 * em * p + (floor + 0.35 * em) * p * p  # thrown up a little, then it falls
-                self._drop(canvas, x, y, em * (0.045 + 0.025 * h(4270)), rgb, _smooth(u / 0.07) * fade)
+                self._drop(canvas, x, y, em * (0.065 + 0.035 * h(4270)), rgb, _smooth(u / 0.07) * fade)
             else:
                 q = (u - fall) / 0.35
                 if q < 1.0:
@@ -732,7 +738,7 @@ class LetterFx:
         since = t - _sung_at(spot, i)
         if since < 0.0:
             return False
-        over = t - spot.end
+        over = (t - spot.end) / spot.pace
         ch, em, wide = spot.text[i], spot.font.getSize(), spot.letters[i][1]
         if over >= FLIGHT_EXIT_S:
             back = _smooth((over - FLIGHT_EXIT_S) / REFORM_S)
@@ -753,14 +759,22 @@ class LetterFx:
         alpha *= 1.0 - _smooth((gone - 0.45) / 0.55)
         if alpha < 0.004:
             return True
+        if gone > 0.0:  # wisps of cloud stay where it was, spreading as the letter thins out
+            puff = _smooth(gone / 0.6) * (1.0 - _smooth((gone - 0.6) / 0.4)) * strength
+            for k in range(2):
+                self.glint.glow(canvas, x + wide / 2 + dx * (0.35 + 0.4 * k), y - 0.35 * em + dy * (0.35 + 0.4 * k),
+                                em * (0.28 + 0.3 * gone), PUFFS["pearl"][k], 0.34 * puff)
         canvas.save()
         canvas.translate(x + wide / 2 + dx, y + dy)
-        canvas.rotate(tilt + 9.0 * away)
-        canvas.scale(1.0 - 0.12 * away, 1.0 + 0.4 * away)
+        canvas.rotate(tilt + 6.0 * away)
+        canvas.scale(1.0 - 0.2 * away, 1.0 + 0.85 * away)
         canvas.translate(-wide / 2, 0.0)
-        for k in (2, 1):  # faint copies left behind, longer as it speeds up
-            self._fill.setColor(_argb(color, alpha * 0.13 / k))
-            canvas.drawString(ch, 0.0, k * (0.045 * em + 0.2 * em * away), spot.font, self._fill)
+        speed = min(1.0, 3.0 * away)
+        if speed > 0.02:  # soft streaks left behind, only once it is moving fast
+            self._blurred.setMaskFilter(self._blur(0.05 * em))
+            for k in (2, 1):
+                self._blurred.setColor(_argb(color, alpha * speed * 0.22 / k))
+                canvas.drawString(ch, 0.0, k * 0.22 * em * away, spot.font, self._blurred)
         entry = cloudform.glyph_field(spot.font, ch) if gone > 0.0 else None
         if entry is None:
             self._fill.setColor(_argb(color, alpha))
@@ -769,7 +783,7 @@ class LetterFx:
             bounds, (crown, foot) = entry[1], PUFFS["pearl"]
             cloudform.draw_letter(canvas, spot.font, ch, box=(bounds.left() * em, bounds.top() * em, bounds.right() * em, bounds.bottom() * em),
                                   ink=color, crown=crown, foot=foot, bolt=BOLT, alpha=alpha, t=t, age=10.0, sung=0.4,
-                                  most=0.85 * _smooth(gone / 0.7) * strength, tint=0.6, flash=0.0, phase=float(i))
+                                  most=cloudform.MOST * _smooth((gone - 0.25) / 0.6) * strength, tint=0.6, flash=0.0, phase=float(i))
         canvas.restore()
         return True
 
@@ -780,7 +794,7 @@ class LetterFx:
         em = spot.font.getSize()
         pale = tuple(int(v) for v in lerp_rgb(rgb, WHITE, 0.65))
         left, span = spot.left - 0.8 * em, spot.right - spot.left + 1.6 * em
-        rising = 0.9 * em * _smooth((t - spot.end) / FLIGHT_EXIT_S)  # the haze follows the word up
+        rising = 0.9 * em * _smooth((t - spot.end) / (spot.pace * FLIGHT_EXIT_S))  # the haze follows the word up
         count = _count(6)
         for i in range(count):  # soft haze sliding under the word
             h = lambda salt: hash01(spot.seed, salt, i)  # noqa: E731
