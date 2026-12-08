@@ -93,6 +93,9 @@ class FxConfig:
     develop_desat: float = 0.85  # how far its color is washed toward gray
     water_refract_em: float = 0.05  # water words: how far the letters bend the picture behind them
     water_drops: int = 4  # drops shed when the word melts
+    flight_lift_em: float = 0.06  # flight words: how high and how wide the letters float
+    flight_feathers: int = 4  # tiny feathers shed per word
+    flight_haze: float = 0.25  # presence of the haze under the word (0 = none)
     focus_invert: bool = False  # "desenfocar / blur / unfocus" lose the focus while sung instead of finding it
 
     # ---------------- render ----------------

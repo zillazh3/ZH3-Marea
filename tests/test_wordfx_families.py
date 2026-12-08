@@ -4,6 +4,7 @@ import pytest
 import skia
 
 from marea.demo_cover import demo_cover
+from marea.engine.engine import Params
 from marea.model.background import BackgroundConfig
 from marea.model.lyrics import Line, Lyrics, Syllable
 from marea.render.letterfx import LetterFx, Spot, flash_level, standard_recipe
@@ -195,3 +196,77 @@ def test_only_an_opaque_scene_hands_water_the_picture(background, expected, monk
     first = scene().snapshot(2000).toarray()
     assert seen and set(seen) == {expected}
     assert np.array_equal(scene().snapshot(2000).toarray(), first)
+
+
+@pytest.mark.parametrize("text", "volar vuelo vuela volando voló alas talarias elevarse despegamos fly flying flight flew wings soaring".split()
+                         + ["take off"])
+def test_flight_words_float_and_take_off(text):
+    assert recipe(text) == "flight"
+
+
+def test_a_flight_letter_floats_leaves_upward_and_comes_back():
+    sp = spot("flight", "VOLAR")
+    plain = hooked(sp, 0.5, "soar")
+    afloat, leaving = hooked(sp, 2.9, "soar"), hooked(sp, 3.55, "soar")
+    rows = lambda px: np.nonzero(px[..., 3] > 40)[0].mean()  # noqa: E731
+    assert not np.array_equal(afloat, plain) and rows(leaving) < rows(afloat) - 15  # it goes up
+    assert np.array_equal(hooked(sp, 4.4, "soar"), plain)
+    assert np.array_equal(hooked(spot("flight", "VOLAR"), 3.55, "soar"), leaving)
+
+
+FAMILY_WORDS = {"leaf": "vida", "photo": "foto", "liquid": "agua", "flight": "volar"}
+
+
+@pytest.mark.parametrize("word", ["vida", "foto", "agua", "volar"])
+def test_each_family_looks_the_same_however_the_frame_is_reached(word):
+    ly = lyric(f"{word} ahora", 1400)
+    plan = build_plan(ly, track_id="seek")
+    make = lambda: Scene(ly, demo_cover(), (360, 640), wordfx=plan)  # noqa: E731
+    for t in (1700, 2500):  # sung, then leaving
+        assert np.array_equal(make().snapshot(t).toarray(), make().snapshot(t).toarray())
+
+
+@pytest.mark.parametrize("family, word", FAMILY_WORDS.items())
+def test_a_scene_adds_each_family_and_reduced_motion_leaves_it_out(family, word, monkeypatch):
+    ly = lyric(word, 2000)
+    plan = build_plan(ly, track_id="reduce")
+    drawn, real = [], LetterFx.draw
+    monkeypatch.setattr(LetterFx, "draw", lambda self, canvas, sp, *a: drawn.append(sp.recipe) or real(self, canvas, sp, *a))
+    Scene(ly, demo_cover(), (360, 640), wordfx=plan).snapshot(2000)
+    assert drawn == [family]
+    drawn.clear()
+    Scene(ly, demo_cover(), (360, 640), wordfx=plan, params=Params(reduce=True)).snapshot(2000)
+    assert not drawn
+
+
+@pytest.mark.parametrize("word", ["a", "extraordinariamentevolandoyviva"])
+@pytest.mark.parametrize("family", FAMILY_WORDS)
+def test_very_short_and_very_long_words_do_not_break_a_family(family, word):
+    sp = spot(family, word, 40.0, seconds=0.2 if len(word) == 1 else 8.0)
+    surface = skia.Surface(1100, 300)
+    canvas = surface.getCanvas()
+    canvas.translate(40, 180)
+    fx = LetterFx()
+    hook = {"photo": fx.develop, "liquid": fx.pour, "flight": fx.soar}.get(family)
+    for t in (0.9, 1.0, 1.1, sp.end, sp.end + 0.5, sp.end + 2.0):
+        fx.draw(canvas, sp, t, (200, 220, 255), 1.0)
+        for i, (x, _) in enumerate(sp.letters):
+            if hook:
+                hook(canvas, sp, i, x, 0.0, (255, 255, 255), 1.0, t, 1.0)
+
+
+@pytest.mark.parametrize("family", ["leaf", "liquid", "flight"])
+def test_the_density_dial_thins_a_family(family):
+    def lit(density):
+        previous = config.set_fx(config.with_fx(letter_density=density))
+        try:
+            surface = skia.Surface(420, 300)
+            surface.getCanvas().clear(skia.ColorTRANSPARENT)
+            surface.getCanvas().translate(40, 180)
+            for t in (2.2, 3.3):
+                LetterFx().draw(surface.getCanvas(), spot(family, "AGUA"), t, (200, 220, 255), 1.0)
+            return int(surface.makeImageSnapshot().toarray()[..., 3].astype(int).sum())
+        finally:
+            config.set_fx(previous)
+
+    assert lit(0.0) < lit(1.0)

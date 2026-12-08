@@ -67,9 +67,12 @@ FAMILIES = {
     # "marea" is the app's own name and stays as it is; crying words stay with sadness
     "liquid": (frozenset({"water"}),
                frozenset("agua tsunami fuente ola mar lluvia llover rio oceano water fountain wave ocean sea rain river".split())),
+    "flight": (frozenset({"air", "freedom"}),
+               frozenset("volar vuelo ala talaria elevar despegar fly flight wing soar".split()) | {"take off", "alzar el vuelo"}),
 }
+FLIGHT_EXIT_S = 0.8  # a flight word takes off for this long after it ends, then comes back
 LIQUID_EXIT_S = 0.9  # a water word sags and pools this long after it ends, then comes back
-TAILS = {"liquid": LIQUID_EXIT_S + 0.3}  # recipes whose flying matter outlives `TAIL_S`
+TAILS = {"liquid": LIQUID_EXIT_S + 0.3, "flight": FLIGHT_EXIT_S + 0.3}  # recipes whose flying matter outlives `TAIL_S`
 # photo words that ask to lose the focus: with `focus_invert` they blur as they are sung instead of sharpening
 UNFOCUS = frozenset({"desenfocar", "desenfoque", "desenfocado", "unfocus", "blur", "out of focus"})
 FLASH_RGB = (255, 244, 224)
@@ -236,6 +239,11 @@ class LetterFx:
         self._blade.quadTo(-0.15, -0.85, 1.0, 0.0)
         self._blade.quadTo(-0.05, 0.65, -1.0, 0.0)
         self._blade.close()
+        self._plume = skia.Path()  # a unit feather, quill to tip along x
+        self._plume.moveTo(-0.65, 0.0)
+        self._plume.cubicTo(-0.3, -0.45, 0.45, -0.4, 1.0, -0.08)
+        self._plume.cubicTo(0.55, 0.18, -0.1, 0.32, -0.65, 0.0)
+        self._plume.close()
         self._blurred = skia.Paint(AntiAlias=True)
         self._exposed = skia.Paint(AntiAlias=True, BlendMode=skia.BlendMode.kPlus)
         self._blurs = {}  # sigma in quarter px -> mask filter
@@ -714,6 +722,98 @@ class LetterFx:
                 if q < 1.0:
                     self._ring(canvas, x, floor, em * (0.08 + 0.3 * q), max(0.8, 0.02 * em * (1 - q)), bright,
                                (1.0 - _smooth(q)) * 0.9 * fade)
+
+    # ---- flight: the sung letters float on the wind, shedding feathers over drifting haze; at the end they take off ----------
+    def soar(self, canvas, spot, i, x, y, color, alpha, t, strength):
+        """Draw letter `i` airborne, in place of its glyph. False when the plain glyph is the caller's to draw: before it is sung
+        and once the word has come back after taking off."""
+        if i >= len(spot.text) or not spot.text[i].strip() or strength <= 0.0:
+            return False
+        since = t - _sung_at(spot, i)
+        if since < 0.0:
+            return False
+        over = t - spot.end
+        ch, em, wide = spot.text[i], spot.font.getSize(), spot.letters[i][1]
+        if over >= FLIGHT_EXIT_S:
+            back = _smooth((over - FLIGHT_EXIT_S) / REFORM_S)
+            if back >= 1.0:
+                return False
+            self._fill.setColor(_argb(color, alpha * back))
+            canvas.drawString(ch, x, y, spot.font, self._fill)
+            return True
+        lift = config.FX.flight_lift_em * em * strength * _smooth(since / 0.5)
+        dx = 0.6 * lift * noise1(spot.seed + 5100 + i, 0.8 * t)
+        dy = -lift * (1.0 + 0.9 * noise1(spot.seed + 5000 + i, 1.1 * t))
+        tilt = 5.0 * strength * _smooth(since / 0.5) * noise1(spot.seed + 5200 + i, 0.9 * t)
+        late = 0.14 * i / max(1, len(spot.letters) - 1)  # they leave one after another
+        gone = max(0.0, over - late) / (FLIGHT_EXIT_S - late)
+        away = gone ** 2.2 * strength  # eased in: it hangs a moment, then goes
+        dx += em * (0.3 + 0.4 * hash01(spot.seed, 5300, i)) * away
+        dy -= 1.35 * em * away
+        alpha *= 1.0 - _smooth((gone - 0.45) / 0.55)
+        if alpha < 0.004:
+            return True
+        canvas.save()
+        canvas.translate(x + wide / 2 + dx, y + dy)
+        canvas.rotate(tilt + 9.0 * away)
+        canvas.scale(1.0 - 0.12 * away, 1.0 + 0.4 * away)
+        canvas.translate(-wide / 2, 0.0)
+        for k in (2, 1):  # faint copies left behind, longer as it speeds up
+            self._fill.setColor(_argb(color, alpha * 0.13 / k))
+            canvas.drawString(ch, 0.0, k * (0.045 * em + 0.2 * em * away), spot.font, self._fill)
+        entry = cloudform.glyph_field(spot.font, ch) if gone > 0.0 else None
+        if entry is None:
+            self._fill.setColor(_argb(color, alpha))
+            canvas.drawString(ch, 0.0, 0.0, spot.font, self._fill)
+        else:  # it turns into the cloud it flies through
+            bounds, (crown, foot) = entry[1], PUFFS["pearl"]
+            cloudform.draw_letter(canvas, spot.font, ch, box=(bounds.left() * em, bounds.top() * em, bounds.right() * em, bounds.bottom() * em),
+                                  ink=color, crown=crown, foot=foot, bolt=BOLT, alpha=alpha, t=t, age=10.0, sung=0.4,
+                                  most=0.85 * _smooth(gone / 0.7) * strength, tint=0.6, flash=0.0, phase=float(i))
+        canvas.restore()
+        return True
+
+    def _flight(self, canvas, spot, t, age, rgb, fade):
+        since = t - _sung_at(spot, 0)
+        if since < 0.0:
+            return
+        em = spot.font.getSize()
+        pale = tuple(int(v) for v in lerp_rgb(rgb, WHITE, 0.65))
+        left, span = spot.left - 0.8 * em, spot.right - spot.left + 1.6 * em
+        rising = 0.9 * em * _smooth((t - spot.end) / FLIGHT_EXIT_S)  # the haze follows the word up
+        count = _count(6)
+        for i in range(count):  # soft haze sliding under the word
+            h = lambda salt: hash01(spot.seed, salt, i)  # noqa: E731
+            along = (h(5400) + (0.12 + 0.12 * h(5410)) * since) % 1.0
+            a = config.FX.flight_haze * math.sin(math.pi * along) * _smooth(since / 0.6) * fade
+            canvas.save()
+            canvas.translate(left + span * along, em * (-0.05 + 0.35 * h(5420)) - rising * h(5430))
+            canvas.scale(em * (0.55 + 0.5 * h(5440)), em * (0.16 + 0.1 * h(5450)))
+            self.glint.glow(canvas, 0.0, 0.0, 1.0, pale, a * 1.5)
+            canvas.restore()
+        self._wisp(canvas, spot, t, since, pale, 0.8 * fade)  # thin streaks passing by sell the motion
+        count = _count(config.FX.flight_feathers)
+        for i in range(count):  # a nod to Hermes' winged sandals
+            h = lambda salt: hash01(spot.seed, salt, i)  # noqa: E731
+            x0, delay = _source(spot, i, count, 0.5)
+            life = 1.1 + 0.5 * h(5500)
+            emission = _emission(spot, age, delay, life + 0.4)
+            if emission is None or emission[0] >= life:
+                continue
+            u = emission[0] / life
+            sway = noise1(spot.seed + 5600 + i, 1.6 * emission[0])
+            r = em * (0.13 + 0.06 * h(5510))
+            canvas.save()
+            canvas.translate(x0 + em * ((0.2 + 0.5 * h(5520)) * u + 0.22 * sway), -em * (0.35 + 0.4 * h(5530)) + em * 0.75 * u * u)
+            canvas.rotate(28.0 * sway + 40.0 * (h(5540) - 0.5))
+            canvas.scale(r, r)
+            a = _smooth(u / 0.15) * (1.0 - _smooth((u - 0.55) / 0.45)) * fade
+            self._fill.setColor(_argb(pale, 0.85 * a))
+            canvas.drawPath(self._plume, self._fill)
+            self._stroke.setColor(_argb(WHITE, 0.9 * a))
+            self._stroke.setStrokeWidth(0.07)
+            canvas.drawLine(-1.0, 0.04, 0.8, -0.1, self._stroke)
+            canvas.restore()
 
     # ---- sky, sun, night: each sung letter takes the colors of its sky, over the light that sky gives -------------------------
     def paint(self, canvas, spot, i, x, y, color, alpha, t, strength, light=False, bg=None):
