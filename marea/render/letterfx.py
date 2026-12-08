@@ -775,15 +775,18 @@ class LetterFx:
             for k in (2, 1):
                 self._blurred.setColor(_argb(color, alpha * speed * 0.22 / k))
                 canvas.drawString(ch, 0.0, k * 0.22 * em * away, spot.font, self._blurred)
-        entry = cloudform.glyph_field(spot.font, ch) if gone > 0.0 else None
+        part = max(0.0, min(1.0, config.FX.flight_cloud)) * _smooth(since / 0.6)  # how much cloud the sung letter already is
+        leaving = _smooth((gone - 0.25) / 0.6)
+        entry = cloudform.glyph_field(spot.font, ch) if part > 0.0 or leaving > 0.0 else None
         if entry is None:
             self._fill.setColor(_argb(color, alpha))
             canvas.drawString(ch, 0.0, 0.0, spot.font, self._fill)
-        else:  # it turns into the cloud it flies through
+        else:  # partly the cloud it flies through, and all of it as it leaves
             bounds, (crown, foot) = entry[1], PUFFS["pearl"]
             cloudform.draw_letter(canvas, spot.font, ch, box=(bounds.left() * em, bounds.top() * em, bounds.right() * em, bounds.bottom() * em),
                                   ink=color, crown=crown, foot=foot, bolt=BOLT, alpha=alpha, t=t, age=10.0, sung=0.4,
-                                  most=cloudform.MOST * _smooth((gone - 0.25) / 0.6) * strength, tint=0.6, flash=0.0, phase=float(i))
+                                  most=cloudform.MOST * (part + (1.0 - part) * leaving) * strength,
+                                  tint=min(1.0, part + 0.3 * leaving), flash=0.0, phase=float(i))
         canvas.restore()
         return True
 

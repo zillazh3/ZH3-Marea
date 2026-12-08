@@ -223,6 +223,19 @@ def test_a_flight_letter_floats_leaves_upward_and_comes_back():
     assert np.array_equal(hooked(spot("flight", "VOLAR"), 3.55, "soar"), leaving)
 
 
+def test_a_flight_letter_is_partly_cloud_while_sung():
+    def held(cloud):
+        previous = config.set_fx(config.with_fx(flight_cloud=cloud))
+        try:
+            return hooked(spot("flight", "VOLAR"), 2.9, "soar")
+        finally:
+            config.set_fx(previous)
+
+    plain, half = held(0.0)[..., 3] > 127, held(0.5)[..., 3] > 127
+    assert half.sum() > 1.03 * plain.sum()  # it swelled
+    assert (plain & half).sum() > 0.85 * plain.sum()  # and it is still its letters
+
+
 FAMILY_WORDS = {"leaf": "vida", "photo": "foto", "liquid": "agua", "flight": "volar"}
 
 

@@ -95,7 +95,8 @@ class FxConfig:
     water_drops: int = 4  # drops shed when the word melts
     flight_lift_em: float = 0.06  # flight words: how high and how wide the letters float
     flight_feathers: int = 4  # tiny feathers shed per word
-    flight_haze: float = 0.25  # presence of the haze under the word (0 = none)
+    flight_haze: float = 0.5  # presence of the haze under the word (0 = none)
+    flight_cloud: float = 0.5  # how far the sung letters turn into cloud (0 = plain letters, 1 = as a cloud word)
     focus_invert: bool = False  # "desenfocar / blur / unfocus" lose the focus while sung instead of finding it
 
     # ---------------- render ----------------
