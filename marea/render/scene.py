@@ -1114,6 +1114,7 @@ class Scene:
                                                behind=self._behind)
             else:
                 bounds.outset(0.0, FLIGHT_PAD_EM * size)  # the word's own layer must not cut the take-off
+                p_adapted = replace(p_adapted, trail=0.0)  # the base echoes stay put under floating letters and read as a misprint
 
                 def body(i, lx, ly, color, alpha):
                     return self._letterfx.soar(canvas, spot, i, lx, ly, color, alpha, t_now, strength)

@@ -83,7 +83,13 @@ def draw_letter(canvas, font, ch, *, ink, water, alpha, t, fill, melt, phase, be
         return False
     image, bounds, (left, top) = entry
     em = font.getSize()
-    matrix = canvas.getTotalMatrix()
+    # The engine's springs settle within ~1e-6 of the same pose depending on what was played before, and this shader is sharp enough to
+    # turn that into a changed level: draw from a pose snapped far below anything visible, so seeking and exporting match.
+    pose = canvas.getTotalMatrix()
+    fine = (2048, 2048, 64, 2048, 2048, 64)  # scale and skew, then translation in px
+    matrix = skia.Matrix.MakeAll(*(round(pose[i] * n) / n for i, n in enumerate(fine)), 0.0, 0.0, 1.0)
+    canvas.save()
+    canvas.setMatrix(matrix)
     scale = max(1e-3, math.hypot(matrix.getScaleX(), matrix.getSkewY()))
     linear = skia.SamplingOptions(skia.FilterMode.kLinear)
     place = skia.Matrix.Translate(left * em, top * em)
@@ -104,4 +110,5 @@ def draw_letter(canvas, font, ch, *, ink, water, alpha, t, fill, melt, phase, be
     rect = skia.Rect.MakeLTRB(edges[0] - SIDE * em, edges[1] - SIDE * em, edges[2] + SIDE * em,
                               edges[3] + (SAG if melt > 0.0 else SIDE) * em)
     canvas.drawRect(rect, skia.Paint(Shader=builder.makeShader(), Alphaf=max(0.0, min(1.0, alpha))))
+    canvas.restore()
     return True
