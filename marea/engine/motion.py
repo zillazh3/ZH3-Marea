@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from marea.engine.curves import smoothstep
 
-LIFT_CAP, SCALE_CAP = 0.14, 0.11  # tope de la suma sílaba + capa (em / escala sobre 1.0)
+LIFT_CAP, SCALE_CAP = 0.22, 0.11  # tope de la suma sílaba + capa (em / escala sobre 1.0)
 PRE, POST, D_MIN = 0.35, 0.65, 0.16  # rebote de Chroma: reparto de su ventana antes / después de la cresta y ancho mínimo (s)
 RISE_S, FALL_S = 0.24, 0.50  # ola de las letras: cuánto tarda cada una en subir y en volver a posarse
 SLOW_S, FAST_S = 0.025, 0.09  # s por carácter: amplitud mínima (A_FLOOR) por debajo de SLOW_S, completa desde FAST_S

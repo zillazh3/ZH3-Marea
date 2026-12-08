@@ -38,7 +38,7 @@ class Tuning:
     # ---------------- sung motion ----------------
     # The prototype curves give a ~0.7 design px lift and a 5 % scale pop; these scale the lift on top.
     lift_gain: float = 1.4  # multiplier on the upward lift of a word (1.0 = prototype, 2.0 = double)
-    letter_lift_gain: float = 1.7  # same for the letters of emphasised (long) words
+    letter_lift_gain: float = 2.3  # same for the letters of emphasised (long) words
     sustain_scale: float = 1.0  # held notes grow this many times more above 1.0
     sustain_lift: float = 2.0  # held notes rise this many times more (with lift_gain 1.4 a held note rises about as much as before)
     sustain_glow: float = 0.6  # held notes glow this much more
@@ -50,6 +50,7 @@ class Tuning:
     bounce_full_s: float = 0.60
     bounce_ref_chars: int = 7
     wave_lift_gain: float = 1.5  # × how high the letter-by-letter wave lifts each letter
+    slow_lift_gain: float = 1.5  # slow words lift their letters this much higher still
     wave_swell_gain: float = 1.2  # × how much it grows each letter
     min_syllable_s: float = 0.06  # shorter syllables borrow time from their word so the fill never jumps over them
 

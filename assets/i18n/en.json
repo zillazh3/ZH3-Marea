@@ -1324,6 +1324,7 @@
     "sparkleIntensity": "Trail intensity",
     "sparkleSize": "Trail width",
     "sparkleTip": "Two soft trails of light that ride the fill through each regular word. Standard style only.",
+    "waveLift": "Lift on slow words",
     "waveSoft": "Wave softness",
     "waveFast": "Wave on quick words",
     "haze": "Haze around sung letters",

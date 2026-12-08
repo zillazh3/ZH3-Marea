@@ -97,6 +97,7 @@ FIELDS: dict[str, tuple[str, str, str, object]] = {
     "adapt_bg": ("efectos", "fx", "bool", None),
     "motion": ("efectos", "params", "choice", tuple(MOTION_MODES)),
     "motion_amt": ("efectos", "params", "num", (0.0, 1.5)),
+    "wave_lift": ("efectos", "params", "num", (0.5, 2.0)),
     "wave_soft": ("efectos", "params", "num", (0.5, 2.0)),
     "wave_fast": ("efectos", "params", "num", (0.0, 1.0)),
     "blurm": ("efectos", "params", "num", (0.0, 2.0)),

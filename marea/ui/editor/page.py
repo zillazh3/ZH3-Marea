@@ -619,7 +619,7 @@ class EditorPage(QWidget):
             if mi >= 0:
                 with blocked_signals(self.cmb_motion):
                     self.cmb_motion.setCurrentIndex(mi)
-        for sl, key, mul in ((self.sl_blur, "blurm", 10), (self.sl_amt, "motion_amt", 100),
+        for sl, key, mul in ((self.sl_blur, "blurm", 10), (self.sl_amt, "motion_amt", 100), (self.sl_wave_lift, "wave_lift", 100),
                             (self.sl_wave_soft, "wave_soft", 100), (self.sl_wave_fast, "wave_fast", 100)):
             if key in pa:
                 with blocked_signals(sl):
@@ -674,7 +674,7 @@ class EditorPage(QWidget):
         for sl, val in ((self.sl_blur, params.blurm * 10), (self.sl_amt, params.motion_amt * 100),
                         (self.sl_fx, fx.fx_intensity * 100), (self.sl_spark, style.sparkle_amt * 100),
                         (self.sl_spark_size, style.sparkle_size * 100), (self.sl_haze, style.haze_amt * 100),
-                        (self.sl_wave_soft, params.wave_soft * 100),
+                        (self.sl_wave_lift, params.wave_lift * 100), (self.sl_wave_soft, params.wave_soft * 100),
                         (self.sl_wave_fast, params.wave_fast * 100)):
             with blocked_signals(sl):
                 sl.setValue(round(val))
@@ -1001,7 +1001,7 @@ class EditorPage(QWidget):
         self.style.sparkle = self.cb_spark.isChecked()
         self.style.sparkle_amt, self.style.sparkle_size = self.sl_spark.value() / 100, self.sl_spark_size.value() / 100
         self.style.haze, self.style.haze_amt = self.cb_haze.isChecked(), self.sl_haze.value() / 100
-        self.params.wave_soft = self.sl_wave_soft.value() / 100
+        self.params.wave_lift, self.params.wave_soft = self.sl_wave_lift.value() / 100, self.sl_wave_soft.value() / 100
         self.params.wave_fast = self.sl_wave_fast.value() / 100
 
     def _font_changed(self):

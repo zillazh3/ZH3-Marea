@@ -42,6 +42,7 @@ class Params:
     lead_scroll: bool = True  # the scroll stays on / returns to the line the main voice is singing
     motion: str = "auto"  # capa de movimiento por carácter (marea.engine.motion): auto | onda | rebote | respira | suave | clasico
     motion_amt: float = 1.0  # expresividad de esa capa (1.0 = normal)
+    wave_lift: float = 1.0  # × how high the letters of slow words rise
     wave_soft: float = 1.0  # × how long each letter takes to rise and settle (higher = softer, lazier)
     wave_fast: float = 0.45  # share of the letter wave that quick words keep (0 = they stay still)
     reduce: bool = False  # movimiento reducido: sin capa por carácter, sin saltos por palabra/letra (quedan wipe, brillo y scroll)
@@ -488,6 +489,8 @@ class Engine:
 
     def _render_syllable_word(self, w, approx, on, fl, pf, dip, bgk, t, dt, snap):
         P = self.p
+        if pf and w.amp:  # slow words lift their letters higher than quick ones
+            pf = replace(pf, lift=pf.lift * (1.0 + (TUNING.slow_lift_gain * P.wave_lift - 1.0) * w.amp))
         # one movement for the whole word (syllables never move apart), shaped by the word's own time: rises, settles, never overshoots
         v = 0.0
         if fl and w.amp and w.b < t < w.e + BOUNCE_RELEASE_S:
@@ -526,7 +529,7 @@ class Engine:
                 dist = abs(i - ai)
                 fo, gfo = 1 / (1 + dist ** 2.8), 1 / (1 + dist * 0.9)
                 gs = 1.0 + max(0.0, L_SCALE(ap) - 1.0) * fo
-                gy = min(0.0, _lift(L_YOFF(ap), TUNING.letter_lift_gain)) * fo
+                gy = min(0.0, _lift(L_YOFF(ap), TUNING.letter_lift_gain * P.wave_lift)) * fo
                 gg = GLOW(ap) * gfo * (1.15 if w.last else 1.0)
             s, y, g = self._springs(c, gs, gy, gg, dt, snap)
             c.scale, c.y, c.x = s, y * 2 * bgk, 0.0

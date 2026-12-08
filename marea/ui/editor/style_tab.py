@@ -73,11 +73,12 @@ def build_style_tab(editor, reduces_motion_fn) -> QWidget:
     ed.sl_blur, ed.lb_blur = blur_row.slider, blur_row.label
     ed.sl_amt, ed.lb_amt = amt_row.slider, amt_row.label
     ed._style_sliders = (blur_row, amt_row)
+    lift_row = SliderRow(50, 200, 100, lambda v: f"{v} %")
     soft_row = SliderRow(50, 200, 100, lambda v: f"{v} %")
     fast_row = SliderRow(0, 100, 45, lambda v: f"{v} %")
-    ed.sl_wave_soft, ed.sl_wave_fast = soft_row.slider, fast_row.slider
-    ed._style_sliders += (soft_row, fast_row)
-    for key, srow in (("style.expressiveness", amt_row), ("style.waveSoft", soft_row), ("style.waveFast", fast_row),
+    ed.sl_wave_lift, ed.sl_wave_soft, ed.sl_wave_fast = lift_row.slider, soft_row.slider, fast_row.slider
+    ed._style_sliders += (lift_row, soft_row, fast_row)
+    for key, srow in (("style.expressiveness", amt_row), ("style.waveLift", lift_row), ("style.waveSoft", soft_row), ("style.waveFast", fast_row),
                       ("style.blur", blur_row)):
         form_row(form, key, srow)
         srow.valueChanged.connect(ed._style_changed)
