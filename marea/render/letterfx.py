@@ -14,8 +14,9 @@ import skia
 from marea.render import cloudform
 from marea.render.atmosphere import (AURA, FIRE, FIRE_FPS, GOLD, LETTER_UNIT, NEON, SOFT_GOLD, Glint, _argb, _smooth, _tinted_sprite, heat,
                                      letter_fire, style_of)
+from marea.wordfx import config
 from marea.wordfx._math import lerp_rgb
-from marea.wordfx.anim import hash01
+from marea.wordfx.anim import hash01, noise1
 from marea.wordfx.contrast import contrast
 
 TAIL_S = 0.8  # an effect finishes this long after its word
@@ -50,6 +51,15 @@ OVER = frozenset({"ember", "glint", "neon_heart", "fire_heart", "soft_heart", "s
 # library category -> the flying effect the Standard style borrows (hearts take their look from `style_of`)
 STANDARD = {"fire": "ember", "anger": "ember", "scream": "ember", "love": "heart", "desire": "heart", "tenderness": "heart",
             "celestial": "glint", "light": "glint", "cloud": "cloud"}
+# Standard-style families picked by the matched lemma (inflections and accents come from the lexicon): recipe -> (categories, lemmas).
+# The category must still be one of its own, so a negated word ("no puedo respirar" -> anguish) keeps the plain look. They add a layer
+# on top of WordFX's own particles instead of replacing them.
+FAMILIES = {
+    "leaf": (frozenset({"growth", "healing", "calm", "breath", "spring"}),
+             frozenset("vivir vida vivo esencia esencial curar aliviar alivio sanar respirar respiro florecer renacer life alive essence "
+                       "essential heal relief breathe breathing bloom blooming".split())
+             | {"to live", "wanna live", "only live", "let me live", "live forever", "live again"}),
+}
 # a cloud's mood, by the feeling around its word: below the first it storms, above the second the sun catches it
 STORM_BELOW, SUN_ABOVE = -0.2, 0.2
 BOLT = (176, 204, 255)
@@ -104,10 +114,14 @@ def recipe_for(text, category, categories=()):
     return RECIPES.get(category)
 
 
-def standard_recipe(categories, text=""):
-    """The effect a Standard-style word gets for itself or its library categories, or None (it keeps WordFX's own particles)."""
+def standard_recipe(categories, text="", lemma=""):
+    """The effect a Standard-style word gets for itself, its lemma or its library categories, or None (WordFX's own particles only)."""
     if word_recipe(text):
         return word_recipe(text)
+    heads = {category.split(".")[0] for category in categories}
+    family = next((name for name, (cats, lemmas) in FAMILIES.items() if lemma in lemmas and heads & cats), None)
+    if family:
+        return family
     recipe = next((STANDARD[head] for head in (category.split(".")[0] for category in categories) if head in STANDARD), None)
     return (style_of(categories) or "neon") + "_heart" if recipe == "heart" else recipe
 
@@ -139,6 +153,12 @@ def _emission(spot, age, delay, period):
     cycle = int((age - delay) // period)
     birth = delay + cycle * period
     return (age - birth, cycle) if spot.begin + birth < spot.end else None
+
+
+def _count(n):
+    """A family's particle count under the quality dial: none at density 0, never more than twice the default."""
+    density = max(0.0, min(2.0, config.FX.letter_density))
+    return max(1, round(n * density)) if n > 0 and density > 0.0 else 0
 
 
 def cloud_mood(valence):
@@ -188,6 +208,11 @@ class LetterFx:
         self._sprite = skia.Paint(AntiAlias=True)
         self._path = skia.Path()
         self._flakes = tuple(skia.Path() for _ in GLITTER)
+        self._blade = skia.Path()  # a unit leaf, stem to tip along x
+        self._blade.moveTo(-1.0, 0.0)
+        self._blade.quadTo(-0.15, -0.85, 1.0, 0.0)
+        self._blade.quadTo(-0.05, 0.65, -1.0, 0.0)
+        self._blade.close()
 
     def draw(self, canvas, spot, t, rgb, strength):
         """`strength` 0..1 (the Semantic slider); `rgb` is the effect color already readable on the background."""
@@ -495,6 +520,64 @@ class LetterFx:
                 self._stroke.setColor(_argb(rgb, a))
                 self._stroke.setStrokeWidth(max(1.0, size * 0.016 * (1 - 0.5 * j / 9)))
                 canvas.drawLine(pts[j][0], pts[j][1], pts[j + 1][0], pts[j + 1][1], self._stroke)
+
+    # ---- leaf: leaves sprout from the sung letters and drift off, fireflies gather round the syllable being sung --------------
+    def _leaf(self, canvas, spot, t, age, rgb, fade):
+        em = spot.font.getSize()
+        under = tuple(int(v) for v in lerp_rgb(rgb, (0, 0, 0), 0.38))
+        vein = tuple(int(v) for v in lerp_rgb(rgb, WHITE, 0.5))
+        count = _count(config.FX.leaf_count)
+        for i in range(count):
+            h = lambda salt: hash01(spot.seed, salt, i)  # noqa: E731
+            life = 1.3 + 0.7 * h(2500)
+            x0, delay = _source(spot, i, count, 0.3)
+            emission = _emission(spot, age, delay, life + 0.6)
+            if emission is None or emission[0] >= life:
+                continue
+            elapsed, cycle = emission
+            u = elapsed / life
+            wind = noise1(spot.seed + 2600 + i, 1.4 * elapsed + 7.3 * cycle)
+            lean = 1.0 if h(2520) > 0.3 else -1.0  # a breeze takes most of them one way
+            x = x0 + em * (lean * (0.3 + 0.55 * h(2510)) * u + 0.2 * wind)
+            y = spot.top + (spot.bottom - spot.top) * 0.35 * h(2530) - em * (1.05 * u - 0.55 * u * u)
+            r = em * (0.17 + 0.09 * h(2540)) * _smooth(elapsed / 0.28)
+            a = _smooth(elapsed / 0.1) * (1.0 - _smooth((u - 0.6) / 0.4)) * fade
+            flip = math.cos(2.6 * elapsed * (0.7 + 0.6 * h(2550)) + 6.28 * h(2560))  # it turns over in the air
+            canvas.save()
+            canvas.translate(x, y)
+            canvas.rotate(360.0 * h(2570) + 55.0 * wind + 70.0 * u)
+            canvas.scale(r, r * math.copysign(max(0.12, abs(flip)), flip))
+            self._fill.setColor(_argb(rgb if flip >= 0.0 else under, a))
+            canvas.drawPath(self._blade, self._fill)
+            self._stroke.setColor(_argb(vein, 0.7 * a))
+            self._stroke.setStrokeWidth(0.08)
+            canvas.drawLine(-0.9, 0.0, 0.55, 0.0, self._stroke)
+            canvas.restore()
+        self._fireflies(canvas, spot, t, age, spot.colors[1] if spot.colors else rgb, fade)
+
+    def _fireflies(self, canvas, spot, t, age, light, fade):
+        em = spot.font.getSize()
+        core = tuple(int(v) for v in lerp_rgb(light, WHITE, 0.65))
+        centers = [x + w / 2 for x, w in spot.letters]
+        front = centers[0]  # glides from letter to letter as they are sung
+        for k in range(1, len(centers)):
+            front += (centers[k] - centers[k - 1]) * _smooth((t - _sung_at(spot, k)) / 0.35)
+        pull = 0.3 * (1.0 - _smooth((t - spot.end) / 0.4))
+        count = _count(config.FX.firefly_count)
+        for i in range(count):
+            h = lambda salt: hash01(spot.seed, salt, i)  # noqa: E731
+            x0, delay = _source(spot, i, count, 0.4)
+            seen = age - delay
+            if seen < 0.0 or spot.begin + delay >= spot.end:
+                continue
+            speed = 0.55 + 0.55 * h(3000)
+            x = x0 + em * (0.4 * (h(3010) - 0.5) + 0.75 * noise1(spot.seed + 3020 + i, speed * t))
+            y = -em * (0.05 + 1.15 * h(3030)) + em * 0.5 * noise1(spot.seed + 3120 + i, 1.25 * speed * t)
+            x += (front - x) * pull
+            flicker = 0.5 + 0.5 * noise1(spot.seed + 3220 + i, 6.0 * t)  # irregular, never a metronome
+            a = fade * _smooth(seen / 0.5) * (0.15 + 0.85 * flicker * flicker)
+            self.glint.glow(canvas, x, y, em * 0.3, light, 0.75 * a)
+            self.glint.glow(canvas, x, y, em * 0.09, core, a)
 
     # ---- sky, sun, night: each sung letter takes the colors of its sky, over the light that sky gives -------------------------
     def paint(self, canvas, spot, i, x, y, color, alpha, t, strength, light=False, bg=None):

@@ -2,6 +2,7 @@
 import pytest
 
 from marea.model.lyrics import Line, Lyrics, Syllable
+from marea.render.letterfx import standard_recipe
 from marea.wordfx.library import load
 from marea.wordfx.matcher import match_lyrics
 
@@ -42,3 +43,19 @@ def test_take_off_is_flight_and_me_rio_is_laughter():
     assert "air" in matches("take off")[0].categories
     assert "water" in matches("el río")[0].categories
     assert not matches("me río")
+
+
+def recipe(text: str):
+    found = matches(text)
+    return standard_recipe(found[0].categories, text.split()[-1], found[0].lemma) if found else None
+
+
+@pytest.mark.parametrize("text", "vivir viviste vida vive esencia esencial curaste aliviaste sanaste respirando floreció renacer "
+                         "life alive healed relief breathe breathing blooming essence".split())
+def test_life_words_grow_leaves(text):
+    assert recipe(text) == "leaf"
+
+
+@pytest.mark.parametrize("text", ["crecer", "voz", "paz", "no puedo respirar", "we live", "libertad"])
+def test_neighbouring_words_keep_their_own_look(text):
+    assert recipe(text) != "leaf"

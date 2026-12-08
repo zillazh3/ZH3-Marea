@@ -25,7 +25,7 @@ from marea.render.background import Background
 from marea.render import cloudform
 from marea.render.atmosphere import heart_loop, letter_fire
 from marea.render.cinematic import CinematicBackground, VideoBackground
-from marea.render.letterfx import LETTER_FLAMES, PAINTED, TINTS, LetterFx, Spot, standard_recipe
+from marea.render.letterfx import FAMILIES, LETTER_FLAMES, PAINTED, TINTS, LetterFx, Spot, standard_recipe
 from marea.render.moments import MomentLayer
 from marea.render.profile import profile_for
 from marea.render.text import (BG_PAD_TOP, CREDIT_GAP_TOP, LINE_H, PAD_L, PAD_R, PAD_V, Fonts, ItemLayout, layout_credit, track_row)
@@ -389,7 +389,8 @@ class Scene:
                     w.kin = None if w.bg else kinetic.get((li, wi))
                     if w.kin is not None:
                         self._kin_lines.add(id(L))
-                    recipe = standard_recipe(w.fx.match.categories, w.text) if w.fx is not None and self.loop is None else None
+                    recipe = (standard_recipe(w.fx.match.categories, w.text, w.fx.match.lemma)
+                              if w.fx is not None and self.loop is None else None)
                     if recipe:
                         self._fly_lines.add(id(L))
                     if recipe == "sky":
@@ -1020,9 +1021,11 @@ class Scene:
         recipe = spot = None
         short = p_fx.duration_mode == "accent" or fx_use.match.end_ms - fx_use.match.begin_ms < 250  # WordFX's own rule: no particles
         if id(L) in self._fly_lines and word.fx is not None and not self.engine.p.reduce and not short:
-            recipe = standard_recipe(word.fx.match.categories, word.text)
+            recipe = standard_recipe(word.fx.match.categories, word.text, word.fx.match.lemma)
         if recipe is not None:
             spot = self._spot(word, letters, size, fx_use, recipe, onsets)
+        if recipe in FAMILIES:  # colored from the word's own palette, already corrected for the background
+            spot.colors = (p_adapted.color_to, p_adapted.glow_color or p_adapted.color_from)  # None: the glow inherits the letters
         if recipe == "soft_heart":  # tenderness turns the letters and their glow to gold
             p_adapted = replace(p_adapted, color_from=(255, 238, 188), color_to=(255, 226, 140), osc_color=(255, 238, 188),
                                 glow_color=(255, 202, 70))
@@ -1088,11 +1091,11 @@ class Scene:
                                     wipe_alpha=p_wipe_a, adapted_params=p_adapted, dark_factor=dark_factor)
         if recipe == "sky":  # already drawn behind its word
             return
-        if recipe is not None:  # replaces WordFX's own particles
-            rgb = TINTS[recipe] if backdrop is None else adapt(TINTS[recipe], backdrop)
+        if recipe is not None:
+            rgb = spot.colors[0] if recipe in FAMILIES else TINTS[recipe] if backdrop is None else adapt(TINTS[recipe], backdrop)
             strength = min(1.0, self.wordfx.intensity * 1.5) * min(1.0, p_wipe_a)
             self._flying.append((spot, x, base, rgb, strength))
-        elif p_fx.particles > 0 or p_fx.sparkle > 0:
+        if (recipe is None or recipe in FAMILIES) and (p_fx.particles > 0 or p_fx.sparkle > 0):  # a borrowed effect replaces them
             render.draw_word_particles(canvas, fx_use, letters, x, base, size, t_now, self.engine.p.reduce,
                                        onsets=onsets, backdrop=backdrop, carrier=carrier, wipe_alpha=p_wipe_a,
                                        adapted_params=p_adapted, dark_factor=dark_factor, track_px=gap)

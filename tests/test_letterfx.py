@@ -36,7 +36,7 @@ def draw(sp, t, strength=1.0, transparent=True):
     return surface.makeImageSnapshot().toarray(colorType=skia.kRGBA_8888_ColorType)
 
 
-@pytest.mark.parametrize("recipe", ["glint", "bead", "drip", "neon_heart", "fire_heart", "soft_heart", "ember", "wisp", "ash", "wash", "dust", "wind", "sky", "sun", "night"])
+@pytest.mark.parametrize("recipe", ["glint", "bead", "drip", "neon_heart", "fire_heart", "soft_heart", "ember", "wisp", "ash", "wash", "dust", "wind", "sky", "sun", "night", "leaf"])
 def test_every_recipe_draws_light_and_matter_deterministically(recipe):
     sp = spot(recipe)
     frames = [draw(sp, t) for t in (1.4, 2.0, 2.6)]
@@ -54,7 +54,7 @@ def test_recipes_follow_the_category_and_blood_wins_by_its_word():
     assert [recipe_for("x", "love", cats) for cats in (("love",), ("love", "desire"), ("tenderness",))] == ["neon_heart", "fire_heart", "soft_heart"]
 
 
-@pytest.mark.parametrize("recipe", ["ember", "glint", "neon_heart", "fire_heart", "soft_heart", "sky", "sun", "night"])
+@pytest.mark.parametrize("recipe", ["ember", "glint", "neon_heart", "fire_heart", "soft_heart", "sky", "sun", "night", "leaf"])
 def test_flying_effects_wait_for_their_letter_to_be_sung(recipe):
     late = spot(recipe)
     late.windows = ((2.5, 0.4),) * len(late.text)  # the word began at 1.0 but its letters are sung from 2.5

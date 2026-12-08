@@ -80,6 +80,11 @@ class FxConfig:
         "healing": 0.5, "tenderness": 0.45, "dream": 0.4, "sadness": 0.15, "fear": 0.0, "shadow": 0.0, "loneliness": 0.1})  # unlisted = streak_default
     streak_default: float = 0.0  # strength for categories not listed above (0 = off)
 
+    # ---------------- letter families (Standard style): life, photo, water, flight ----------------
+    letter_density: float = 1.0  # quality dial: scales every family particle count (0 = none, at most 2)
+    leaf_count: int = 6  # life words: leaves per word
+    firefly_count: int = 7  # life words: fireflies per word
+
     # ---------------- render ----------------
     ghosts: tuple[tuple[float, float], ...] = ((0.12, 0.1), (0.08, 0.2), (0.04, 0.35))  # trail copies: (delay s, base alpha), oldest first
     fracture_gap: float = 0.08  # final gap between the two halves of a fractured letter (em)
