@@ -89,6 +89,23 @@ def build_style_tab(editor, reduces_motion_fn) -> QWidget:
         cb.toggled.connect(ed._style_changed)
         form.addRow(cb)
 
+    ed.cb_spark, ed.cb_spark_tail = ToggleSwitch(), ToggleSwitch()
+    spark_amt = SliderRow(0, 100, 70, lambda v: f"{v} %")
+    spark_size = SliderRow(50, 200, 100, lambda v: f"{v / 100:.1f}×")
+    ed.sl_spark, ed.sl_spark_size = spark_amt.slider, spark_size.slider
+    ed._style_sliders += (spark_amt, spark_size)
+    lang.bind(ed.cb_spark, "style.sparkle")
+    lang.bind(ed.cb_spark, "style.sparkleTip", "setToolTip")
+    lang.bind(ed.cb_spark_tail, "style.sparkleTail")
+    for cb in (ed.cb_spark, ed.cb_spark_tail):
+        cb.setChecked(True)
+        cb.toggled.connect(ed._style_changed)
+    form.addRow(ed.cb_spark)
+    for key, srow in (("style.sparkleIntensity", spark_amt), ("style.sparkleSize", spark_size)):
+        form_row(form, key, srow)
+        srow.valueChanged.connect(ed._style_changed)
+    form.addRow(ed.cb_spark_tail)
+
     form.addRow(section("editor.section.accessibility"))
     ed.cb_reduce = ToggleSwitch()
     lang.bind(ed.cb_reduce, "style.reduce")

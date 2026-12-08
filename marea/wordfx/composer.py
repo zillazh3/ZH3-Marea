@@ -414,7 +414,7 @@ def compose(match: Match, lib: Library, *, track_id: str = "", neighbors: Sequen
     f.update(
         release_s=release_s, residue_level=residue_level, zeta=zeta, is_hero=not is_bg and not light, is_bg=is_bg,
         tier="support" if is_bg else "light" if light else "strong",
-        glow_gain=min(1.0, glow_gain) if light else glow_gain, streak=0.0 if light or is_bg else streak, bleed_donor_s=donor_b0, bleed_donor_end_s=donor_b1,
+        glow_gain=min(1.0, glow_gain) if light else glow_gain, streak=0.0 if light or is_bg else streak, leading_sparkle=lead in config.FX.leading_sparkle_categories, bleed_donor_s=donor_b0, bleed_donor_end_s=donor_b1,
         handoff_overlap_s=handoff_overlap_s, duration_mode=d_mode, waveform=sig_waveform, sig_freq_hz=sig_freq,
         sig_axis=sig_axis, sig_amp_em=sig_amp, fill_tint=sig.fill_tint, fill_edge_softness=sig.fill_edge_softness,
         glow_spread=glow_spread, glow_color=glow_color,

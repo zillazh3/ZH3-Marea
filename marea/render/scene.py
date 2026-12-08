@@ -21,6 +21,7 @@ from marea.model.chroma import ChromaOptions
 from marea.model.pliegue import PliegueOptions
 from marea.model.cinematic import CinematicConfig
 from marea.model.moments import TUNING as MOMENT_TUNING, MomentPlan, MomentState
+from marea.render import sparkle
 from marea.render.background import Background
 from marea.render import cloudform, waterform
 from marea.render.atmosphere import heart_loop, letter_fire
@@ -81,6 +82,10 @@ class Style:
     wm_side: str = "left"  # "left" | "right"
     wm_glyph: bool = False  # tres ondas junto al texto
     credit: bool = True  # «Written by… / Provided by…» al final de la letra, como en Spicetify
+    sparkle: bool = True  # a small light on the leading edge of the fill (regular words)
+    sparkle_amt: float = 0.7  # its brightness 0..1
+    sparkle_size: float = 1.0  # × its radius
+    sparkle_tail: bool = True  # short trail that stretches with the fill speed
     # --- look (lo que una Corriente puede cambiar); los valores por omisión son el look de siempre ---
     text_rgb: tuple = (255, 255, 255)  # color de la letra
     glow_rgb: tuple | None = None  # None = el color dominante de la portada, acercado al blanco
@@ -1176,6 +1181,10 @@ class Scene:
             canvas.drawRect(bounds, self._p_dstin)
             canvas.restore()
         p_wipe_a = da + (ba - da) * min(1.0, max(0.0, front_u))
+        if word.fx is None or p_fx.leading_sparkle:
+            fw = FW * max(0.35, min(1.8, p_fx.fill_edge_softness))
+            self._sparkle(canvas, word, x, base, line_top, [self.fonts.text(u.text, size)[1] + len(u.text) * gap for u in word.parts],
+                          size, fw, ba, self._glow_rgb())
         if p_fx.streak > 0.0 and not self.engine.p.reduce:  # overlay light, outside the wipe mask; thickness follows the output size
             render.draw_word_streak(canvas, fx_use, x, base, ww, size, t_now, front_u, res_scale=self.ref / 1080.0,
                                     wipe_alpha=p_wipe_a, adapted_params=p_adapted, dark_factor=dark_factor)
@@ -1285,6 +1294,7 @@ class Scene:
                         glow = None
                 self._glyphs(canvas, u, blob, x, base, ox, size, line_top + ORIGIN_SYL * size, text, glow, gap)
                 x += pw
+            self._sparkle(canvas, word, x0, base, line_top, [pw for _, pw in blobs], size, fw, ba, tint)
             return
         # palabra con énfasis: una sola máscara para la palabra, las letras se animan dentro
         pad = TUNING.glow_pad_em * size
@@ -1312,6 +1322,24 @@ class Scene:
             filled += pw * c.p
         self._p_dstin.setShader(self._wipe(x, ww, filled / ww if ww else 0.0, ba, da, size))
         canvas.drawRect(bounds, self._p_dstin)
+        canvas.restore()
+        self._sparkle(canvas, word, x, base, line_top, [self.fonts.text(c.text, size, track=gap)[1] for c in word.parts], size, FW,
+                      ba, tint)
+
+    def _sparkle(self, canvas, word, x, base, line_top, widths, size, fw, ba, tint):
+        """The leading-edge light of `word`, riding the word's own bounce."""
+        st, t = self.style, self.engine.t
+        if not st.sparkle or st.sparkle_amt <= 0.0 or not word.b < t < word.hand_off + sparkle.FADE_OUT_S:
+            return
+        u = word.parts[0]
+        ox, oy = x + sum(widths) / 2, line_top + ORIGIN_SYL * size
+        canvas.save()
+        if not word.emph:
+            canvas.translate(ox, oy + u.y * size)
+            canvas.scale(u.scale, u.scale)
+            canvas.translate(-ox, -oy)
+        sparkle.draw(canvas, word.parts, widths, x, base - 0.5 * self.fonts.x_height(size), size, fw * size, word.b, word.hand_off,
+                     t, tint, st.sparkle_amt * ba, st.sparkle_size, st.sparkle_tail, self.engine.p.reduce)
         canvas.restore()
 
     def _glyphs(self, canvas, u, blob, x, base, ox, size, oy, text, glow, gap: float = 0.0):

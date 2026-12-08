@@ -27,6 +27,7 @@ class Fonts:
         self._font_cache: dict[tuple[float, bool], skia.Font] = {}
         self._text_cache: OrderedDict[tuple[str, float, bool], tuple[skia.TextBlob, float]] = OrderedDict()
         self._baseline_cache: dict[float, float] = {}
+        self._x_height_cache: dict[float, float] = {}
 
     def font(self, size: float, bold: bool = True) -> skia.Font:
         key = (size, bold)
@@ -63,6 +64,14 @@ class Fonts:
         if len(self._text_cache) > _TEXT_CACHE_MAX:
             self._text_cache.popitem(last=False)
         return res
+
+    def x_height(self, size: float) -> float:
+        h = self._x_height_cache.get(size)
+        if h is None:
+            if len(self._x_height_cache) >= 128:
+                self._x_height_cache.clear()
+            h = self._x_height_cache[size] = self.font(size).getMetrics().fXHeight
+        return h
 
     def baseline(self, size: float) -> float:
         """Distancia del borde superior de la caja de línea (line-height 1.25) a la línea base."""

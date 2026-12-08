@@ -88,6 +88,7 @@ class FxParams:
     shimmer: float = 0.0  # 0..1 extra glow on the letters the fill is passing through: light sweeping across the word
     glow_gain: float = 1.0  # per-category multiplier on the FX glow (config.glow_by_category)
     streak: float = 0.0  # 0..1 strength of the micro light streak (0 = off); config.streak_by_category x intensity
+    leading_sparkle: bool = False  # the style opts in to the regular words' fill-edge sparkle (config.leading_sparkle_categories)
     variant: str = ""  # "category.name" of the look picked for this word (see variants.py); "" for ambient/background words
 
 

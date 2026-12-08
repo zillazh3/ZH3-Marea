@@ -90,6 +90,7 @@ class Word:
         self.text = "".join(p.text for p in parts)
         self.p = 0.0  # progreso del wipe de toda la palabra (emph: promedio de sus letras)
         self.amp = self.swell = self.sus = 0.0  # bounce: how much of it, share of the scale pop (wide words swell less), held 0..1
+        self.hand_off = e  # when the leading-edge sparkle leaves this word
         self.fx = None  # marea.wordfx.matcher.Match si la palabra lleva efecto semántico (lo asigna la escena)
         self.fx_layer = None
         self.kin = None  # marea.wordfx.fxtypes.KineticWord when the word moves kinetically (assigned by the scene, like fx)
@@ -208,6 +209,8 @@ def _words(syllables: list[Syllable], bg: bool, approx: bool = False) -> list[Wo
             if not last:
                 we, parts[-1].e = we + ov, parts[-1].e + ov
         words.append(Word(parts, bg, wb, we, False, last, approx, word_index=wi))
+        if approx and len(words) > 1:  # estimated words overlap: only the newest one carries the sparkle
+            words[-2].hand_off = min(words[-2].e, wb)
         if not approx:  # estimated timing: no bounce, only the sweep
             _bounce(words[-1], we - wb, text)
     return words

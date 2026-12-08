@@ -79,6 +79,7 @@ class FxConfig:
         "celestial": 1.0, "light": 1.0, "electric": 1.0, "fire": 0.85, "love": 0.7, "joy": 0.8, "hope": 0.7, "summer": 0.7,
         "healing": 0.5, "tenderness": 0.45, "dream": 0.4, "sadness": 0.15, "fear": 0.0, "shadow": 0.0, "loneliness": 0.1})  # unlisted = streak_default
     streak_default: float = 0.0  # strength for categories not listed above (0 = off)
+    leading_sparkle_categories: frozenset = frozenset()  # semantic styles that also wear the regular words' fill-edge sparkle
 
     # ---------------- letter families (Standard style): life, photo, water, flight ----------------
     letter_density: float = 1.0  # quality dial: scales every family particle count (0 = none, at most 2)
