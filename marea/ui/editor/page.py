@@ -601,6 +601,7 @@ class EditorPage(QWidget):
             (self.cb_bloom, st.get("bloom")),
             (self.cb_credit, st.get("credit")),
             (self.cb_spark, st.get("sparkle")),
+            (self.cb_haze, st.get("haze")),
             (self.cb_emph, pa.get("emph")),
             (self.cb_lead, pa.get("lead_scroll", True)),
             (self.cb_reduce, pa.get("reduce")),
@@ -618,11 +619,12 @@ class EditorPage(QWidget):
             if mi >= 0:
                 with blocked_signals(self.cmb_motion):
                     self.cmb_motion.setCurrentIndex(mi)
-        for sl, key, mul in ((self.sl_blur, "blurm", 10), (self.sl_amt, "motion_amt", 100)):
+        for sl, key, mul in ((self.sl_blur, "blurm", 10), (self.sl_amt, "motion_amt", 100),
+                            (self.sl_wave_soft, "wave_soft", 100), (self.sl_wave_fast, "wave_fast", 100)):
             if key in pa:
                 with blocked_signals(sl):
                     sl.setValue(round(float(pa[key]) * mul))
-        for sl, key in ((self.sl_spark, "sparkle_amt"), (self.sl_spark_size, "sparkle_size")):
+        for sl, key in ((self.sl_spark, "sparkle_amt"), (self.sl_spark_size, "sparkle_size"), (self.sl_haze, "haze_amt")):
             if isinstance(st.get(key), (int, float)):
                 with blocked_signals(sl):
                     sl.setValue(round(st[key] * 100))
@@ -634,7 +636,7 @@ class EditorPage(QWidget):
         self.params.reduce = self.cb_reduce.isChecked()
         self.params.lead_scroll = self.cb_lead.isChecked()
         self.style.bloom = self.cb_bloom.isChecked()
-        self._read_sparkle()
+        self._read_look_extras()
         self.style.credit = self.cb_credit.isChecked()
         self.style.font_family = self.cmb_font.currentData() or ""
         if "fx" in state:  # proyecto guardado con Corrientes: también recuerda sus campos nuevos (y la marca de agua)
@@ -659,7 +661,7 @@ class EditorPage(QWidget):
             for f in fields(src):
                 setattr(dst, f.name, getattr(src, f.name))
         for w, val in ((self.cb_bloom, style.bloom), (self.cb_emph, params.emph),
-                       (self.cb_lead, params.lead_scroll), (self.cb_spark, style.sparkle),
+                       (self.cb_lead, params.lead_scroll), (self.cb_spark, style.sparkle), (self.cb_haze, style.haze),
                        (self.cb_fxbg, fx.adapt_bg), (self.cb_wm_glyph, style.wm_glyph)):
             with blocked_signals(w):
                 w.setChecked(bool(val))
@@ -671,7 +673,9 @@ class EditorPage(QWidget):
                     cmb.setCurrentIndex(i)
         for sl, val in ((self.sl_blur, params.blurm * 10), (self.sl_amt, params.motion_amt * 100),
                         (self.sl_fx, fx.fx_intensity * 100), (self.sl_spark, style.sparkle_amt * 100),
-                        (self.sl_spark_size, style.sparkle_size * 100)):
+                        (self.sl_spark_size, style.sparkle_size * 100), (self.sl_haze, style.haze_amt * 100),
+                        (self.sl_wave_soft, params.wave_soft * 100),
+                        (self.sl_wave_fast, params.wave_fast * 100)):
             with blocked_signals(sl):
                 sl.setValue(round(val))
         for srow in self._style_sliders:
@@ -990,12 +994,15 @@ class EditorPage(QWidget):
         self.params.reduce = self.cb_reduce.isChecked()
         self.params.lead_scroll = self.cb_lead.isChecked()
         self.style.bloom = self.cb_bloom.isChecked()
-        self._read_sparkle()
+        self._read_look_extras()
         self.preview.restyle()
 
-    def _read_sparkle(self):
+    def _read_look_extras(self):
         self.style.sparkle = self.cb_spark.isChecked()
         self.style.sparkle_amt, self.style.sparkle_size = self.sl_spark.value() / 100, self.sl_spark_size.value() / 100
+        self.style.haze, self.style.haze_amt = self.cb_haze.isChecked(), self.sl_haze.value() / 100
+        self.params.wave_soft = self.sl_wave_soft.value() / 100
+        self.params.wave_fast = self.sl_wave_fast.value() / 100
 
     def _font_changed(self):
         self.style.font_family = self.cmb_font.currentData() or ""

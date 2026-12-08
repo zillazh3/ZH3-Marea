@@ -42,6 +42,8 @@ class Params:
     lead_scroll: bool = True  # the scroll stays on / returns to the line the main voice is singing
     motion: str = "auto"  # capa de movimiento por carácter (marea.engine.motion): auto | onda | rebote | respira | suave | clasico
     motion_amt: float = 1.0  # expresividad de esa capa (1.0 = normal)
+    wave_soft: float = 1.0  # × how long each letter takes to rise and settle (higher = softer, lazier)
+    wave_fast: float = 0.45  # share of the letter wave that quick words keep (0 = they stay still)
     reduce: bool = False  # movimiento reducido: sin capa por carácter, sin saltos por palabra/letra (quedan wipe, brillo y scroll)
 
 
@@ -501,7 +503,7 @@ class Engine:
                 gg = GLOW(raw) * (1.0 if approx else 1 + SUSTAIN_GLOW * u.sus)
             g = self._springs(u, 1.0, 0.0, gg, dt, snap)[2]
             u.scale, u.y, u.x = scale, lift * bgk, 0.0
-            u.wdy, u.wds = (motion.syllable(pf, P.motion_amt * (TUNING.wave_floor + (1.0 - TUNING.wave_floor) * w.amp), t, u.b, u.e, len(u.text), u.sus, dip, u.y, scale - 1.0)
+            u.wdy, u.wds = (motion.syllable(pf, P.motion_amt * (P.wave_fast + (1.0 - P.wave_fast) * w.amp), t, u.b, u.e, len(u.text), u.sus, dip, u.y, scale - 1.0, P.wave_soft)
                             if pf else None) or (None, None)
             u.glow_r, u.glow_a = ((TUNING.glow_radius + TUNING.glow_radius_gain * g, min(TUNING.glow_alpha * g, 1.0))
                                   if g > 0.01 else (0.0, 0.0))

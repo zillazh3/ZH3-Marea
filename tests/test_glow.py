@@ -16,7 +16,7 @@ SUNG, UNSUNG = (slice(340, 400), slice(45, 195)), (slice(340, 400), slice(215, 4
 
 
 def frame(t_ms=T_MID_LINE, bloom=True, wordfx=None, act=None):
-    sc = Scene(exact_lyrics(), demo_cover(), (540, 960), style=Style(bloom=bloom, sparkle=False), wordfx=wordfx)  # text bloom only
+    sc = Scene(exact_lyrics(), demo_cover(), (540, 960), style=Style(bloom=bloom, sparkle=False, haze=False), wordfx=wordfx)  # text bloom only
     sc.engine.warmup(t_ms)
     if act is not None:
         for L in sc.engine.items:
@@ -50,7 +50,7 @@ def test_bloom_fades_with_the_line_instead_of_popping():
 def test_bloom_gain_is_a_real_knob(monkeypatch):
     base = bloom_delta()[0]
     monkeypatch.setattr(scene_mod, "TUNING", type(TUNING)(bloom_gain=TUNING.bloom_gain * 2))
-    assert bloom_delta()[0] > base * 1.2  # the wide halos already sit near full strength
+    assert bloom_delta()[0] > base * 1.4
     monkeypatch.setattr(scene_mod, "TUNING", type(TUNING)(bloom_gain=0.0))
     assert bloom_delta() == (0.0, 0.0)
 
@@ -91,3 +91,15 @@ def test_emphasised_letters_do_not_glow_ahead_of_the_wipe():
 def test_bloom_frames_are_deterministic(t_ms):
     assert np.array_equal(frame(t_ms)[1], frame(t_ms)[1])
     assert BLOOM_STEPS >= 8
+
+
+def hazed(**style):
+    sc = Scene(exact_lyrics(), demo_cover(), (270, 480), style=Style(sparkle=False, **style))
+    return sc.snapshot(T_MID_LINE).toarray(colorType=skia.kRGBA_8888_ColorType)[..., :3].astype(int)
+
+
+def test_the_haze_has_its_own_switch_and_strength():
+    off, soft, full = hazed(haze=False), hazed(haze_amt=0.4), hazed()
+    assert 0 < np.abs(soft - off).sum() < np.abs(full - off).sum()
+    assert np.array_equal(hazed(haze_amt=0.0), off)
+    assert np.abs(hazed(bloom=False) - hazed(bloom=False, haze=False)).max() > 10  # it works without the everyday glow too

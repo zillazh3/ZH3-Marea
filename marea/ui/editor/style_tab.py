@@ -73,7 +73,12 @@ def build_style_tab(editor, reduces_motion_fn) -> QWidget:
     ed.sl_blur, ed.lb_blur = blur_row.slider, blur_row.label
     ed.sl_amt, ed.lb_amt = amt_row.slider, amt_row.label
     ed._style_sliders = (blur_row, amt_row)
-    for key, srow in (("style.expressiveness", amt_row), ("style.blur", blur_row)):
+    soft_row = SliderRow(50, 200, 100, lambda v: f"{v} %")
+    fast_row = SliderRow(0, 100, 45, lambda v: f"{v} %")
+    ed.sl_wave_soft, ed.sl_wave_fast = soft_row.slider, fast_row.slider
+    ed._style_sliders += (soft_row, fast_row)
+    for key, srow in (("style.expressiveness", amt_row), ("style.waveSoft", soft_row), ("style.waveFast", fast_row),
+                      ("style.blur", blur_row)):
         form_row(form, key, srow)
         srow.valueChanged.connect(ed._style_changed)
 
@@ -102,6 +107,17 @@ def build_style_tab(editor, reduces_motion_fn) -> QWidget:
     for key, srow in (("style.sparkleIntensity", spark_amt), ("style.sparkleSize", spark_size)):
         form_row(form, key, srow)
         srow.valueChanged.connect(ed._style_changed)
+
+    ed.cb_haze = ToggleSwitch()
+    haze_row = SliderRow(0, 150, 100, lambda v: f"{v} %")
+    ed.sl_haze = haze_row.slider
+    ed._style_sliders += (haze_row,)
+    lang.bind(ed.cb_haze, "style.haze")
+    ed.cb_haze.setChecked(True)
+    ed.cb_haze.toggled.connect(ed._style_changed)
+    form.addRow(ed.cb_haze)
+    form_row(form, "style.hazeIntensity", haze_row)
+    haze_row.valueChanged.connect(ed._style_changed)
 
     form.addRow(section("editor.section.accessibility"))
     ed.cb_reduce = ToggleSwitch()

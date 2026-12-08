@@ -21,7 +21,7 @@ A_FLOOR = 0.4
 TAIL, TAIL_DECAY, TAIL_PERIOD, FALL_SETTLE = 0.35, 0.12, 0.22, 0.14  # rebote: cola elástica, su amortiguación, periodo y caída previa (s)
 BREATH_HZ, BREATH_ATTACK, BREATH_RELEASE = 1.3, 0.25, 0.2
 ENTER_DUR, ENTER_STEP, ENTER_MAX_DELAY = 0.2, 0.035, 0.2  # la entrada de toda la línea acaba en ≤ 0.4 s
-POST_MARGIN = 1.0  # beyond `e + POST_MARGIN` the wave is 0 in any profile
+POST_MARGIN = 1.5  # beyond `e + POST_MARGIN` the wave is 0 in any profile
 FAST_LINE, SUSTAIN_S = 0.045, 0.9  # pick: s por carácter de una línea «rápida»; duración de una nota «sostenida»
 
 
@@ -98,7 +98,7 @@ def enter_dip(pf: Profile, amt: float, t: float, ta: float, word: int) -> float:
 
 
 def syllable(pf: Profile, amt: float, t: float, b: float, e: float, n: int, sus: float, dip: float,
-             base_y: float, base_s: float):
+             base_y: float, base_s: float, stretch: float = 1.0):
     """(dy[n], ds[n]) de los n caracteres de una sílaba que suena en [b, e], o None si todos están en reposo.
     dip: hundimiento de entrada de su palabra; base_y / base_s: lo que ya hace la sílaba (para no pasarse del tope)."""
     if n < 1 or not (b < t <= e + POST_MARGIN or dip):
@@ -107,7 +107,7 @@ def syllable(pf: Profile, amt: float, t: float, b: float, e: float, n: int, sus:
     k = A_FLOOR + (1 - A_FLOOR) * smoothstep((spacing - SLOW_S) / (FAST_S - SLOW_S))  # poco tiempo por letra: menos amplitud
     dys, dss = [], []
     for j in range(n):
-        v = soft(t - (b + spacing * j)) * k  # cada letra empieza a subir cuando el borde del wipe llega a ella, nunca antes
+        v = soft((t - (b + spacing * j)) / max(0.1, stretch)) * k  # cada letra empieza a subir cuando el borde del wipe llega a ella, nunca antes
         dy, ds = -pf.lift * amt * v, pf.swell * amt * v
         if sus > 0 and pf.breath and b <= t:  # respiración: la nota sostenida pulsa y la onda la recorre
             env = smoothstep((t - b) / BREATH_ATTACK) * (smoothstep(1 - (t - e) / BREATH_RELEASE) if t > e else 1.0)

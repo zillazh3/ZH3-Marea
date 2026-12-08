@@ -49,9 +49,8 @@ class Tuning:
     bounce_min_s: float = 0.35
     bounce_full_s: float = 0.60
     bounce_ref_chars: int = 7
-    wave_lift_gain: float = 1.5  # slow words: × how high the letter-by-letter wave lifts each letter
+    wave_lift_gain: float = 1.5  # × how high the letter-by-letter wave lifts each letter
     wave_swell_gain: float = 1.2  # × how much it grows each letter
-    wave_floor: float = 0.45  # share of the letter wave that quick words keep (0 = they stay still)
     min_syllable_s: float = 0.06  # shorter syllables borrow time from their word so the fill never jumps over them
 
     # ---------------- glow (the soft halo behind the sung text) ----------------
@@ -69,8 +68,8 @@ class Tuning:
 
     # ---------------- stability / diagnostics ----------------
     # Seconds a line that scrolled out of the active neighbourhood keeps animating, so its last bounce, glow and wave ease to rest
-    # instead of snapping. Must cover the slowest spring (~1 s) plus the wave tail (0.7 s).
-    tail_settle_s: float = 1.5
+    # instead of snapping. Must cover the slowest spring (~1 s) plus the longest wave tail (1.5 s).
+    tail_settle_s: float = 1.8
     # A scroll step larger than this many font sizes in ONE frame is logged as a jump (logger "marea.engine.engine"). Normal
     # scrolling peaks near 0.25 em/frame; raise it if a very large font logs false positives.
     jump_log_em: float = 0.5
