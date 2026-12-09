@@ -89,6 +89,32 @@ L_SCALE = spline([(0, 0.95), (0.7, 1.175), (1, 1)])
 L_YOFF = spline([(0, 0.01), (0.9, -1 / 56), (1, 0)])
 
 
+# Fill styles ("recorridos"): progress of a syllable's own time 0..1 -> how much of it is filled, given its letter count `n`.
+WIPE = bezier(0.3, 0.12, 0.7, 0.88)  # starts and ends at ~40 % of the mean speed, past 1.4x in the middle: each syllable "breathes"
+STRIKE = bezier(0.1, 0.75, 0.3, 1)  # most of the syllable fills right at its onset and drags to the end
+
+
+def letter_steps(x, n):
+    """The fill advances letter by letter, each with a short ease; continuous and monotonic."""
+    n = max(1, n)
+    if x >= 1.0:
+        return 1.0
+    if x <= 0.0:
+        return 0.0
+    q = x * n
+    i = int(q)
+    return (i + smoothstep((q - i) / 0.35)) / n
+
+
+FILLS = {
+    "suave": lambda x, n: x,
+    "respiro": lambda x, n: WIPE(x),
+    "golpe": lambda x, n: STRIKE(x),
+    "letra": letter_steps,
+    "pincel": lambda x, n: x,  # same sweep as suave; its look is the soft edge that sharpens as the syllable ends (engine `Word.edge`)
+}
+
+
 def glow_curve(peak_at: float, end_level: float):
     """Glow over the syllable: builds smoothly to 1 at `peak_at` and ends at `end_level` (the engine's glow spring then fades it out).
     Unlike GLOW it does not fall to 0 as the syllable finishes, so a held word keeps building instead of dimming mid-note."""

@@ -1075,6 +1075,7 @@ class Scene:
         total_w = 0.0
         widths = [self.fonts.text(u.text, size)[1] + len(u.text) * gap for u in word.parts]
         mid = sum(widths) / 2
+        classic = self.engine.p.classic  # each syllable scales about its own centre
         for u, pw in zip(word.parts, widths):
             filled += pw * u.p
             total_w += pw
@@ -1093,7 +1094,7 @@ class Scene:
                     dy = u.y + (u.wdy[j] if u.wdy else 0.0)
                     sc = u.scale * (1.0 + (u.wds[j] if u.wds else 0.0))
                     c_letters.append(CarrierLetter(lp, u.b + (u.e - u.b) * j / k, dy, sc, u.glow_a, u.glow_r,
-                                                   (total_w - pw + cx + cw / 2 - mid) * grow + u.x))
+                                                   ((cx + cw / 2 - pw / 2) if classic else (total_w - pw + cx + cw / 2 - mid)) * grow + u.x))
                     cx += cw
         front_u = min(1.0, max(0.0, filled / total_w)) if total_w > 0.0 else word.p
         return CarrierWord(tuple(c_letters), front_u, L.act, L.on, L.opacity, L.blur * self.k, L.start, L.end, word.bg), front_u
@@ -1289,7 +1290,8 @@ class Scene:
         rgb, gg = self._text_rgb, self.style.glow_gain * self._gg_mult
         hx = self._hold_extra(word) * MOMENT_TUNING.hold_glow  # held note: the glow it ended with, kept alive
         if not word.emph:
-            fw = FW_SOFT if word.soft else FW
+            fw = (FW_SOFT if word.soft else FW) * word.edge
+            classic = self.engine.p.classic  # the original fill: every syllable has its own wipe and its own scale origin
             last_u = word.parts[-1]
             blobs = [self.fonts.text(u.text, size, track=gap) for u in word.parts]
             total = sum(pw for _, pw in blobs)
@@ -1297,11 +1299,12 @@ class Scene:
             # one wipe and one origin for the whole word: its syllables share the edge and never move apart
             x0, ox = x, x + total / 2
             for u, (blob, pw) in zip(word.parts, blobs):
-                if front <= 0.0:
+                f, wx, wl, org = (u.p, x, pw, x + pw / 2) if classic else (front, x0, total, ox)
+                if f <= 0.0:
                     p_fill.setColor(_argb(da, rgb))
                     text = p_fill
                     glow = None  # nothing sung yet, nothing glows
-                elif front >= 1.0:
+                elif f >= 1.0:
                     p_fill.setColor(_argb(ba, rgb))
                     text = p_fill
                     ga, gr = u.glow_a, u.glow_r
@@ -1316,15 +1319,15 @@ class Scene:
                     else:
                         glow = None
                 else:
-                    p_wipe_fill.setShader(self._wipe(x0, total, front, ba, da, size, fw=fw, rgb=rgb))
+                    p_wipe_fill.setShader(self._wipe(wx, wl, f, ba, da, size, fw=fw, rgb=rgb))
                     text = p_wipe_fill
                     if u.glow_a > 0:
-                        p_wipe_glow.setShader(self._wipe(x0, total, front, ba, 0.0, size, u.glow_a * gg, fw, tint))  # unsung side of the word: no halo
+                        p_wipe_glow.setShader(self._wipe(wx, wl, f, ba, 0.0, size, u.glow_a * gg, fw, tint))  # unsung side of the word: no halo
                         p_wipe_glow.setMaskFilter(self._mask_blur(u.glow_r * self.k / 2))
                         glow = p_wipe_glow
                     else:
                         glow = None
-                self._glyphs(canvas, u, blob, x, base, ox, size, line_top + ORIGIN_SYL * size, text, glow, gap)
+                self._glyphs(canvas, u, blob, x, base, org, size, line_top + ORIGIN_SYL * size, text, glow, gap)
                 x += pw
             self._sparkle(canvas, word, x0, base, line_top, [pw for _, pw in blobs], size, fw, ba, tint)
             return
@@ -1352,10 +1355,10 @@ class Scene:
                          self._p_white, glow, gap)
             cx += pw
             filled += pw * c.p
-        self._p_dstin.setShader(self._wipe(x, ww, filled / ww if ww else 0.0, ba, da, size))
+        self._p_dstin.setShader(self._wipe(x, ww, filled / ww if ww else 0.0, ba, da, size, fw=FW * word.edge))
         canvas.drawRect(bounds, self._p_dstin)
         canvas.restore()
-        self._sparkle(canvas, word, x, base, line_top, [self.fonts.text(c.text, size, track=gap)[1] for c in word.parts], size, FW,
+        self._sparkle(canvas, word, x, base, line_top, [self.fonts.text(c.text, size, track=gap)[1] for c in word.parts], size, FW * word.edge,
                       ba, tint)
 
     def _sparkle(self, canvas, word, x, base, line_top, widths, size, fw, ba, tint):
@@ -1371,7 +1374,7 @@ class Scene:
             canvas.scale(u.scale, u.scale)
             canvas.translate(-ox, -oy)
         sparkle.draw(canvas, word.parts, widths, x, base - 0.5 * self.fonts.x_height(size), size, fw * size, word.b, word.hand_off,
-                     t, tint, st.sparkle_amt * ba, st.sparkle_size, self.engine.p.reduce)
+                     t, tint, st.sparkle_amt * ba, st.sparkle_size, self.engine.p.reduce, self.engine.fill_at)
         canvas.restore()
 
     def _glyphs(self, canvas, u, blob, x, base, ox, size, oy, text, glow, gap: float = 0.0):

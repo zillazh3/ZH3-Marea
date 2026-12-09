@@ -1324,6 +1324,20 @@
       "soft": "Soft",
       "wave": "Wave"
     },
+    "fill": {
+      "suave": "Soft (one sweep)",
+      "respiro": "Breathe (each syllable speeds up and slows down)",
+      "golpe": "Strike (enters hard and drags)",
+      "letra": "Letter by letter",
+      "pincel": "Brush (an edge that sharpens)"
+    },
+    "fillLabel": "Fill style",
+    "fillTip": "How the fill moves through each word. Standard style only.",
+    "classic": "Classic fill (original)",
+    "classicTip": "The fill from before: every syllable bounces on its own and its fill speeds up and slows down. While on, the Fill style selector is ignored and the Bounce slider returns; the light trails and the haze stay.",
+    "bounce": "Bounce",
+    "vibrato": "Micro-vibrato",
+    "vibratoTip": "A very fine tremble that only shows on long fills (held notes). 50 % is the original amplitude; 0 % turns it off.",
     "motionLabel": "Motion",
     "motionTip": "Per-character motion: wave, bounce or breathing. Auto picks per line based on its tempo and text.",
     "reduce": "Reduced motion",
@@ -1336,7 +1350,7 @@
     "waveFast": "Wave on quick words",
     "haze": "Haze around sung letters",
     "hazeIntensity": "Haze intensity",
-    "reduceTip": "No per-character layer and no word or letter jumps: only the fill, the glow and the scroll remain",
+    "reduceTip": "No per-character layer, no word or letter jumps and no micro-vibrato: only the fill, the glow and the scroll remain",
     "kineticOnStart": "Kinetic motion only when the word starts",
     "kineticOnStartTip": "Letters of a word stay still until its turn comes and the motion starts with the word, so what is coming keeps the surprise. Experimental"
   },

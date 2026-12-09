@@ -5,7 +5,7 @@ from pathlib import Path
 
 from marea.version import VERSION
 
-release_version = tuple(int(part) for part in VERSION.split(".")) + (0,)
+release_version = tuple(int(part) for part in VERSION.split("-")[0].split(".")) + (0,)  # the Windows file version is numeric: "0.2.6-a" -> 0.2.6.0
 version_info = VSVersionInfo(
     ffi=FixedFileInfo(filevers=release_version, prodvers=release_version),
     kids=[StringFileInfo([StringTable("040904B0", [

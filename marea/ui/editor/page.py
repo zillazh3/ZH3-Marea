@@ -603,6 +603,7 @@ class EditorPage(QWidget):
             (self.cb_credit, st.get("credit")),
             (self.cb_spark, st.get("sparkle")),
             (self.cb_haze, st.get("haze")),
+            (self.cb_classic, pa.get("classic")),
             (self.cb_emph, pa.get("emph")),
             (self.cb_lead, pa.get("lead_scroll", True)),
             (self.cb_reduce, pa.get("reduce")),
@@ -615,14 +616,15 @@ class EditorPage(QWidget):
             if fi >= 0:
                 with blocked_signals(self.cmb_font):
                     self.cmb_font.setCurrentIndex(fi)
-        if "motion" in pa:
-            mi = self.cmb_motion.findData(pa["motion"])
+        for cmb, key in ((self.cmb_motion, "motion"), (self.cmb_fill, "fill")):
+            mi = cmb.findData(pa[key]) if key in pa else -1
             if mi >= 0:
-                with blocked_signals(self.cmb_motion):
-                    self.cmb_motion.setCurrentIndex(mi)
+                with blocked_signals(cmb):
+                    cmb.setCurrentIndex(mi)
         for sl, key, mul in ((self.sl_blur, "blurm", 10), (self.sl_amt, "motion_amt", 100), (self.sl_wave_lift, "wave_lift", 100),
-                            (self.sl_wave_soft, "wave_soft", 100), (self.sl_wave_fast, "wave_fast", 100)):
-            if key in pa:
+                            (self.sl_wave_soft, "wave_soft", 100), (self.sl_wave_fast, "wave_fast", 100), (self.sl_wob, "wob", 100),
+                            (self.sl_vib, "vib", 100)):
+            if key in pa and not isinstance(pa[key], bool):  # older projects saved `vib` as an on/off switch: that keeps the default
                 with blocked_signals(sl):
                     sl.setValue(round(float(pa[key]) * mul))
         for sl, key in ((self.sl_spark, "sparkle_amt"), (self.sl_spark_size, "sparkle_size"), (self.sl_haze, "haze_amt")):
@@ -631,6 +633,7 @@ class EditorPage(QWidget):
                     sl.setValue(round(st[key] * 100))
         for srow in self._style_sliders:
             srow.update_readout()
+        self.sync_classic()
         self.params.emph = self.cb_emph.isChecked()
         self.params.blurm = self.sl_blur.value() / 10
         self.params.motion, self.params.motion_amt = self.cmb_motion.currentData(), self.sl_amt.value() / 100
@@ -663,10 +666,11 @@ class EditorPage(QWidget):
                 setattr(dst, f.name, getattr(src, f.name))
         for w, val in ((self.cb_bloom, style.bloom), (self.cb_emph, params.emph),
                        (self.cb_lead, params.lead_scroll), (self.cb_spark, style.sparkle), (self.cb_haze, style.haze),
+                       (self.cb_classic, params.classic),
                        (self.cb_fxbg, fx.adapt_bg), (self.cb_wm_glyph, style.wm_glyph), (self.cb_band, style.band)):
             with blocked_signals(w):
                 w.setChecked(bool(val))
-        for cmb, data in ((self.cmb_motion, params.motion), (self.cmb_font, style.font_family or ""),
+        for cmb, data in ((self.cmb_motion, params.motion), (self.cmb_fill, params.fill), (self.cmb_font, style.font_family or ""),
                           (self.cmb_wm_side, style.wm_side), (self.cmb_band_side, style.band_side)):
             i = cmb.findData(data)
             if i >= 0:
@@ -676,11 +680,12 @@ class EditorPage(QWidget):
                         (self.sl_fx, fx.fx_intensity * 100), (self.sl_spark, style.sparkle_amt * 100),
                         (self.sl_spark_size, style.sparkle_size * 100), (self.sl_haze, style.haze_amt * 100),
                         (self.sl_wave_lift, params.wave_lift * 100), (self.sl_wave_soft, params.wave_soft * 100),
-                        (self.sl_wave_fast, params.wave_fast * 100)):
+                        (self.sl_wave_fast, params.wave_fast * 100), (self.sl_wob, params.wob * 100), (self.sl_vib, params.vib * 100)):
             with blocked_signals(sl):
                 sl.setValue(round(val))
         for srow in self._style_sliders:
             srow.update_readout()
+        self.sync_classic()
         self.cmb_band_side.setVisible(self.cb_band.isChecked())  # signals were blocked above
         self.lb_fx.setText(f"{self.sl_fx.value()} %")
         with blocked_signals(self.ed_wm):
@@ -1005,6 +1010,8 @@ class EditorPage(QWidget):
         self.style.haze, self.style.haze_amt = self.cb_haze.isChecked(), self.sl_haze.value() / 100
         self.params.wave_lift, self.params.wave_soft = self.sl_wave_lift.value() / 100, self.sl_wave_soft.value() / 100
         self.params.wave_fast = self.sl_wave_fast.value() / 100
+        self.params.fill, self.params.classic = self.cmb_fill.currentData(), self.cb_classic.isChecked()
+        self.params.wob, self.params.vib = self.sl_wob.value() / 100, self.sl_vib.value() / 100
 
     def _font_changed(self):
         self.style.font_family = self.cmb_font.currentData() or ""

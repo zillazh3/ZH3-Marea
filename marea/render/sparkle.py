@@ -51,17 +51,20 @@ def life(t: float, begin: float, end: float) -> float:
     return alpha if t <= end else alpha * (1.0 - smoothstep((t - end) / FADE_OUT_S))
 
 
-def front_at(parts, widths, t: float) -> float:
-    """0..1 of the word's width already sung at `t`: the same linear fill the engine gives each syllable or letter."""
+def front_at(parts, widths, t: float, fill=None) -> float:
+    """0..1 of the word's width already sung at `t`: the fill the engine gives each syllable or letter. `fill(part, t)` is the
+    engine's own (its style's curve); without it the fill is linear."""
     total = sum(widths)
     if total <= 0.0:
         return 0.0
+    if fill is not None:
+        return sum(w * fill(u, t) for u, w in zip(parts, widths)) / total
     return sum(w * (clamp01((t - u.b) / (u.e - u.b)) if u.e > u.b else float(t >= u.b)) for u, w in zip(parts, widths)) / total
 
 
-def smooth_front(parts, widths, t: float) -> float:
+def smooth_front(parts, widths, t: float, fill=None) -> float:
     """`front_at` averaged around `t`. It looks ahead as much as behind, so it does not lag, and it never goes backwards."""
-    return sum((5 - abs(k)) * front_at(parts, widths, t + k / 8 * SMOOTH_S) for k in range(-4, 5)) / 25
+    return sum((5 - abs(k)) * front_at(parts, widths, t + k / 8 * SMOOTH_S, fill) for k in range(-4, 5)) / 25
 
 
 def edge_x(x: float, width: float, front: float, band: float) -> float:
@@ -76,15 +79,15 @@ def soft_color(tint) -> tuple[int, int, int]:
 
 
 def draw(canvas, parts, widths, x: float, y: float, size: float, band: float, begin: float, end: float, t: float, tint,
-         alpha: float, scale: float = 1.0, calm: bool = False) -> None:
+         alpha: float, scale: float = 1.0, calm: bool = False, fill=None) -> None:
     """`x`: left of the word; `y`: middle of its x-height; `band`: px of the wipe's soft edge; `end`: when the light leaves the
-    word. `calm` (reduced motion): straight trails, no wave."""
+    word. `calm` (reduced motion): straight trails, no wave. `fill`: see `front_at`."""
     opacity = life(t, begin, end) * min(1.0, alpha * 1.3)
     if opacity <= 0.004:
         return
     total, r = sum(widths), WIDTH_EM * size * scale
-    head = edge_x(x, total, smooth_front(parts, widths, t), band)
-    back = edge_x(x, total, smooth_front(parts, widths, t - TRAIL_S), band)
+    head = edge_x(x, total, smooth_front(parts, widths, t, fill), band)
+    back = edge_x(x, total, smooth_front(parts, widths, t - TRAIL_S, fill), band)
     if head - back < 1.0:
         return
     nose = head + 1.8 * r

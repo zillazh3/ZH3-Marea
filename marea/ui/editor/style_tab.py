@@ -3,6 +3,7 @@ from PySide6.QtGui import QAction, QFontDatabase
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLayout, QScrollArea, QWidget
 
+from marea.engine.curves import FILLS
 from marea.engine.motion import MODES as MOTION_MODES
 from marea.ui import lang, theme
 from marea.ui.editor._pkg import pkg_attr
@@ -17,6 +18,7 @@ MOTION_LABELS = {  # motion mode -> i18n key (resolved where shown)
     "clasico": "style.motion.classic",
 }
 assert set(MOTION_LABELS) == set(MOTION_MODES)
+FILL_LABELS = {key: f"style.fill.{key}" for key in FILLS}  # fill style -> i18n key
 
 
 def form_row(form: QFormLayout, key: str, field: "QWidget | QLayout") -> QLabel:
@@ -82,18 +84,50 @@ def build_style_tab(editor, reduces_motion_fn) -> QWidget:
     ed.cmb_motion.currentIndexChanged.connect(ed._style_changed)
     form_row(form, "style.motionLabel", ed.cmb_motion)
 
+    ed.cmb_fill = QComboBox()
+    lang.bind_items(ed.cmb_fill, [(FILL_LABELS[key], key) for key in FILLS])
+    lang.bind(ed.cmb_fill, "style.fillTip", "setToolTip")
+    ed.cmb_fill.currentIndexChanged.connect(ed._style_changed)
+    form_row(form, "style.fillLabel", ed.cmb_fill)
+    ed.cb_classic = ToggleSwitch()
+    lang.bind(ed.cb_classic, "style.classic")
+    lang.bind(ed.cb_classic, "style.classicTip", "setToolTip")
+    form.addRow(ed.cb_classic)
+    # the damping of the lift spring: drawn reversed so right means more bounce
+    wob_row = SliderRow(25, 100, 40, lambda v: f"{round((100 - v) / 0.75)} %")
+    wob_row.slider.setInvertedAppearance(True)
+    wob_row.slider.setInvertedControls(True)
+    ed.sl_wob = wob_row.slider
+    wob_label = form_row(form, "style.bounce", wob_row)
+
+    def sync_classic(*_):
+        """The original fill brings back its Bounce slider and sets the Fill style selector aside."""
+        on = ed.cb_classic.isChecked()
+        ed.cmb_fill.setEnabled(not on)
+        wob_label.setVisible(on)
+        wob_row.setVisible(on)
+
+    ed.sync_classic = sync_classic
+    ed.cb_classic.toggled.connect(sync_classic)
+    ed.cb_classic.toggled.connect(ed._style_changed)
+    wob_row.valueChanged.connect(ed._style_changed)
+    sync_classic()
+
     amt_row = SliderRow(0, 150, 100, lambda v: f"{v} %")
     blur_row = SliderRow(0, 20, 10, lambda v: f"{v / 10:.1f}×")
     ed.sl_blur, ed.lb_blur = blur_row.slider, blur_row.label
     ed.sl_amt, ed.lb_amt = amt_row.slider, amt_row.label
-    ed._style_sliders = (blur_row, amt_row)
+    vib_row = SliderRow(0, 100, 50, lambda v: f"{v} %")
+    lang.bind(vib_row.slider, "style.vibratoTip", "setToolTip")
+    ed.sl_vib = vib_row.slider
+    ed._style_sliders = (blur_row, amt_row, wob_row, vib_row)
     lift_row = SliderRow(50, 200, 100, lambda v: f"{v} %")
     soft_row = SliderRow(50, 200, 100, lambda v: f"{v} %")
     fast_row = SliderRow(0, 100, 45, lambda v: f"{v} %")
     ed.sl_wave_lift, ed.sl_wave_soft, ed.sl_wave_fast = lift_row.slider, soft_row.slider, fast_row.slider
     ed._style_sliders += (lift_row, soft_row, fast_row)
     for key, srow in (("style.expressiveness", amt_row), ("style.waveLift", lift_row), ("style.waveSoft", soft_row), ("style.waveFast", fast_row),
-                      ("style.blur", blur_row)):
+                      ("style.vibrato", vib_row), ("style.blur", blur_row)):
         form_row(form, key, srow)
         srow.valueChanged.connect(ed._style_changed)
 

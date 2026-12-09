@@ -1324,6 +1324,20 @@
       "soft": "Suave",
       "wave": "Onda"
     },
+    "fill": {
+      "suave": "Suave (un solo barrido)",
+      "respiro": "Respiro (cada sílaba acelera y frena)",
+      "golpe": "Golpe (entra de golpe y se arrastra)",
+      "letra": "Letra a letra",
+      "pincel": "Pincel (borde que se afila)"
+    },
+    "fillLabel": "Recorrido",
+    "fillTip": "Cómo avanza el relleno dentro de cada palabra. Solo en el estilo Estándar.",
+    "classic": "Recorrido clásico (original)",
+    "classicTip": "El recorrido de antes: cada sílaba rebota por su cuenta y su relleno acelera y frena. Con esto activo se ignora el selector Recorrido y vuelve el Rebote; las estelas y la neblina se conservan.",
+    "bounce": "Rebote",
+    "vibrato": "Micro-vibrato",
+    "vibratoTip": "Un temblor muy fino que solo aparece en los rellenos largos (notas sostenidas). 50 % es la amplitud original; 0 % lo apaga.",
     "motionLabel": "Movimiento",
     "motionTip": "Movimiento por carácter: onda, rebote o respiración. Auto elige por línea según su tempo y su texto.",
     "reduce": "Movimiento reducido",
@@ -1336,7 +1350,7 @@
     "waveFast": "Ola en palabras rápidas",
     "haze": "Neblina en las letras cantadas",
     "hazeIntensity": "Intensidad de la neblina",
-    "reduceTip": "Sin capa por carácter ni saltos por palabra o letra: quedan el relleno, el brillo y el desplazamiento",
+    "reduceTip": "Sin capa por carácter, sin saltos por palabra o letra ni micro-vibrato: quedan el relleno, el brillo y el desplazamiento",
     "kineticOnStart": "Movimiento cinético solo cuando empieza la palabra",
     "kineticOnStartTip": "Las letras de una palabra se quedan quietas hasta que le toca y el movimiento arranca con ella, así lo que viene conserva la sorpresa. Experimental"
   },

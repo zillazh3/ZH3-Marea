@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable
 
+from marea.engine.curves import FILLS
 from marea.engine.engine import Params
 from marea.engine.motion import MODES as MOTION_MODES
 from marea.i18n import t
@@ -102,6 +103,10 @@ FIELDS: dict[str, tuple[str, str, str, object]] = {
     "wave_lift": ("efectos", "params", "num", (0.5, 2.0)),
     "wave_soft": ("efectos", "params", "num", (0.5, 2.0)),
     "wave_fast": ("efectos", "params", "num", (0.0, 1.0)),
+    "fill": ("efectos", "params", "choice", tuple(FILLS)),
+    "classic": ("efectos", "params", "bool", None),
+    "wob": ("efectos", "params", "num", (0.25, 1.0)),
+    "vib": ("efectos", "params", "num", (0.0, 1.0)),
     "blurm": ("efectos", "params", "num", (0.0, 2.0)),
     "emph": ("efectos", "params", "bool", None),
     "sparkle": ("efectos", "style", "bool", None),
