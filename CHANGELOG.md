@@ -11,6 +11,12 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 
 ### Added
 
+- **Gameplay overlay (Style tab):** the **Lyrics in a strip** switch (off by default) draws only the lyrics, with no cover or title, in a strip at the bottom or top of the frame, to lay over another video. On 9:16 it stays clear of the areas TikTok's interface covers. It is saved in presets and Corrientes.
+- **Green screen background (Background tab):** a new source for MP4 exports, with the lyrics over flat green to key out in your editor. Faint pixels are made solid so unsung words survive the key, and there is no glow or bloom over the green. For Premiere or DaVinci, *Transparent* still looks better.
+- **Light trails on the fill (Standard):** two soft, thin trails of light ride the fill of each regular word, with their own switch, brightness and width.
+- **Haze around the sung letters (Standard):** a soft glow always surrounds the text being sung, with its own switch and intensity.
+- **Letter wave controls:** **Lift on slow words**, **Wave softness** and **Wave on quick words** sliders in the Style tab, so you can tune how much the letters rise and ripple.
+- **Shift+F3 shows the fill progress** of every word over the preview (debug, never in the export).
 - **Words that behave like what they mean (Standard):** *vida*, *sanar* or *bloom* grow a leafy vine that sprouts as each syllable ends, among drifting leaves and fireflies; *foto* or *focus* fire a soft camera flash and come into focus and color as they are sung; *agua*, *mar* or *rain* fill with water that flows and bends the picture behind, then melt into a pool; *volar* or *wings* turn partly into cloud, float, shed feathers and take off. Spanish and English, inflections and accents included. The flash is capped and softened when it repeats, and all of it is left out with reduced motion.
 
 - **Sky, sun and night words (Standard and Chroma Kinetic):** as each letter is sung, *cielo* and *días* take a sunset gradient with a sun rising behind the word; *sol* is born as white light, turns sun yellow, burns with golden fire and sheds gold glitter; *noche* and *noches* flash white, settle from night blue to moon blue and gather faint blue-white twinkles.
@@ -25,9 +31,15 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 ### Changed
 
 - **Cinematic · whole video:** it now follows the song's own time (counting from the opening trim), so a clip from the middle of the song shows the video at that same moment instead of starting it over.
+- **Smoother syllable fill (Standard):** the fill of a word is now one continuous sweep, with one gradient and one scale origin per word, so it no longer wobbles between syllables. A word bounces once, only if it is medium-slow, short syllables borrow time inside their word, and the letters you emphasize settle without overshooting. The *Micro-vibrato* switch and the *Bounce* slider are gone.
+- **Livelier slow words:** their letters move one by one with a softer wave, and a gentle share of it reaches quick words too.
+- **Lyrics with syllable timing win:** when the first provider only has line timing and a later one has syllable timing, the syllable version is used. Otherwise the order of the providers decides.
+- **Faster preview and exports:** the light trails are drawn as meshes instead of blur filters, the letter shaders and hashes are cached, and old font caches are no longer kept alive by the width cache.
+- **Word effects:** *cambiar*, *raíz* and *cadena* now use the *vida* style.
 
 ### Fixed
 
+- **Loop and seek:** the picture now restarts together with the audio when a clip, a verse range or the whole song loops or you drag the timeline back; before, the audio started over but the picture stayed on its final state.
 - **Chroma Kinetic:** the glow was cut into a visible box, and accented capitals such as **Í** lost their top, in the halo and off the frame.
 - **Chroma Kinetic:** on light backgrounds the glow turned into a muddy shadow; it is now a vivid aura.
 
