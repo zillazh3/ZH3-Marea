@@ -234,9 +234,15 @@ def test_chain_accepts_valid_primary_without_calling_fallback():
     res = ChainProvider(a, b).fetch(Q)
     assert res.source == "syllable" and b.calls == 0
 
+
+
+def test_chain_prefers_syllables_over_a_line_only_primary():
     c, d = Stub(lyrics_of("line")), Stub(lyrics_of("syllable"))
-    res2 = ChainProvider(c, d).fetch(Q)
-    assert res2.kind == "line" and d.calls == 0
+    assert ChainProvider(c, d).fetch(Q) is d.result and d.calls == 1
+
+    first = lyrics_of("line")
+    assert ChainProvider(Stub(first), Stub(lyrics_of("line"))).fetch(Q) is first
+    assert ChainProvider(Stub(first), Stub(error=ProviderError("caído"))).fetch(Q) is first
 
 
 def test_chain_falls_back_when_primary_missing_or_invalid():

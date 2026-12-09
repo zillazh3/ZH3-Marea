@@ -1,4 +1,4 @@
-"""Ordered lyrics provider chain: Spicy Lyrics primary -> LRCLIB fallback, with sync validation."""
+"""Ordered lyrics provider chain (Spicy Lyrics, then LRCLIB) with sync validation; syllable timing wins over line timing."""
 import math
 
 from marea.model.lyrics import SOURCE_LRCLIB, SOURCE_SPICY, Lyrics, resolve_source_tag
@@ -46,8 +46,9 @@ class ChainProvider:
         self.providers = providers
 
     def fetch(self, query: TrackQuery | None = None) -> Lyrics | None:
-        """Try providers in priority order; fall back only when primary returns no valid synchronized lyrics."""
+        """Try providers in priority order. Syllable timing beats line timing; order breaks ties."""
         error: ProviderError | None = None
+        by_line: Lyrics | None = None
         for p in self.providers:
             try:
                 ly = p.fetch(query)
@@ -56,7 +57,11 @@ class ChainProvider:
                 continue
             if validate_lyrics(ly):
                 ly.provider_tag = _tag_for_provider(p, ly)
-                return ly
+                if ly.kind == "syllable":
+                    return ly
+                by_line = by_line or ly
+        if by_line:
+            return by_line
         if error:
             raise error
         return None
