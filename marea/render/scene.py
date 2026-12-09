@@ -4,6 +4,7 @@
 el estado, aquí solo se dibuja. Todo se mide en px del lienzo; blur y glow vienen del motor en px de diseño
 (letra de 42 px) y se escalan con `k = tamaño de letra / 42`.
 """
+import functools
 import math
 import weakref
 from typing import TYPE_CHECKING
@@ -15,7 +16,7 @@ import skia
 from marea.engine.curves import smoothstep
 from marea.engine.engine import Engine, Params
 from marea.engine.tuning import TUNING
-from marea.model.background import BackgroundConfig
+from marea.model.background import KEY_RGB, BackgroundConfig
 from marea.model.chroma import ChromaOptions
 from marea.model.pliegue import PliegueOptions
 from marea.model.cinematic import CinematicConfig
@@ -68,6 +69,22 @@ class _PhasedBackground:
         self.base.draw(canvas, t + self.phase_s)
 
 
+# A keyer erases translucent text: over green, faint pixels turn into solid darker ones, so unsung words survive the key.
+_KEY_SOLID = """
+half4 main(half4 c) {
+    if (c.a <= 0.0) return half4(0.0);
+    half a = smoothstep(0.03, 0.35, c.a);
+    half3 rgb = c.rgb / c.a * mix(0.55, 1.0, smoothstep(0.2, 0.9, c.a));
+    return half4(rgb * a, a);
+}
+"""
+
+
+@functools.cache
+def _key_solid_paint() -> skia.Paint:
+    return skia.Paint(ColorFilter=skia.RuntimeEffect.MakeForColorFilter(_KEY_SOLID).makeColorFilter(skia.Data(b"")))
+
+
 @dataclass
 class Style:
     font_frac: float = 0.066  # tamaño de letra / ancho del lienzo
@@ -79,6 +96,8 @@ class Style:
     wm_side: str = "left"  # "left" | "right"
     wm_glyph: bool = False  # tres ondas junto al texto
     credit: bool = True  # «Written by… / Provided by…» al final de la letra, como en Spicetify
+    band: bool = False  # lyrics only, in a strip (gameplay overlay)
+    band_side: str = "bottom"  # "bottom" | "top"
     sparkle: bool = True  # two soft trails of light riding the fill of regular words
     sparkle_amt: float = 0.7  # its brightness 0..1
     sparkle_size: float = 1.0  # × the width of each trail
@@ -153,7 +172,7 @@ class Scene:
         if cinematic is not None:
             self.set_cinematic(cinematic)
         # la disposición (letra, portada, marca de agua, zonas seguras) depende de la proporción: ver marea.render.profile
-        self.profile = prof = profile_for(self.w, self.h)
+        self.profile = prof = profile_for(self.w, self.h, self.style.band_side if self.style.band else None)
         self.ref = prof.ref
         self.size = self.style.font_frac * self.ref
         self.k = self.size / DESIGN_PX
@@ -607,9 +626,15 @@ class Scene:
                 self._watermark(canvas, dodge=0.0, rgb=self.watermark_rgb())
             return
         self.render_background(canvas)
+        keyed = self.background.keyed
+        if keyed:
+            canvas.saveLayer(None, _key_solid_paint())
         self.render_foreground(canvas)
         if watermark:
             self._watermark(canvas)
+        if keyed:
+            canvas.restore()
+            canvas.drawColor(skia.ColorSetRGB(*KEY_RGB), skia.BlendMode.kDstOver)
 
     def render_backdrop(self, canvas: skia.Canvas):
         """What lies under the lyrics of this frame: the cover or video, or the flat color of a full-frame style (an album dips to
@@ -665,6 +690,8 @@ class Scene:
         e, st = self.engine, self.stage
         mom = self._fg_mom = self._moments_now()
         self._gg_mult = mom.glow if mom is not None else 1.0
+        if self.background.keyed:  # a halo cannot be keyed cleanly: no glow or bloom over green
+            self._gg_mult = 0.0
         canvas.save()
         if mom is not None and mom.lyric_zoom > 1e-4:  # push-in of the whole lyric block (clip included), kept inside the canvas margins
             z, cx, cy = 1.0 + min(mom.lyric_zoom, self._zoom_cap), st.centerX(), st.centerY()
@@ -822,6 +849,8 @@ class Scene:
         return s.makeImageSnapshot()
 
     def _header(self, canvas):
+        if self.profile.header == "none":
+            return
         st = self.style
         canvas.save()
         canvas.clipRRect(self._hdr_rrect, doAntiAlias=True)

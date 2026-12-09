@@ -194,11 +194,13 @@
     "source": {
       "cover": "Portada (difuminada)",
       "transparent": "Transparente (para WebM / ProRes / PNG)",
+      "key": "Pantalla verde (para MP4)",
       "video": "Video propio"
     },
     "sourceTip": "Portada: el fondo animado de siempre. Video propio: tu video detrás de la letra. Transparente: sin fondo, para exportar con canal alfa.",
     "title": "Fondo",
     "transparentHint": "Sin fondo: la vista previa muestra un tablero de ajedrez. Elige WebM, ProRes o PNG en el menú de exportación para conservar la transparencia.",
+    "keyHint": "Letra sobre verde: exporta en MP4 y quita el verde en tu editor. Para Premiere o DaVinci se ve mejor «Transparente».",
     "trimIn": "Entrada",
     "trimInTip": "Dónde empieza el video (se recorta lo anterior)",
     "trimOut": "Salida",
@@ -1307,6 +1309,11 @@
     "fxDebugTip": "Marca cada palabra con efecto semántico y muestra su lema, idioma y categorías (no sale en el export)",
     "fxIntensity": "Intensidad FX",
     "fxIntensityTip": "Intensidad global de los efectos por palabra (0 % los apaga sin desactivar la función)",
+    "band": "Letra en franja (overlay para gameplay)",
+    "bandTip": "Solo la letra, en una franja arriba o abajo, sin portada ni título: para ponerla encima de otro video. Apagado: el acomodo de siempre.",
+    "bandSide": "Posición de la franja",
+    "bandBottom": "Franja abajo",
+    "bandTop": "Franja arriba",
     "leadScroll": "El scroll regresa a la voz principal",
     "leadScrollTip": "Mientras la voz principal sigue cantando, la columna se queda en esa línea aunque una voz de fondo empiece antes. Apagado: salta a la línea más nueva",
     "motion": {

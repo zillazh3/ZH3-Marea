@@ -247,7 +247,7 @@ class PreviewWidget(QWidget):
         if self._loop is not None and cfg is not None:
             if self._loop_target in ALPHA_TARGETS:
                 return replace(cfg, source="transparent")
-            if cfg.transparent:
+            if cfg.source == "transparent":
                 return replace(cfg, source="cover")
         return cfg
 

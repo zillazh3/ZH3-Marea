@@ -14,7 +14,8 @@ from marea.ui.editor.style_tab import form_row, section
 from marea.ui.widgets import CoalescedAction, SliderRow, ToggleSwitch, blocked_signals, make_button
 
 # value -> i18n key (resolved where shown)
-SOURCE_LABELS = {"cover": "background.source.cover", "video": "background.source.video", "transparent": "background.source.transparent"}
+SOURCE_LABELS = {"cover": "background.source.cover", "video": "background.source.video", "transparent": "background.source.transparent",
+                 "key": "background.source.key"}
 LOOP_LABELS = {"repeat": "background.loop.repeat", "pingpong": "background.loop.pingpong", "hold": "background.loop.hold"}
 FIT_LABELS = {"cover": "background.fit.cover", "contain": "background.fit.contain"}
 VIDEO_FILTER = "background.videoFilter"
@@ -164,7 +165,8 @@ class BackgroundController:
     # ---------------- estado <-> widgets ----------------
     def _show_rows(self, source: str):
         self.video.setVisible(source == "video")
-        self.hint.setVisible(source == "transparent")
+        lang.bind(self.hint, "background.keyHint" if source == "key" else "background.transparentHint")
+        self.hint.setVisible(source in ("transparent", "key"))
 
     def _current(self) -> BackgroundConfig:
         ed = self.ed

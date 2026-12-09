@@ -15,7 +15,7 @@ class Profile:
     ref: float  # reference length: font size and header geometry scale with it
     stage: tuple[float, float, float, float]  # lyric block x, y, w, h
     cover: tuple[float, float, float]  # cover x, y, side
-    header: str  # "row": title and artist beside the cover | "stack": below it
+    header: str  # "row": title and artist beside the cover | "stack": below it | "none"
     wm_base: float  # watermark baseline y
     wm_left: float  # x of the watermark when it sits on the left
     wm_right: float  # right edge of the watermark when it sits on the right
@@ -23,9 +23,22 @@ class Profile:
     align: float | None = None  # vertical anchor of the active line (None: the engine's default)
 
 
-def profile_for(w: int, h: int) -> Profile:
+def profile_for(w: int, h: int, band: str | None = None) -> Profile:
+    """`band` ("bottom" | "top"): lyrics only, in a strip, to lay over gameplay footage."""
     ref = min(w, 0.8 * h)
     aspect = w / h
+    if band is not None:
+        tall = aspect <= 0.75  # TikTok's interface covers the top and bottom of a 9:16 frame
+        top = (0.10 if tall else 0.04) if band == "top" else (0.57 if tall else 0.70)
+        left = 0.05 * w
+        if band == "top":
+            wm_base = (WM_BASELINE if tall else 0.94) * h
+        else:
+            wm_base = (0.09 if tall else 0.07) * h
+        return Profile("band", ref, (left, top * h, 0.90 * w, 0.26 * h), (left, top * h, 1.0), "none",
+                       wm_base=wm_base, wm_left=left,
+                       wm_right=w - WM_RIGHT_MARGIN * ref if tall else 0.95 * w,
+                       probe=(56, 32) if aspect > 1.3 else (40, 40) if not tall else (32, 56), align=0.4)
     if aspect > 1.3:
         cs = min(0.5 * h, 0.34 * w)
         cx = 0.07 * w

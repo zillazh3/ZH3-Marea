@@ -487,6 +487,7 @@ class EditorPage(QWidget):
             credit=self.cb_credit.isChecked(),
         )
         self._apply_wm()
+        self._apply_band()
         self._bgctl.refresh()
         if project.background_warning:
             self.notify(project.background_warning, "info")
@@ -662,11 +663,11 @@ class EditorPage(QWidget):
                 setattr(dst, f.name, getattr(src, f.name))
         for w, val in ((self.cb_bloom, style.bloom), (self.cb_emph, params.emph),
                        (self.cb_lead, params.lead_scroll), (self.cb_spark, style.sparkle), (self.cb_haze, style.haze),
-                       (self.cb_fxbg, fx.adapt_bg), (self.cb_wm_glyph, style.wm_glyph)):
+                       (self.cb_fxbg, fx.adapt_bg), (self.cb_wm_glyph, style.wm_glyph), (self.cb_band, style.band)):
             with blocked_signals(w):
                 w.setChecked(bool(val))
         for cmb, data in ((self.cmb_motion, params.motion), (self.cmb_font, style.font_family or ""),
-                          (self.cmb_wm_side, style.wm_side)):
+                          (self.cmb_wm_side, style.wm_side), (self.cmb_band_side, style.band_side)):
             i = cmb.findData(data)
             if i >= 0:
                 with blocked_signals(cmb):
@@ -680,6 +681,7 @@ class EditorPage(QWidget):
                 sl.setValue(round(val))
         for srow in self._style_sliders:
             srow.update_readout()
+        self.cmb_band_side.setVisible(self.cb_band.isChecked())  # signals were blocked above
         self.lb_fx.setText(f"{self.sl_fx.value()} %")
         with blocked_signals(self.ed_wm):
             self.ed_wm.setText(style.wm_text)
@@ -1006,6 +1008,15 @@ class EditorPage(QWidget):
 
     def _font_changed(self):
         self.style.font_family = self.cmb_font.currentData() or ""
+        self.preview.rebuild()
+
+    def _apply_band(self):
+        self.style.band, self.style.band_side = self.cb_band.isChecked(), self.cmb_band_side.currentData()
+
+    def _band_changed(self):
+        self._apply_band()
+        self.settings.setValue("layout/band", self.style.band)
+        self.settings.setValue("layout/band_side", self.style.band_side)
         self.preview.rebuild()
 
     def _apply_wm(self):
@@ -1385,7 +1396,7 @@ class EditorPage(QWidget):
             background.source = "transparent"
             if not self.settings.value("export/alpha_watermark", True, type=bool):
                 style.wm_text = ""
-        elif background.transparent and chroma is None:
+        elif background.source == "transparent" and chroma is None:
             background.source = "cover"
             self.notify(lang.t("editor.transparentIgnored"), "info")
         cinematic = copy.deepcopy(self.project.cinematic)

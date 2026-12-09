@@ -19,7 +19,8 @@ from marea.sysutil import is_local_path
 SCHEMA = "marea.background"
 VERSION = 1
 
-SOURCES = ("cover", "video", "transparent")
+SOURCES = ("cover", "video", "transparent", "key")
+KEY_RGB = (0, 177, 64)  # chroma-key green
 LOOPS = ("repeat", "pingpong", "hold")
 FITS = ("cover", "contain")
 
@@ -30,7 +31,7 @@ class BackgroundError(ValueError):
 
 @dataclass
 class BackgroundConfig:
-    source: str = "cover"  # cover | video | transparent
+    source: str = "cover"  # cover | video | transparent | key
     # --- video propio (la ruta, tamaño y mtime nunca viajan en una Corriente) ---
     video: VideoResource | None = None
     video_size: int = 0
@@ -70,7 +71,12 @@ class BackgroundConfig:
 
     @property
     def transparent(self) -> bool:
-        return self.source == "transparent"
+        """The lyrics are drawn over nothing ("key" fills the green underneath afterwards)."""
+        return self.source in ("transparent", "key")
+
+    @property
+    def keyed(self) -> bool:
+        return self.source == "key"
 
     def window_ms(self) -> tuple[float, float]:
         """(entrada, salida) efectivas del video en ms; salida > entrada siempre que haya video."""

@@ -194,11 +194,13 @@
     "source": {
       "cover": "Cover art (blurred)",
       "transparent": "Transparent (for WebM / ProRes / PNG)",
+      "key": "Green screen (for MP4)",
       "video": "Your own video"
     },
     "sourceTip": "Cover art: the usual animated background. Your own video: your video behind the lyrics. Transparent: no background, for exporting with an alpha channel.",
     "title": "Background",
     "transparentHint": "No background: the preview shows a checkerboard. Pick WebM, ProRes or PNG in the export menu to keep the transparency.",
+    "keyHint": "Lyrics over green: export as MP4 and key the green out in your editor. For Premiere or DaVinci, “Transparent” looks better.",
     "trimIn": "In",
     "trimInTip": "Where the video starts (anything before is trimmed)",
     "trimOut": "Out",
@@ -1307,6 +1309,11 @@
     "fxDebugTip": "Marks every word that has a semantic effect and shows its lemma, language and categories (not part of the export)",
     "fxIntensity": "FX intensity",
     "fxIntensityTip": "Overall intensity of the word effects (0 % turns them off without disabling the feature)",
+    "band": "Lyrics in a strip (gameplay overlay)",
+    "bandTip": "Lyrics only, in a strip at the top or bottom, with no cover or title: to lay over another video. Off: the usual layout.",
+    "bandSide": "Strip position",
+    "bandBottom": "Bottom strip",
+    "bandTop": "Top strip",
     "leadScroll": "Scroll returns to the main voice",
     "leadScrollTip": "While the main voice is still singing, the column stays on that line even if a backing line starts early. Off: it jumps to the newest line",
     "motion": {
