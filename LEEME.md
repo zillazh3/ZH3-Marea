@@ -52,7 +52,12 @@ exactamente el mismo motor, así que lo que ves es lo que sale.
 - 🌐 **Interfaz en español e inglés**, elegida sola según el idioma de Windows.
 - 📦 **Portable**: una carpeta, un `.exe`, nada que instalar.
 
-## 🆕 Novedades en v0.2.6
+## 🆕 Novedades en v0.2.6-a
+
+- 🎚️ **Recorridos del relleno**: elige cómo avanza el relleno por la palabra (Suave, Respiro, Golpe, Letra a letra, Pincel), o activa el **Recorrido clásico** para recuperar el original con rebote y su slider de Rebote.
+- 〰️ **Micro-vibrato** de vuelta como slider, y solo tiembla donde el relleno es largo.
+
+## Lo que llegó con v0.2.6
 
 - 🎮 **Overlay para gameplay**: muestra solo la letra en una franja arriba o abajo, y exporta sobre **verde** liso para quitarlo en tu editor.
 - 🌱 **Palabras que se comportan como lo que significan**: las de vida echan enredaderas, las de foto destellan y enfocan, las de agua fluyen y se derriten, las de vuelo se vuelven nube y despegan, además de palabras de cielo, sol y noche.
@@ -95,7 +100,7 @@ Lista completa en [`CHANGELOG.md`](CHANGELOG.md).
 
 ### 📦 Opción A: portable (recomendada)
 
-1. Descarga `ZH3-Marea-v0.2.6-portable.zip` de [Releases](https://github.com/zillazh3/ZH3-Marea/releases/latest) y descomprímelo donde quieras. Si quieres, verifica la descarga con `SHA256SUMS.txt`.
+1. Descarga `ZH3-Marea-v0.2.6-a-portable.zip` de [Releases](https://github.com/zillazh3/ZH3-Marea/releases/latest) y descomprímelo donde quieras. Si quieres, verifica la descarga con `SHA256SUMS.txt`.
 2. Abre **`ZH3 Marea.exe`**. Listo.
 
 ffmpeg viene incluido, y la carpeta trae `README.md`, `LEEME.md` y `CHANGELOG.md`. Ajustes, caché y registro viven en `data/` junto al `.exe`, así que mover o borrar la carpeta es todo lo
@@ -118,7 +123,7 @@ py -3.12 -m venv .venv
 ### 🏗️ Construir tu propio portable
 
 ```powershell
-.\.venv\Scripts\python tools\build_exe.py --zip   # dist\ZH3 Marea\ and dist\ZH3-Marea-v0.2.6-portable.zip
+.\.venv\Scripts\python tools\build_exe.py --zip   # dist\ZH3 Marea\ and dist\ZH3-Marea-v0.2.6-a-portable.zip
 ```
 
 > ⚖️ El ffmpeg que se empaqueta es una build GPL (Gyan): respeta su licencia si redistribuyes la carpeta.

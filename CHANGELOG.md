@@ -7,6 +7,18 @@ Version 0.1.3 was an internal milestone that was never released; its work ships 
 
 ## [Unreleased]
 
+## [0.2.6-a] - 2026-12-09
+
+### Added
+
+- **Fill styles (Style tab, Motion):** a new **Fill style** selector next to the motion mode, with five ways for the fill to travel through a word: *Soft* (the single sweep of 0.2.6), *Breathe* (each syllable speeds up and slows down), *Strike* (it enters hard and drags), *Letter by letter* and *Brush* (a soft edge that sharpens as the word is sung). The light trails follow whichever one you pick. It is saved in presets and Corrientes.
+- **Classic fill (original):** a switch that brings back the fill from before 0.2.6, with every syllable bouncing on its own springs and its own easing, and the **Bounce** slider returns while it is on. The light trails and the haze stay.
+- **Micro-vibrato slider:** the very fine tremble is back, as a **Micro-vibrato** slider (50 % is the original amplitude, 0 % turns it off). It only plays where the fill is long, on held notes: a short fill never shakes, and a word shakes as one so its syllables never come apart.
+
+### Changed
+
+- **Reduced motion** also turns the micro-vibrato off.
+
 ## [0.2.6] - 2026-12-08
 
 ### Added

@@ -52,7 +52,12 @@ engine, so what you see is what you get.
 - 🌐 **English and Spanish UI**, picked automatically from your Windows language.
 - 📦 **Portable**: one folder, one `.exe`, nothing to install.
 
-## 🆕 What's new in v0.2.6
+## 🆕 What's new in v0.2.6-a
+
+- 🎚️ **Fill styles**: choose how the fill travels through a word (Soft, Breathe, Strike, Letter by letter, Brush), or flip on the **Classic fill** to get the original bouncy one back with its Bounce slider.
+- 〰️ **Micro-vibrato** is back as a slider, and it only shakes where the fill is long.
+
+## What came with v0.2.6
 
 - 🎮 **Gameplay overlay**: show only the lyrics in a strip at the top or bottom, and export over flat **green** to key out in your editor.
 - 🌱 **Words that behave like what they mean**: life words grow vines, photo words flash and focus, water words flow and melt, flight words turn into cloud and take off, plus sky, sun and night words.
@@ -95,7 +100,7 @@ Full list in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### 📦 Option A: portable (recommended)
 
-1. Download `ZH3-Marea-v0.2.6-portable.zip` from [Releases](https://github.com/zillazh3/ZH3-Marea/releases/latest) and unzip it anywhere. You can verify the download with `SHA256SUMS.txt`.
+1. Download `ZH3-Marea-v0.2.6-a-portable.zip` from [Releases](https://github.com/zillazh3/ZH3-Marea/releases/latest) and unzip it anywhere. You can verify the download with `SHA256SUMS.txt`.
 2. Open **`ZH3 Marea.exe`**. Done.
 
 ffmpeg is included, and the folder contains `README.md`, `LEEME.md` and `CHANGELOG.md`. Settings, cache and log live in `data/` next to
@@ -118,7 +123,7 @@ py -3.12 -m venv .venv
 ### 🏗️ Build your own portable
 
 ```powershell
-.\.venv\Scripts\python tools\build_exe.py --zip   # dist\ZH3 Marea\ and dist\ZH3-Marea-v0.2.6-portable.zip
+.\.venv\Scripts\python tools\build_exe.py --zip   # dist\ZH3 Marea\ and dist\ZH3-Marea-v0.2.6-a-portable.zip
 ```
 
 > ⚖️ The bundled ffmpeg is a GPL build (Gyan): respect its license if you redistribute the folder.
