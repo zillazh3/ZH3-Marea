@@ -824,3 +824,21 @@ def test_the_wave_and_haze_controls_round_trip(win):
     params.wave_lift, style.haze_amt, style.haze = 0.5, 1.2, True
     e.set_look(style, params, bg, fx)
     assert (e.sl_wave_lift.value(), e.sl_haze.value(), e.cb_haze.isChecked()) == (50, 120, True)
+
+
+def test_the_fill_controls_round_trip_and_classic_brings_the_bounce_back(win):
+    e = win.editor
+    assert not e.sl_wob.isVisibleTo(e) and e.cmb_fill.isEnabled()
+    e.cmb_fill.setCurrentIndex(e.cmb_fill.findData("golpe"))
+    e.sl_vib.setValue(80)
+    e.sl_wob.setValue(60)
+    e.cb_classic.setChecked(True)
+    assert (e.params.fill, e.params.vib, e.params.wob, e.params.classic) == ("golpe", 0.8, 0.6, True)
+    assert e.sl_wob.isVisibleTo(e) and not e.cmb_fill.isEnabled()  # the original fill: Bounce is back, the style selector is set aside
+    style, params, bg, fx = e.look()
+    params.fill, params.classic, params.vib, params.wob = "letra", False, 0.2, 0.3
+    e.set_look(style, params, bg, fx)
+    assert (e.cmb_fill.currentData(), e.cb_classic.isChecked(), e.sl_vib.value(), e.sl_wob.value()) == ("letra", False, 20, 30)
+    assert not e.sl_wob.isVisibleTo(e) and e.cmb_fill.isEnabled()
+    state = e.editor_state()
+    assert state["params"]["fill"] == "letra" and state["params"]["classic"] is False

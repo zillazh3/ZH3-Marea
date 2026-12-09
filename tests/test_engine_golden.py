@@ -62,7 +62,7 @@ def check_gap(want, L, where):
 
 def test_full_engine_matches_frozen_reference():
     dt = G["dt"]
-    eng = Engine(exact_lyrics(), measure, stage_h=900, font_px=42, now=G["now0"])
+    eng = Engine(exact_lyrics(), measure, stage_h=900, font_px=42, params=Params(vib=0.0), now=G["now0"])
     eng.start(G["events"][0]["t"] * 1000)
     seeks = {e["frame"]: e["t"] for e in G["events"] if e["type"] == "seek"}
     want = {f["frame"]: f for f in G["frames"]}
@@ -96,8 +96,8 @@ def test_full_engine_matches_frozen_reference():
 def test_deterministic_and_warmup_settles():
     runs = []
     for _ in range(2):
-        eng = Engine(exact_lyrics(), measure, 900, )
-        eng.warmup(21400)  # inicio de un dueto
+        eng = Engine(exact_lyrics(), measure, 900, params=Params(vib=0.5))
+        eng.warmup(21400)  # inicio de un dueto, con vibrato activo
         runs.append((eng.t, [(L.y.p, L.s.p) for L in eng.items], [flatten(L) for L in eng.items[:6]]))
     assert runs[0] == runs[1]
     # tras 3 s de pre-roll el scroll ya está asentado (springs del layout en reposo)

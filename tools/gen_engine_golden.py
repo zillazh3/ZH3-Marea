@@ -40,7 +40,7 @@ def near_record(L):
 
 def main():
     old = json.loads(FIXTURE.read_text())
-    eng = Engine(exact_lyrics(), measure, stage_h=900, font_px=42, now=old["now0"])
+    eng = Engine(exact_lyrics(), measure, stage_h=900, font_px=42, params=Params(vib=0.0), now=old["now0"])
     eng.start(old["events"][0]["t"] * 1000)
     seeks = {e["frame"]: e["t"] for e in old["events"] if e["type"] == "seek"}
     keep = {f["frame"]: list(f["near"]) for f in old["frames"]}  # mismos frames y mismos ítems vecinos que el fixture anterior
